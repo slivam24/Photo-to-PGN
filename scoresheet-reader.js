@@ -15,6 +15,8 @@
   const MAX_EDGE = 2576;        // nejdelší strana obrázku, kterou model ještě využije
   const MAX_PIXELS = 3.75e6;    // a nejvyšší počet pixelů
   const MAX_FILES = 4;
+  const MAX_PDF_MB = 22;          // base64 je o třetinu větší: 22 MB PDF ≈ 29 MB v požadavku
+  const MAX_REQUEST_B64 = 30 * 1024 * 1024; // API přijme požadavek do 32 MB, zbytek je rezerva na text
 
   const NOTATIONS = ['czech', 'slovak', 'english', 'german', 'polish', 'hungarian', 'french', 'spanish', 'italian', 'dutch', 'russian', 'figurine', 'unknown'];
 
@@ -106,7 +108,7 @@
   async function prepareFile(file) {
     const name = file.name || 'partiar';
     if (file.type === 'application/pdf' || /\.pdf$/i.test(name)) {
-      if (file.size > 30 * 1024 * 1024) throw new Error('PDF je příliš velké (nejvýš 30 MB).');
+      if (file.size > MAX_PDF_MB * 1024 * 1024) throw new Error('PDF je příliš velké (nejvýš ' + MAX_PDF_MB + ' MB).');
       const url = await readAsDataUrl(file);
       return { kind: 'pdf', mediaType: 'application/pdf', data: url.split(',')[1], preview: null, name };
     }
@@ -179,6 +181,9 @@
     const files = (opts.files || []).slice(0, MAX_FILES);
     if (!files.length) throw new Error('Nejdřív přidej fotku partiáře.');
     if (!opts.apiKey) throw new Error('Chybí klíč k Claude API.');
+    if (files.reduce((n, f) => n + f.data.length, 0) > MAX_REQUEST_B64) {
+      throw new Error('Soubory jsou dohromady příliš velké. Pošli méně stran najednou nebo menší PDF.');
+    }
     const progress = opts.onProgress || function () {};
 
     const client = new S.Anthropic({ apiKey: opts.apiKey.trim(), dangerouslyAllowBrowser: true, maxRetries: 2 });
