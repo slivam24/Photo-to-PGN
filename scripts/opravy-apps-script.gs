@@ -7,12 +7,10 @@
  * Nasazení (jednou):
  *  1. Vytvoř novou Google Tabulku, třeba „Photo-to-PGN opravy“.
  *  2. Rozšíření → Apps Script, smaž ukázkový kód a vlož celý tento soubor. Ulož.
- *  3. Nastavení projektu (ozubené kolo) → Vlastnosti skriptu → přidej READ_TOKEN
- *     s dlouhým náhodným textem. Ten slouží ke čtení oprav skriptem scripts/chyby.mjs.
- *  4. Nasadit → Nové nasazení → Typ: Webová aplikace. Spustit jako: Já. Přístup: Kdokoli.
+ *  3. Nasadit → Nové nasazení → Typ: Webová aplikace. Spustit jako: Já. Přístup: Kdokoli.
  *     Potvrď oprávnění. Zkopíruj adresu webové aplikace (…/exec).
- *  5. Adresu vlož do FEEDBACK_URL ve web/index.html. Pro čtení nastav na svém počítači
- *     FEEDBACK_URL a FEEDBACK_READ_TOKEN (např. v .claude/settings.local.json).
+ *  4. Adresu vlož do FEEDBACK_URL ve web/index.html. Odtud ji bere i scripts/chyby.mjs.
+ * Opravy jsou anonymní (jen přečtený text a tahy), čtení je proto veřejné: …/exec vrátí všechny.
  * Po změně kódu: Nasadit → Spravovat nasazení → upravit → Nová verze (adresa zůstane).
  */
 
@@ -41,10 +39,8 @@ function doPost(e) {
   }
 }
 
-// Čtení všech oprav pro scripts/chyby.mjs: …/exec?token=READ_TOKEN
-function doGet(e) {
-  const token = PropertiesService.getScriptProperties().getProperty('READ_TOKEN');
-  if (!token || !e.parameter || e.parameter.token !== token) return out('nepovoleno');
+// Čtení všech oprav pro scripts/chyby.mjs
+function doGet() {
   const rows = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0].getDataRange().getValues();
   return ContentService.createTextOutput(JSON.stringify(rows.filter(r => r[2]).map(r => ({ lang: r[1], plies: JSON.parse(r[2]) }))))
     .setMimeType(ContentService.MimeType.JSON);

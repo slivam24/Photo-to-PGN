@@ -22,8 +22,10 @@ const lang = args.includes('--jazyk') ? args[args.indexOf('--jazyk') + 1] : 'cze
 const DIR = 'testdata';
 const ids = readdirSync(DIR).filter(f => f.endsWith('.pgn')).map(f => f.slice(0, -4))
   .filter(id => ['jpg', 'jpeg', 'png', 'webp'].some(e => existsSync(join(DIR, id + '.' + e))));
-const feedbackOn = process.env.FEEDBACK_URL && process.env.FEEDBACK_READ_TOKEN;
-if (!ids.length && !feedbackOn) { console.log('V testdata/ není žádná dvojice fotka + PGN a nejsou nastavené FEEDBACK_URL a FEEDBACK_READ_TOKEN.'); process.exit(0); }
+// Adresa příjmu oprav: proměnná FEEDBACK_URL, jinak ta, kam posílá aplikace (web/index.html)
+const feedbackUrl = process.env.FEEDBACK_URL || (readFileSync('web/index.html', 'utf8').match(/const FEEDBACK_URL = '([^']*)'/) || [])[1];
+const feedbackOn = !!feedbackUrl && !args.includes('--bez-oprav');
+if (!ids.length && !feedbackOn) { console.log('V testdata/ není žádná dvojice fotka + PGN a není nastavená adresa oprav FEEDBACK_URL.'); process.exit(0); }
 
 // Zápis tahu tak, jak ho hráči obvykle píšou (několik podob)
 const LETTERS = { czech: { N: 'J', B: 'S', R: 'V', Q: 'D', K: 'K' }, english: { N: 'N', B: 'B', R: 'R', Q: 'Q', K: 'K' }, german: { N: 'S', B: 'L', R: 'T', Q: 'D', K: 'K' } }[lang] || {};
@@ -115,8 +117,7 @@ function simulate(sheet, stats) {
 // přehrát podle pravidel, a jen tahy jisté nebo ověřené uživatelem (nejisté neověřené by mohly být špatně).
 const feedback = { counts: {}, missing: {}, games: 0, pairs: 0 };
 if (feedbackOn) {
-  const url = process.env.FEEDBACK_URL + (process.env.FEEDBACK_URL.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(process.env.FEEDBACK_READ_TOKEN);
-  const rows = await fetch(url).then(r => r.json()).catch(e => { console.log('Opravy se nepodařilo načíst:', e.message); return []; });
+  const rows = await fetch(feedbackUrl).then(r => r.json()).catch(e => { console.log('Opravy se nepodařilo načíst:', e.message); return []; });
   for (const row of Array.isArray(rows) ? rows : []) {
     if (row.lang !== lang || !Array.isArray(row.plies)) continue;
     const g = new Chess();
