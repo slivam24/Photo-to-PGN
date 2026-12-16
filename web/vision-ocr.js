@@ -20,7 +20,7 @@
     if (status === 403 && /billing/i.test(msg)) return 'Google Cloud Vision vyžaduje připojený platební účet (prvních 1000 fotek měsíčně je zdarma).';
     if (status === 403 && /(not been used|disabled)/i.test(msg)) return 'V Google Cloud není zapnuté Cloud Vision API.';
     if (status === 403) return 'Google Cloud Vision přístup odmítl: ' + msg;
-    if (status === 429) return 'Překročen limit požadavků u Google Cloud Vision. Zkus to později.';
+    if (status === 429) return 'Překročen limit požadavků u Google Cloud Vision. Zkus to zítra, nebo vlož vlastní klíč.';
     return 'Chyba Google Cloud Vision (' + status + '): ' + (msg || 'neznámá');
   }
 
