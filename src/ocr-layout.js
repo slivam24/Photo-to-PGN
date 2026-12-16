@@ -49,7 +49,8 @@
     const fta = response && response.fullTextAnnotation;
     if (!fta) return words;
     fta.pages.forEach(page => {
-      const turn = uprightTurn(page);
+      const k = uprightTurn(page), turn = TURNS[k](page.width || 0, page.height || 0);
+      words.quarter = k;
       page.blocks.forEach(b => b.paragraphs.forEach(p => p.words.forEach(w => {
         const symbols = w.symbols.map(s => Object.assign(boxOf(s.boundingBox, turn), { t: s.text, conf: s.confidence == null ? 1 : s.confidence }));
         words.push(Object.assign(boxOf(w.boundingBox, turn), { text: symbols.map(s => s.t).join(''), symbols, conf: w.confidence == null ? 1 : w.confidence }));
@@ -60,6 +61,8 @@
 
   // Fotka na šířku: Vision dává rohy slova v pořadí čtení, takže směr od 1. ke 2. rohu ukazuje, kam běží text.
   // Podle převažujícího směru vrátí funkci, která souřadnice otočí tak, aby se text četl zleva doprava.
+  // Otočení souřadnic o k čtvrtotáček (k = 1: text běžel dolů, fotka leží na boku)
+  const TURNS = [() => null, (W, H) => q => ({ x: q.y, y: W - q.x }), (W, H) => q => ({ x: W - q.x, y: H - q.y }), (W, H) => q => ({ x: H - q.y, y: q.x })];
   function uprightTurn(page) {
     const votes = [0, 0, 0, 0]; // text běží doprava, dolů, doleva, nahoru
     page.blocks.forEach(b => b.paragraphs.forEach(p => p.words.forEach(w => {
@@ -70,7 +73,7 @@
     })));
     const k = votes.indexOf(Math.max(...votes));
     const W = page.width || 0, H = page.height || 0;
-    return [null, q => ({ x: q.y, y: W - q.x }), q => ({ x: W - q.x, y: H - q.y }), q => ({ x: H - q.y, y: q.x })][k];
+    return k;
   }
 
   /* ---------- Číselné sloupce: řádky tahů ---------- */
@@ -234,7 +237,15 @@
         confidence: conf > 0.85 ? 'high' : conf > 0.6 ? 'medium' : 'low' };
     }).filter(p => /[a-h1-8]/i.test(p.written) || /^[0O]/.test(p.written))
       .sort((p, q) => p.move_number - q.move_number || (p.color === 'w' ? -1 : 1));
-    return { plies, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
+    // Obdélník řádku tahu n (číslo, bílý a černý tah) v narovnaných souřadnicích, pro výřez z fotky
+    function rowBox(n) {
+      const c = numCols.find(q => n >= q.from && n <= q.to);
+      if (!c) return null;
+      const xa = Math.min(numX(c, n), colX(c, c.white, n)) - c.b, xb = Math.max(colX(c, c.white, n), colX(c, c.black, n)) + Math.abs(c.black - c.white) * 0.6;
+      const ya = rowY(c, n, xa), yb = rowY(c, n, xb);
+      return { x0: xa, x1: xb, y0: Math.min(ya, yb) - 0.6 * c.b, y1: Math.max(ya, yb) + 0.6 * c.b };
+    }
+    return { plies, quarter: words.quarter || 0, rowBox, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
       headers: headerInfo(words, tableTop), result: resultInfo(words, tableBottom, numCols), words };
   }
 

@@ -111,6 +111,18 @@ footer { color: var(--muted); font-size: 12px; }
   <div class="result" id="result" hidden>
     <section class="card" aria-labelledby="hReview">
       <h2 id="hReview">Kontrola tahů</h2>
+      <details id="claudeBox" hidden>
+        <summary>Dočíst nejasné tahy Claudem (vlastní klíč, platí se)</summary>
+        <div class="card" style="border:0;padding:8px 0 0">
+          <label class="field">Klíč k Claude API (začíná sk-ant)
+            <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+          </label>
+          <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči</label>
+          <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+          <div class="row"><button class="btn primary" type="button" id="claudeBtn">Dočíst Claudem</button></div>
+          <p class="status" id="claudeStatus" role="status"></p>
+        </div>
+      </details>
       <div id="review"></div>
     </section>
     <details class="card photos-card" id="photosCard" open>
@@ -140,12 +152,13 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="ocr-layout.js"></script>
 <script src="vision-ocr.js"></script>
 <script src="scoresheet-review.js"></script>
+<script src="scoresheet-reader.js"></script>
 <script>
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
   const KEY = 'photo-to-pgn-google-key';
-  let photo = null, controller = null;
+  let photo = null, controller = null, lay = null;
 
   // Statistika záměn OCR (data/zameny.json)
   fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
@@ -205,7 +218,7 @@ footer { color: var(--muted); font-size: 12px; }
     status('Rozpoznávám text…', 'busy');
     try {
       const resp = await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal });
-      const lay = OcrLayout.layout(resp);
+      lay = OcrLayout.layout(resp);
       if (lay.error) throw new Error(lay.error + ' Vyfoť celý list i s čísly tahů.');
       const h = lay.headers || {};
       review.load({ headers: { white: h.white || '', black: h.black || '', event: h.event || '', site: h.site || '', date: h.date || '', round: h.round || '', result: lay.result || '' },
@@ -215,6 +228,7 @@ footer { color: var(--muted); font-size: 12px; }
       $('result').hidden = false; $('pgnCard').hidden = false;
       updatePgn();
       const st = review.getStats();
+      $('claudeBox').hidden = st.stopped < 0; $('claudeStatus').textContent = '';
       status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Zkontroluj zvýrazněné tahy.');
       $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
@@ -225,6 +239,81 @@ footer { color: var(--muted); font-size: 12px; }
       renderThumb();
     }
   });
+  /* ---------- Dočtení nejasných řádků Claudem ---------- */
+  const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce s Claudem
+  try { const k = localStorage.getItem(CLAUDE_KEY); if (k) { $('claudeKey').value = k; $('rememberClaude').checked = true; } } catch (e) {}
+  function loadScript(src) {
+    return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Knihovnu Claude API se nepodařilo načíst.')); document.head.append(s); });
+  }
+  // Fotka otočená stejně jako narovnané souřadnice z OcrLayout (lay.quarter čtvrtotáček)
+  async function uprightPhoto() {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photo.preview; });
+    const W = img.naturalWidth, H = img.naturalHeight, q = lay.quarter || 0, cv = document.createElement('canvas');
+    cv.width = q % 2 ? H : W; cv.height = q % 2 ? W : H;
+    const ctx = cv.getContext('2d');
+    if (q === 1) { ctx.translate(0, W); ctx.rotate(-Math.PI / 2); }
+    if (q === 2) { ctx.translate(W, H); ctx.rotate(Math.PI); }
+    if (q === 3) { ctx.translate(H, 0); ctx.rotate(Math.PI / 2); }
+    ctx.drawImage(img, 0, 0);
+    return cv;
+  }
+  // Řádky from..from+count-1 pod sebou do jednoho obrázku
+  function cropRows(cv, from, count) {
+    const boxes = [];
+    for (let n = from; n < from + count; n++) {
+      const b = lay.rowBox(n);
+      if (b) boxes.push({ x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(cv.width, b.x1), y1: Math.min(cv.height, b.y1) });
+    }
+    if (!boxes.length) return null;
+    const w = Math.max(...boxes.map(b => b.x1 - b.x0)), h = boxes.reduce((a, b) => a + b.y1 - b.y0, 0);
+    const out = document.createElement('canvas'); out.width = Math.round(w); out.height = Math.round(h);
+    const ctx = out.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
+    let y = 0;
+    boxes.forEach(b => { ctx.drawImage(cv, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, 0, y, b.x1 - b.x0, b.y1 - b.y0); y += b.y1 - b.y0; });
+    return out.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }
+  function claudeStatus(text, kind) {
+    const s = $('claudeStatus'); s.textContent = ''; s.className = 'status' + (kind === 'err' ? ' err' : '');
+    if (kind === 'busy') s.append(Object.assign(document.createElement('span'), { className: 'spin' }));
+    s.append(text || '');
+  }
+  let claudeCtl = null;
+  $('claudeBtn').addEventListener('click', async () => {
+    if (claudeCtl) { claudeCtl.abort(); return; }
+    const apiKey = $('claudeKey').value.trim();
+    if (!apiKey) { claudeStatus('Nejdřív vlož klíč k Claude API.', 'err'); $('claudeKey').focus(); return; }
+    try { if ($('rememberClaude').checked) localStorage.setItem(CLAUDE_KEY, apiKey); else localStorage.removeItem(CLAUDE_KEY); } catch (e) {}
+    claudeCtl = new AbortController(); $('claudeBtn').textContent = 'Zastavit';
+    let cost = 0, calls = 0, next = 0;
+    try {
+      if (!window.AnthropicSDK) await loadScript('anthropic-sdk.js');
+      const cv = await uprightPhoto();
+      for (;;) {
+        const st = review.getStats(next);
+        // Od prvního nejistého tahu (dřívější špatné čtení by zablokovalo další). Konec: vše přečteno, Claude neposunul čtení dál, nebo pojistka proti utrácení
+        if (st.unsure < 0 || calls >= 40) break;
+        const from = { move_number: Math.floor(st.unsure / 2) + 1, color: st.unsure % 2 ? 'b' : 'w' };
+        const image = cropRows(cv, from.move_number, 6);
+        if (!image) break;
+        claudeStatus('Claude čte od tahu ' + from.move_number + '… (zatím asi ' + cost.toFixed(2) + ' USD)', 'busy');
+        const r = await ScoresheetReader.readCells({ apiKey, image, sans: review.getSans().slice(0, st.unsure), from, notation: $('notation').value, signal: claudeCtl.signal });
+        calls++; cost += ScoresheetReader.estimateCost(r.usage) || 0;
+        review.applyReadings(r.plies);
+        // Další dotaz od prvního nejistého tahu za tím, co Claude přečetl; jeho nejisté čtení zůstane označené pro uživatele
+        const read = r.plies.filter(p => p.san).length;
+        if (!read || review.getStats().stopped === st.unsure) break; // Claude tah, na kterém se přepis zastavil, nepřečetl
+        next = st.unsure + read;
+      }
+      const st = review.getStats();
+      claudeStatus((st.unsure < 0 ? 'Hotovo, přečteny všechny tahy. ' : 'Tah ' + (Math.floor(st.unsure / 2) + 1) + (st.unsure % 2 ? ' černého' : ' bílého') + ' Claude nepřečetl jistě, oprav nebo potvrď ho ručně. ') +
+        'Dotazů: ' + calls + ', cena asi ' + cost.toFixed(2) + ' USD. Tahy, kde si Claude nebyl jistý, jsou označené k ověření.');
+    } catch (e) {
+      claudeStatus(e.message + (calls ? ' (dotazů: ' + calls + ', asi ' + cost.toFixed(2) + ' USD)' : ''), 'err');
+    } finally {
+      claudeCtl = null; $('claudeBtn').textContent = 'Dočíst Claudem';
+    }
+  });
+
   $('cancelBtn').addEventListener('click', () => { if (controller) controller.abort(); });
 
   $('copyBtn').addEventListener('click', async () => {

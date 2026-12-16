@@ -150,10 +150,25 @@
       changed();
     }
 
-    function stats() {
+    // Tahy přečtené Claudem z výřezu fotky: doplní se jako jeho čtení, ruční potvrzení zůstává na uživateli
+    function applyReadings(list) {
+      (list || []).forEach(r => {
+        if (!r.san) return;
+        const i = (r.move_number - 1) * 2 + (r.color === 'b' ? 1 : 0);
+        while (plies.length <= i) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
+        plies[i] = Object.assign({}, plies[i], { san: r.san, claudeConfidence: r.confidence || 'low' });
+      });
+      recompute();
+      if (res.stoppedAt >= 0) cur = res.stoppedAt;
+      render();
+      changed();
+    }
+
+    function stats(from) {
       const done = res.plies.filter(p => p.san).length;
       const flagged = res.plies.filter((p, i) => p.san && p.flagged && !forced[i]).length;
-      return { done, total: res.plies.length, flagged, stopped: res.stoppedAt };
+      const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && (!p.san || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
+      return { done, total: res.plies.length, flagged, stopped: res.stoppedAt, unsure };
     }
 
     function moveLabel(p) {
@@ -316,10 +331,10 @@
     function getPgn(opts) {
       return Core.buildPgn(headers, getSans(), { comments: opts && opts.markUncertain ? getComments() : null, tail: getRest() });
     }
-    function getStats() { return res ? stats() : null; }
+    function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, render, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
+    return { load, render, applyReadings, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
   }
 
   root.ScoresheetReview = { create };
