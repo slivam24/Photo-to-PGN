@@ -141,6 +141,13 @@ footer { color: var(--muted); font-size: 12px; }
       <button class="btn primary" type="button" id="copyBtn">Kopírovat PGN</button>
       <button class="btn" type="button" id="downloadBtn">Stáhnout .pgn</button>
     </div>
+    <div id="feedbackBox" hidden>
+      <h3 style="margin:8px 0 0;font-size:15px">Pomoz vylepšit čtení partiářů</h3>
+      <p class="note">Po opravě tahů můžeš poslat, co aplikace v políčkách tahů přečetla, a jaké tahy to ve skutečnosti byly. Podle toho se aplikace učí, které znaky si plete. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace, použijí se jen k vylepšení rozpoznávání a mohou být veřejně dostupná (nic z nich neprozradí, kdo je poslal).</p>
+      <label class="check"><input type="checkbox" id="feedbackConsent"> Souhlasím s odesláním přečteného textu a opravených tahů</label>
+      <div class="row"><button class="btn" type="button" id="feedbackBtn" disabled>Odeslat opravy</button></div>
+      <p class="status" id="feedbackStatus" role="status"></p>
+    </div>
   </section>
 
   <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision, kontrola tahů knihovnou chess.js · GNU GPL 3</footer>
@@ -229,6 +236,7 @@ footer { color: var(--muted); font-size: 12px; }
       updatePgn();
       const st = review.getStats();
       $('claudeBox').hidden = st.stopped < 0; $('claudeStatus').textContent = '';
+      $('feedbackBox').hidden = !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
       status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Zkontroluj zvýrazněné tahy.');
       $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
@@ -239,6 +247,25 @@ footer { color: var(--muted); font-size: 12px; }
       renderThumb();
     }
   });
+  /* ---------- Odeslání oprav se souhlasem (scripts/opravy-apps-script.gs) ---------- */
+  const FEEDBACK_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
+  let feedbackSent = false;
+  function updateFeedbackBtn() { $('feedbackBtn').disabled = !$('feedbackConsent').checked || feedbackSent; }
+  $('feedbackConsent').addEventListener('change', updateFeedbackBtn);
+  $('feedbackBtn').addEventListener('click', async () => {
+    const plies = review.getFeedback();
+    if (!plies.some(p => p[0])) { $('feedbackStatus').textContent = 'Není co odeslat: žádný tah nebyl přečtený z fotky.'; return; }
+    feedbackSent = true; updateFeedbackBtn();
+    try {
+      // Apps Script neposílá hlavičky CORS: odpověď nejde přečíst, odeslání se ale provede
+      await fetch(FEEDBACK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, lang: $('notation').value, plies }) });
+      $('feedbackStatus').textContent = 'Odesláno, díky! (' + plies.length + ' půltahů)';
+    } catch (e) {
+      feedbackSent = false; updateFeedbackBtn();
+      $('feedbackStatus').textContent = 'Odeslání se nepovedlo. Je zařízení připojené k internetu?';
+    }
+  });
+
   /* ---------- Dočtení nejasných řádků Claudem ---------- */
   const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce s Claudem
   try { const k = localStorage.getItem(CLAUDE_KEY); if (k) { $('claudeKey').value = k; $('rememberClaude').checked = true; } } catch (e) {}

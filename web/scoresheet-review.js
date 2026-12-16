@@ -331,10 +331,20 @@
     function getPgn(opts) {
       return Core.buildPgn(headers, getSans(), { comments: opts && opts.markUncertain ? getComments() : null, tail: getRest() });
     }
+    // Pro odeslání oprav (se souhlasem): [přečteno OCR, tah v SAN, 0 jistý | 1 ověřený uživatelem | 2 neověřený nejistý]
+    function getFeedback() {
+      const out = [];
+      if (!res) return out;
+      for (let i = 0; i < res.plies.length && res.plies[i].san; i++) {
+        const p = res.plies[i];
+        out.push([p.ocr ? p.written : '', p.san, forced[i] ? 1 : p.flagged ? 2 : 0]);
+      }
+      return out;
+    }
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, render, applyReadings, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
+    return { load, render, applyReadings, getFeedback, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
   }
 
   root.ScoresheetReview = { create };
