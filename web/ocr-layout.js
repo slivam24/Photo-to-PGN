@@ -202,13 +202,56 @@
     const rowY = (c, n, x) => numY(c, n) + slopeAt(c, n) * (x - numX(c, n));
     const colX = (c, x0, n) => x0 + c.xd * (n - (c.from - 1));
 
+    // číslice v kterémkoli číselném sloupci je vytištěné číslo tahu
+    const printedNumber = s => /\d/.test(s.t) && numCols.some(c => { const n = Math.round((s.cy - c.a) / c.b), x = numX(c, n), half = (c.x1 - c.x0) / 2 + 0.3 * c.b; return Math.abs(s.cx - x) < half; });
+
+    // Čas u tahu (1:30, 1.30, 130) na formulářích s kolonkou na čas: do textu tahu nepatří.
+    // Tah má nejvýš dvě číslice za sebou, čas aspoň tři. Splyne-li čas s tahem (e41:30), první číslice patří tahu.
+    const timeSyms = new Set();
+    words.forEach(word => {
+      // bez vytištěného čísla tahu, které OCR někdy slije s tahem (4 a g3 jako 493)
+      const syms = word.symbols.filter(sy => !numberSyms.has(sy) && !printedNumber(sy)), w = { symbols: syms, text: syms.map(sy => sy.t).join('') };
+      const re = /[0-9][0-9:.,]*/g;
+      let m;
+      while ((m = re.exec(w.text))) {
+        const digits = m[0].replace(/[^0-9]/g, '');
+        if (digits.length < 3 || /^0+$/.test(digits)) continue;
+        const skip = digits.length >= 4 && m.index > 0 && /[a-h]/i.test(w.text[m.index - 1]) ? 1 : 0;
+        // Čas má nejvýš 4 číslice; co za ním následuje, bývá další tah (1:31 a g6 přečteno jako 131096)
+        const t = m[0].slice(skip), len = (t.match(/^\d{1,2}[:.,]\d{2}|^\d{1,4}/) || [t])[0].length;
+        w.symbols.slice(m.index + skip, m.index + skip + len).forEach(sy => timeSyms.add(sy));
+      }
+    });
+    // Sloupce bez nadpisů: rovnoměrný odhad upřesnit podle toho, kde v bloku opravdu je text tahů
+    // (dvě skupiny podle vodorovné polohy). Bez toho kolonky na čas posunou černý tah k bílému.
+    numCols.filter(c => c.guessed).forEach(c => {
+      const next = numCols.filter(o => o.x > c.x).map(o => o.x).sort((p, q) => p - q)[0];
+      const xs = [];
+      words.forEach(w => {
+        if (labelWords.has(w.text + '@' + w.cx + ',' + w.cy)) return;
+        w.symbols.forEach(sy => {
+          if (numberSyms.has(sy) || timeSyms.has(sy)) return;
+          const n = Math.round((sy.cy - c.a) / c.b);
+          const x = sy.cx - c.xd * (n - (c.from - 1));
+          if (n >= c.from && n <= c.to && x > c.x && (next == null || x < next)) xs.push(x); // c.x1 bývá zkreslené číslem slitým s tahem
+        });
+      });
+      let wx = c.white, bx = c.black;
+      for (let k = 0; k < 10; k++) {
+        const W = xs.filter(x => Math.abs(x - wx) <= Math.abs(x - bx)), B = xs.filter(x => Math.abs(x - wx) > Math.abs(x - bx));
+        if (W.length < 5 || B.length < 5) return;
+        wx = W.reduce((a, x) => a + x, 0) / W.length; bx = B.reduce((a, x) => a + x, 0) / B.length;
+      }
+      c.white = wx; c.black = bx;
+    });
+
     const cells = new Map();
     words.forEach(w => {
       if (labelWords.has(w.text + '@' + w.cx + ',' + w.cy)) return;
       w.symbols.forEach(s => {
-        if (numberSyms.has(s)) return;
+        if (numberSyms.has(s) || timeSyms.has(s)) return;
         // číslice v kterémkoli číselném sloupci je vytištěné číslo tahu
-        if (/\d/.test(s.t) && numCols.some(c => { const n = Math.round((s.cy - c.a) / c.b), x = numX(c, n), half = (c.x1 - c.x0) / 2 + 0.3 * c.b; return Math.abs(s.cx - x) < half; })) return;
+        if (printedNumber(s)) return;
         // nejbližší řádek a sloupec bílý/černý ze všech bloků
         let best = null;
         numCols.forEach(c => {
