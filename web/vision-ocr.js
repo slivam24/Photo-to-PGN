@@ -41,7 +41,11 @@
     };
     let res;
     try {
-      res = await fetch(URL_ANNOTATE, { method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal });
+      res = await fetch(URL_ANNOTATE, {
+        method: 'POST', headers, body: JSON.stringify(body), signal: opts.signal,
+        // Výchozí politika posílá jen doménu bez cesty, a pak neprojde omezení klíče na adresu …/Photo-to-PGN/*
+        referrerPolicy: 'no-referrer-when-downgrade',
+      });
     } catch (e) {
       if (e && e.name === 'AbortError') throw new Error('Čtení zrušeno.');
       throw new Error('Nepodařilo se spojit s Google Cloud Vision. Je zařízení připojené k internetu?');
