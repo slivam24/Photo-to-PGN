@@ -141,8 +141,9 @@
     for (const [k, w] of keys) {
       if (cand === k) { if (w > best) best = w; continue; }
       if (w < 0.9) continue; // přibližné porovnání jen s plnými tvary tahu
-      const dist = distance(cand, k);
       const len = Math.max(cand.length, k.length);
+      if (Math.abs(cand.length - k.length) >= Math.max(2, len * 0.75)) continue; // vzdálenost je aspoň rozdíl délek, shoda by vyšla 0
+      const dist = distance(cand, k);
       const s = w * 0.8 * Math.max(0, 1 - dist / Math.max(2, len * 0.75));
       if (s > best) best = s;
     }
@@ -192,6 +193,7 @@
       t[o] = list;
     });
     ocrTable = t;
+    candCache.clear();
     return t;
   }
 
@@ -230,6 +232,13 @@
     });
     return [...best.entries()];
   }
+  const candCache = new Map();
+  function cachedCandidates(p, lang) {
+    const k = [lang, p.san, p.written, !!p.ocr, (p.alternatives || []).join(",")].join("|");
+    if (candCache.size > 5000) candCache.clear();
+    if (!candCache.has(k)) candCache.set(k, plyCandidates(p, lang));
+    return candCache.get(k);
+  }
   function scoreMoves(moves, cands) {
     return moves.map(m => {
       const keys = moveKeys(m);
@@ -241,6 +250,20 @@
       }
       return { m, s };
     }).sort((a, b) => b.s - a.s);
+  }
+
+  // Legální tahy a pozice po tahu se při každé opravě počítají znovu pro tytéž pozice; chess.js je na to pomalý.
+  const movesCache = new Map(), fenCache = new Map();
+  function legalMoves(C, fen) {
+    if (movesCache.size > 20000) movesCache.clear();
+    if (!movesCache.has(fen)) movesCache.set(fen, new C(fen).moves({ verbose: true }));
+    return movesCache.get(fen);
+  }
+  function fenAfter(C, fen, san) {
+    const k = fen + "|" + san;
+    if (fenCache.size > 50000) fenCache.clear();
+    if (!fenCache.has(k)) { const g = new C(fen); g.move(san); fenCache.set(k, g.fen()); }
+    return fenCache.get(k);
   }
 
   function getChess(options) {
@@ -273,9 +296,12 @@
   const MIN_SCORE = 0.5;
   // Zastavit přepis stojí za každý nepřiřazený půltah tolik jako shoda s jistotou STOP_SCORE.
   // Cesta se slabými shodami tak prohraje s cestou, která se poctivě zastaví a zeptá.
-  const STOP_SCORE = 0.6;
+  // U textu z OCR je čtení slabší, zastavení se proto trestá víc a přednost má cesta, kterou potvrdí další tahy.
+  const STOP_SCORE = 0.6, STOP_SCORE_OCR = 0.35;
   // U textu z OCR se přijme i slabší shoda, pokud má jasný náskok před druhým nejlepším tahem
   const MIN_SCORE_OCR = 0.2, OCR_MARGIN = 0.1;
+  // Nejisté čtení z OCR: sledovat až 3 tahy se skóre aspoň OCR_RATIO nejlepšího, rozhodne pokračování partie
+  const OCR_RATIO = 0.75;
 
   /**
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
@@ -291,15 +317,15 @@
     const lang = options.lang && LANGS[options.lang] ? options.lang : null;
     const width = options.beam || 10;
     const list = plies;
-    const cands = list.map(p => plyCandidates(p, lang));
+    const cands = list.map(p => cachedCandidates(p, lang));
+    const stopLog = Math.log(list.some(p => p.ocr) ? STOP_SCORE_OCR : STOP_SCORE);
 
     let beams = [{ fen: startFen, logp: 0, path: [] }];
     let done = [];
     for (let i = 0; i < list.length; i++) {
       const next = [];
       for (const b of beams) {
-        const g = new ChessC(b.fen);
-        const moves = g.moves({ verbose: true });
+        const moves = legalMoves(ChessC, b.fen);
         let scored;
         if (forced[i]) {
           const f = normalizeWritten(forced[i], 'english')[0];
@@ -309,16 +335,14 @@
         if (!forced[i] || !scored.length) {
           const all = scoreMoves(moves, cands[i]);
           scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
-          // Text z OCR: stačí, když je tah jasně nejlepší (zbytek pak rozhodne pokračování partie)
-          if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR && all[0].s - (all[1] ? all[1].s : 0) >= OCR_MARGIN) scored = [all[0]];
+          // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
+          if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
           // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
           if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
         }
         if (!scored.length) { done.push(b); continue; }
         for (const x of scored) {
-          const g2 = new ChessC(b.fen);
-          g2.move(x.m.san);
-          next.push({ fen: g2.fen(), logp: b.logp + Math.log(x.s), path: b.path.concat([{ san: x.m.san, s: x.s }]) });
+          next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s), path: b.path.concat([{ san: x.m.san, s: x.s }]) });
         }
       }
       if (!next.length) break;
@@ -330,7 +354,7 @@
       beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, width);
     }
     done = done.concat(beams);
-    const total = b => b.logp + (list.length - b.path.length) * Math.log(STOP_SCORE);
+    const total = b => b.logp + (list.length - b.path.length) * stopLog;
     done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
     const best = done[0];
 

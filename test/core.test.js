@@ -171,3 +171,12 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
     assert.deepEqual(L.layout({ fullTextAnnotation: { pages: [page] } }).plies.map(p => p.written), moves);
   }
 });
+
+test('nejistý tah z OCR rozhodne pokračování partie a je označený k ověření', () => {
+  const plies = ['er', 'e5', 'Sc4'].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
+  const r = S.reconcile(plies, { Chess, lang: 'czech' });
+  assert.equal(r.stoppedAt, -1);
+  assert.match(r.plies[0].san, /^e[34]$/);
+  assert.ok(r.plies[0].flagged);
+  assert.equal(r.plies[2].san, 'Bc4');
+});
