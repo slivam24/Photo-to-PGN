@@ -45,7 +45,7 @@ Příklad z testu: Claude přečte 7. tah bílého jako `Dh3` (s nízkou jistoto
 
 Stránky jsou ve složce `web/` (stačí je otevřít přes libovolný webový server, třeba GitHub Pages).
 
-- `web/index.html` potřebuje klíč ke Google Cloud Vision (Google Cloud: projekt s platebním účtem, zapnuté Cloud Vision API, API klíč omezený na Cloud Vision API). Prvních 1000 fotek měsíčně je zdarma.
+- `web/index.html` potřebuje klíč ke Google Cloud Vision (Google Cloud: projekt s platebním účtem, zapnuté Cloud Vision API, API klíč omezený na Cloud Vision API a na adresu stránky, tedy „HTTP referrers“ třeba `https://slivam24.github.io/Photo-to-PGN/*`). Prvních 1000 fotek měsíčně je zdarma.
 - `web/claude.html` potřebuje klíč k Claude API ([platform.claude.com](https://platform.claude.com/settings/keys)).
 
 Klíče zůstávají jen v prohlížeči. Verzi s Claudem zatím používá [PGN editor](https://github.com/slivam24/pgn-editor) (menu **Partie z fotky partiáře**).
