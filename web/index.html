@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Partiář do PGN</title>
+<meta name="description" content="Přepis šachového partiáře z fotky do PGN: rozpoznání textu Google Cloud Vision a kontrola tahů podle pravidel.">
+<style>
+:root {
+  --bg: #f3f5f2; --surface: #ffffff; --fg: #1d2420; --muted: #5d6a62; --line: #d5ddd7;
+  --accent: #2f6b4f; --accent-fg: #ffffff; --accent-soft: #e2efe7; --warn: #a8461f;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
+    --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
+  --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-ui); }
+main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+header h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+header p { margin: 4px 0 0; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.card h2 { margin: 0; font-size: 17px; }
+.note { margin: 0; font-size: 13px; color: var(--muted); }
+.note a { color: var(--accent); }
+label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input[type=password], input[type=text], textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0; }
+textarea { font-family: var(--font-mono); font-size: 13px; min-height: 180px; resize: vertical; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn { font: inherit; font-weight: 500; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 14px; cursor: pointer; min-height: 42px; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.thumbs { display: flex; gap: 10px; flex-wrap: wrap; }
+.thumb { position: relative; width: 112px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); }
+.thumb img { display: block; width: 100%; height: 140px; object-fit: cover; }
+select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; max-width: 280px; }
+.thumb .pdf { height: 140px; display: flex; align-items: center; justify-content: center; font-weight: 600; color: var(--muted); }
+.thumb .tools { display: flex; justify-content: space-between; padding: 4px; }
+.thumb button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+.status { margin: 0; font-size: 14px; min-height: 1.4em; }
+.status.err { color: var(--warn); }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; margin-right: 6px; }
+@media (prefers-reduced-motion: no-preference) { .spin { animation: spin 1s linear infinite; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.result { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.photos { display: grid; gap: 8px; align-content: start; }
+.photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+@media (min-width: 900px) {
+  .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+}
+details.photos-card summary { cursor: pointer; font-weight: 600; }
+footer { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Partiář do PGN</h1>
+    <p>Vyfoť zapsaný partiář. Google Cloud Vision z něj přečte text, aplikace ho přiřadí k tahům a ověří podle pravidel. Co nejde přečíst, doplníš ručně.</p>
+  </header>
+
+  <section class="card" aria-labelledby="hKey">
+    <h2 id="hKey">Klíč ke Google Cloud Vision</h2>
+    <label class="field">Klíč (začíná AIza)
+      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+    </label>
+    <label class="check"><input type="checkbox" id="rememberKey" checked> Zapamatovat v tomto prohlížeči</label>
+    <p class="note">Prvních 1000 fotek měsíčně je u Google Cloud Vision zdarma. Klíč zůstává jen v tvém prohlížeči a fotka se posílá jen do Google Cloud Vision.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hPhoto">
+    <h2 id="hPhoto">Fotka partiáře</h2>
+    <div class="row">
+      <button class="btn" type="button" id="takePhoto">Vyfotit</button>
+      <button class="btn" type="button" id="pickFile">Vybrat fotku</button>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+      <input type="file" id="fileInput" accept="image/*" hidden>
+    </div>
+    <div class="thumbs" id="thumbs"></div>
+    <p class="note">Celý list rovně shora, ostře a bez stínu. Čísla tahů a nadpisy Bílý/Černý musí být na fotce vidět, podle nich se pozná tabulka.</p>
+    <label class="field">Notace na partiáři
+      <select id="notation">
+        <option value="czech">česká (K D V S J)</option>
+        <option value="english">anglická (K Q R B N)</option>
+        <option value="german">německá (K D T L S)</option>
+        <option value="">nevím</option>
+      </select>
+    </label>
+    <div class="row">
+      <button class="btn primary" type="button" id="readBtn" disabled>Přečíst partiář</button>
+      <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
+    </div>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+  <div class="result" id="result" hidden>
+    <section class="card" aria-labelledby="hReview">
+      <h2 id="hReview">Kontrola tahů</h2>
+      <div id="review"></div>
+    </section>
+    <details class="card photos-card" id="photosCard" open>
+      <summary>Fotka pro porovnání</summary>
+      <div class="photos" id="photos"></div>
+    </details>
+  </div>
+
+  <section class="card" id="pgnCard" aria-labelledby="hPgn" hidden>
+    <h2 id="hPgn">PGN</h2>
+    <p class="note">Partie je přečtená až k prvnímu tahu, který nešel určit. Zbytek zápisu je v komentáři na konci, doplníš ho v editoru.</p>
+    <label class="check"><input type="checkbox" id="markUncertain"> Označit nejisté tahy komentářem v PGN</label>
+    <label class="check"><input type="checkbox" id="czechView" checked> Zobrazovat tahy česky (J, S, V, D, K)</label>
+    <textarea id="pgnOut" readonly spellcheck="false" aria-label="Výsledné PGN"></textarea>
+    <div class="row">
+      <button class="btn primary" type="button" id="copyBtn">Kopírovat PGN</button>
+      <button class="btn" type="button" id="downloadBtn">Stáhnout .pgn</button>
+    </div>
+  </section>
+
+  <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision, kontrola tahů knihovnou chess.js · GNU GPL 3</footer>
+</main>
+
+<script src="chess.js"></script>
+<script src="scoresheet-core.js"></script>
+<script src="ocr-layout.js"></script>
+<script src="vision-ocr.js"></script>
+<script src="scoresheet-review.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const KEY = 'photo-to-pgn-google-key';
+  let photo = null, controller = null;
+
+  // Statistika záměn OCR (data/zameny.json)
+  fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
+
+  try { const k = localStorage.getItem(KEY); if (k) $('apiKey').value = k; } catch (e) {}
+  function saveKey() {
+    try {
+      if ($('rememberKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY, $('apiKey').value.trim());
+      else localStorage.removeItem(KEY);
+    } catch (e) {}
+  }
+  $('apiKey').addEventListener('change', saveKey);
+  $('rememberKey').addEventListener('change', saveKey);
+
+  function status(text, kind) {
+    const s = $('status');
+    s.textContent = '';
+    s.className = 'status' + (kind === 'err' ? ' err' : '');
+    if (kind === 'busy') s.append(Object.assign(document.createElement('span'), { className: 'spin' }));
+    s.append(text || '');
+  }
+  function renderThumb() {
+    const box = $('thumbs');
+    box.textContent = '';
+    if (photo) {
+      const t = document.createElement('div'); t.className = 'thumb';
+      const img = document.createElement('img'); img.src = photo.preview; img.alt = 'Fotka partiáře'; t.append(img);
+      const tools = document.createElement('div'); tools.className = 'tools'; tools.append(document.createElement('span'));
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Odebrat'; x.setAttribute('aria-label', 'Odebrat fotku');
+      x.onclick = () => { photo = null; renderThumb(); };
+      tools.append(x); t.append(tools); box.append(t);
+    }
+    $('readBtn').disabled = !photo || !!controller;
+  }
+  async function setFile(f) {
+    if (!f) return;
+    try { photo = await VisionOcr.prepareImage(f); status(''); } catch (e) { status(e.message, 'err'); }
+    renderThumb();
+  }
+  $('takePhoto').onclick = () => $('cameraInput').click();
+  $('pickFile').onclick = () => $('fileInput').click();
+  ['cameraInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => { setFile(e.target.files[0]); e.target.value = ''; }));
+
+  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn });
+  function updatePgn() { $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
+  $('markUncertain').addEventListener('change', updatePgn);
+  $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
+
+  $('readBtn').addEventListener('click', async () => {
+    const apiKey = $('apiKey').value.trim();
+    if (!apiKey) { status('Nejdřív vlož klíč ke Google Cloud Vision.', 'err'); $('apiKey').focus(); return; }
+    saveKey();
+    controller = new AbortController();
+    $('readBtn').disabled = true; $('cancelBtn').hidden = false;
+    status('Rozpoznávám text…', 'busy');
+    try {
+      const resp = await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal });
+      const lay = OcrLayout.layout(resp);
+      if (lay.error) throw new Error(lay.error + ' Vyfoť celý list i s čísly tahů.');
+      const h = lay.headers || {};
+      review.load({ headers: { white: h.white || '', black: h.black || '', event: h.event || '', site: h.site || '', date: h.date || '', round: h.round || '', result: lay.result || '' },
+        notation: $('notation').value || 'unknown', plies: lay.plies, notes: '' });
+      const photos = $('photos'); photos.textContent = '';
+      const img = document.createElement('img'); img.src = photo.preview; img.alt = 'Partiář'; photos.append(img);
+      $('result').hidden = false; $('pgnCard').hidden = false;
+      updatePgn();
+      const st = review.getStats();
+      status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Zkontroluj zvýrazněné tahy.');
+      $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) {
+      status(e.message, 'err');
+    } finally {
+      controller = null;
+      $('cancelBtn').hidden = true;
+      renderThumb();
+    }
+  });
+  $('cancelBtn').addEventListener('click', () => { if (controller) controller.abort(); });
+
+  $('copyBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('pgnOut').value); status('PGN zkopírováno.'); }
+    catch (e) { $('pgnOut').select(); status('Zkopíruj označený text ručně.'); }
+  });
+  $('downloadBtn').addEventListener('click', () => {
+    const h = review.getHeaders();
+    const nm = (h.white || 'bily').split(/[ ,]/)[0] + '-' + (h.black || 'cerny').split(/[ ,]/)[0];
+    const name = nm.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9-]+/g, '_') + '.pgn';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([$('pgnOut').value], { type: 'application/x-chess-pgn' }));
+    a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
+})();
+</script>
+</body>
+</html>
