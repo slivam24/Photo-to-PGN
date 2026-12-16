@@ -22,7 +22,8 @@ const lang = args.includes('--jazyk') ? args[args.indexOf('--jazyk') + 1] : 'cze
 const DIR = 'testdata';
 const ids = readdirSync(DIR).filter(f => f.endsWith('.pgn')).map(f => f.slice(0, -4))
   .filter(id => ['jpg', 'jpeg', 'png', 'webp'].some(e => existsSync(join(DIR, id + '.' + e))));
-if (!ids.length) { console.log('V testdata/ není žádná dvojice fotka + PGN.'); process.exit(0); }
+const feedbackOn = process.env.FEEDBACK_URL && process.env.FEEDBACK_READ_TOKEN;
+if (!ids.length && !feedbackOn) { console.log('V testdata/ není žádná dvojice fotka + PGN a nejsou nastavené FEEDBACK_URL a FEEDBACK_READ_TOKEN.'); process.exit(0); }
 
 // Zápis tahu tak, jak ho hráči obvykle píšou (několik podob)
 const LETTERS = { czech: { N: 'J', B: 'S', R: 'V', Q: 'D', K: 'K' }, english: { N: 'N', B: 'B', R: 'R', Q: 'Q', K: 'K' }, german: { N: 'S', B: 'L', R: 'T', Q: 'D', K: 'K' } }[lang] || {};
@@ -58,6 +59,16 @@ async function ocrOf(id) {
   return json;
 }
 
+// Záměny znaků mezi přečteným textem a skutečným tahem; vrací true při přesné shodě
+function countPair(counts, missing, written, san) {
+  const best = writtenForms(san).map(f => align(written, f)).sort((x, y) => x.cost - y.cost)[0];
+  best.pairs.forEach(([o, t]) => {
+    if (o === '') { missing[t] = (missing[t] || 0) + 1; return; }
+    counts[o] = counts[o] || {}; counts[o][t] = (counts[o][t] || 0) + 1;
+  });
+  return best.cost === 0;
+}
+
 const sheets = [];
 for (const id of ids) {
   const g = new Chess();
@@ -71,12 +82,7 @@ for (const id of ids) {
     const p = byKey.get((Math.floor(i / 2) + 1) + (i % 2 ? 'b' : 'w'));
     if (!p) { empty++; return; }
     read++;
-    const best = writtenForms(san).map(f => align(p.written, f)).sort((x, y) => x.cost - y.cost)[0];
-    if (best.cost === 0) exact++;
-    best.pairs.forEach(([o, t]) => {
-      if (o === '') { missing[t] = (missing[t] || 0) + 1; return; }
-      counts[o] = counts[o] || {}; counts[o][t] = (counts[o][t] || 0) + 1;
-    });
+    if (countPair(counts, missing, p.written, san)) exact++;
   });
   sheets.push({ id, truth, lay, counts, missing, exact, read, empty });
 }
@@ -105,10 +111,26 @@ function simulate(sheet, stats) {
   return { fixes, wrong, flagged, wrongUnflagged: wrong.filter(p => !p.flagged) };
 }
 
-const all = sum(sheets);
+// Opravy odeslané uživateli se souhlasem (scripts/opravy-apps-script.gs). Bere se jen partie, která jde
+// přehrát podle pravidel, a jen tahy jisté nebo ověřené uživatelem (nejisté neověřené by mohly být špatně).
+const feedback = { counts: {}, missing: {}, games: 0, pairs: 0 };
+if (feedbackOn) {
+  const url = process.env.FEEDBACK_URL + (process.env.FEEDBACK_URL.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(process.env.FEEDBACK_READ_TOKEN);
+  const rows = await fetch(url).then(r => r.json()).catch(e => { console.log('Opravy se nepodařilo načíst:', e.message); return []; });
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row.lang !== lang || !Array.isArray(row.plies)) continue;
+    const g = new Chess();
+    if (!row.plies.every(p => Array.isArray(p) && g.move(String(p[1]), { sloppy: true }))) continue;
+    feedback.games++;
+    row.plies.forEach(([w, san, f]) => { if (w && f !== 2 && String(w).length <= 24) { feedback.pairs++; countPair(feedback.counts, feedback.missing, String(w), san); } });
+  }
+  console.log('Opravy od uživatelů: ' + feedback.games + ' partií, ' + feedback.pairs + ' přečtených tahů');
+}
+
+const all = sum(sheets.concat([feedback]));
 console.log('Fotky:', sheets.length, '| jazyk notace:', lang);
 sheets.forEach(s => {
-  const loo = sum(sheets.filter(o => o !== s));
+  const loo = sum(sheets.filter(o => o !== s).concat([feedback]));
   const base = simulate(s, {});
   const tuned = simulate(s, loo);
   console.log('\n== ' + s.id);
@@ -128,5 +150,5 @@ const ml = Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 8);
 if (ml.length) console.log('Nepřečtené znaky: ' + ml.map(([t, n]) => '„' + t + '“ ' + n + '×').join(', '));
 
 mkdirSync('data', { recursive: true });
-writeFileSync('data/zameny.json', JSON.stringify({ popis: 'Statistika záměn Google Cloud Vision: přečteno -> skutečnost -> počet. Vytváří scripts/chyby.mjs.', jazyk: lang, fotek: sheets.length, zameny: all }, null, 1) + '\n');
+writeFileSync('data/zameny.json', JSON.stringify({ popis: 'Statistika záměn Google Cloud Vision: přečteno -> skutečnost -> počet. Vytváří scripts/chyby.mjs.', jazyk: lang, fotek: sheets.length, oprav: feedback.games, zameny: all }, null, 1) + '\n');
 console.log('\nUloženo do data/zameny.json');
