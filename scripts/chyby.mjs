@@ -94,7 +94,11 @@ function simulate(sheet, stats) {
   for (;;) {
     r = S.reconcile(plies, { Chess, lang, forced });
     if (r.stoppedAt < 0) break;
-    forced[r.stoppedAt] = sheet.truth[r.stoppedAt]; fixes++;
+    // Jako uživatel: opravit první špatně vybraný tah. Zastavení bývá až důsledkem dřívější chyby
+    // (jezdec na a6 místo f6 a pak nejde rošáda), oprava jen místa zastavení by se zacyklila.
+    const i = r.plies.findIndex((p, k) => p.san !== sheet.truth[k]);
+    if (forced[i] === sheet.truth[i]) throw new Error(sheet.id + ': správný tah ' + sheet.truth[i] + ' u půltahu ' + i + ' nejde vynutit');
+    forced[i] = sheet.truth[i]; fixes++;
   }
   const wrong = r.plies.filter((p, i) => p.san !== sheet.truth[i]);
   const flagged = r.plies.filter((p, i) => p.flagged && !forced[i]);
