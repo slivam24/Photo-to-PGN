@@ -302,6 +302,23 @@
   const MIN_SCORE_OCR = 0.2, OCR_MARGIN = 0.1;
   // Nejisté čtení z OCR: sledovat až 3 tahy se skóre aspoň OCR_RATIO nejlepšího, rozhodne pokračování partie
   const OCR_RATIO = 0.75;
+  // Váha šachové pravděpodobnosti proti přečtenému textu (vyšší přebije i jasně přečtený tah) a skóre
+  // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie)
+  const PRIOR_A = 0.3, BLANK_SCORE = 0.3;
+
+  // Jak obvyklý je tah v partii (poměr četnosti u zahraných tahů proti všem legálním, z ručně psaných partií).
+  // Rozhoduje mezi tahy, na které přečtený text sedí stejně: 1. e4 je mnohem častější než 1. a4.
+  function humanPrior(m, last, ply) {
+    let w = 1;
+    if (m.flags.includes('k') || m.flags.includes('q')) w *= 8;
+    else if (m.piece === 'k') w *= ply < 60 ? 0.7 : 2;
+    if (m.captured) w *= last && last.captured && last.to === m.to ? 12 : 2;
+    if (m.san.includes('+')) w *= 1.8;
+    if (ply < 20 && 'nb'.includes(m.piece) && '18'.includes(m.from[1])) w *= 1.8;
+    if (ply < 20 && m.piece === 'q') w *= 0.5;
+    if (ply < 16 && m.piece === 'p') w *= 'cdef'.includes(m.to[0]) ? 2.2 : 0.4;
+    return w;
+  }
 
   /**
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
@@ -318,7 +335,8 @@
     const width = options.beam || 10;
     const list = plies;
     const cands = list.map(p => cachedCandidates(p, lang));
-    const stopLog = Math.log(list.some(p => p.ocr) ? STOP_SCORE_OCR : STOP_SCORE);
+    const ocrList = list.some(p => p.ocr);
+    const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
     let beams = [{ fen: startFen, logp: 0, path: [] }];
     let done = [];
@@ -333,16 +351,20 @@
         }
         // Ručně vybraný tah, který po dřívější opravě není legální, se nahradí čtením z papíru
         if (!forced[i] || !scored.length) {
-          const all = scoreMoves(moves, cands[i]);
+          let all = scoreMoves(moves, cands[i]);
+          const last = b.path.length ? b.path[b.path.length - 1].m : null;
+          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(humanPrior(x.m, last, i), PRIOR_A) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
           scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
           // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
           if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
           // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
           if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
+          if (!scored.length && ocrList && !list[i].written) scored = all.slice(0, 3).map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p }));
         }
         if (!scored.length) { done.push(b); continue; }
+        const pmax = Math.max(...scored.map(x => x.p || 1));
         for (const x of scored) {
-          next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s), path: b.path.concat([{ san: x.m.san, s: x.s }]) });
+          next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s * ((x.p || 1) / pmax)), path: b.path.concat([{ san: x.m.san, s: x.s, m: x.m }]) });
         }
       }
       if (!next.length) break;

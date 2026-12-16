@@ -180,3 +180,13 @@ test('nejistý tah z OCR rozhodne pokračování partie a je označený k ověř
   assert.ok(r.plies[0].flagged);
   assert.equal(r.plies[2].san, 'Bc4');
 });
+
+test('OCR: mezi stejně přečtenými tahy vyhraje obvyklejší, prázdné políčko se doplní', () => {
+  const mk = a => a.map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: !!w }));
+  const r = S.reconcile(mk(['4', 'e5']), { Chess, lang: 'czech' });
+  assert.match(r.plies[0].san, /^[cdef]4$/);
+  assert.ok(r.plies[0].flagged);
+  const b = S.reconcile(mk(['e4', '', 'Jf3', 'Jc6']), { Chess, lang: 'czech' });
+  assert.equal(b.stoppedAt, -1);
+  assert.ok(b.plies[1].flagged);
+});
