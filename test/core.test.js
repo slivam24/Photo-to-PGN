@@ -176,6 +176,19 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
   }
 });
 
+test('čas zapsaný u tahu do textu tahu nepatří, ani když s tahem splyne', () => {
+  const words = [];
+  const rect = (x, y, w) => [[x, y], [x + w, y], [x + w, y + 20], [x, y + 20]].map(([x, y]) => ({ x, y }));
+  const word = (text, x, y) => words.push({ boundingBox: { vertices: rect(x, y, 14 * text.length) },
+    symbols: [...text].map((t, i) => ({ text: t, boundingBox: { vertices: rect(x + 14 * i, y, 14) } })) });
+  const rows = [['e4', '1:30', 'e5', '1.29'], ['Jf3', '128', 'Jc6', '1:27'], ['Sb5', '', 'a61:25', ''], ['Sa4', '', 'Jf6', '124'], ['0-0', '1:20', 'Se7', ''], ['Ve1', '', 'b5', '1:15']];
+  word('Bílý', 150, 60); word('Černý', 330, 60);
+  rows.forEach((r, i) => { const y = 100 + i * 40; word(String(i + 1), 60, y); word(r[0], 150, y); if (r[1]) word(r[1], 230, y); word(r[2], 330, y); if (r[3]) word(r[3], 430, y); });
+  const page = { width: 600, height: 400, blocks: [{ paragraphs: [{ words: words.map(w => ({ boundingBox: w.boundingBox, symbols: w.symbols.map(s => ({ text: s.text, boundingBox: s.boundingBox })) })) }] }] };
+  const l = L.layout({ fullTextAnnotation: { pages: [page] } });
+  assert.deepEqual(l.plies.map(p => p.written), ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5']);
+});
+
 test('nejistý tah z OCR rozhodne pokračování partie a je označený k ověření', () => {
   const plies = ['er', 'e5', 'Sc4'].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
   const r = S.reconcile(plies, { Chess, lang: 'czech' });
