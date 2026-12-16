@@ -189,6 +189,28 @@ test('čas zapsaný u tahu do textu tahu nepatří, ani když s tahem splyne', (
   assert.deepEqual(l.plies.map(p => p.written), ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5']);
 });
 
+test('dva listy na fotce: pokračovací list se přečísluje, kopie se vynechá', () => {
+  const sheet1 = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5', 'Sb3', 'd6', 'c3', '0-0', 'h3', 'Jb8', 'd4', 'Jbd7'];
+  const read = (sheet2, lastFilled) => {
+    const words = [];
+    const rect = (x, y, w) => [[x, y], [x + w, y], [x + w, y + 20], [x, y + 20]].map(([x, y]) => ({ x, y }));
+    const word = (text, x, y) => words.push({ boundingBox: { vertices: rect(x, y, 14 * text.length) },
+      symbols: [...text].map((t, i) => ({ text: t, boundingBox: { vertices: rect(x + 14 * i, y, 14) } })) });
+    for (const [dx, moves] of [[0, lastFilled ? sheet1 : sheet1.slice(0, 18)], [700, sheet2]]) {
+      word('Bílý', dx + 150, 60); word('Černý', dx + 300, 60);
+      for (let i = 0; i < 10; i++) {
+        const y = 100 + i * 40; word(String(i + 1), dx + 60, y);
+        if (moves[2 * i]) word(moves[2 * i], dx + 150, y);
+        if (moves[2 * i + 1]) word(moves[2 * i + 1], dx + 300, y);
+      }
+    }
+    const page = { width: 1400, height: 600, blocks: [{ paragraphs: [{ words: words.map(w => ({ boundingBox: w.boundingBox, symbols: w.symbols.map(s => ({ text: s.text, boundingBox: s.boundingBox })) })) }] }] };
+    return L.layout({ fullTextAnnotation: { pages: [page] } }).plies.map(p => p.written);
+  };
+  assert.deepEqual(read(['c4', 'c6'], true), sheet1.concat(['c4', 'c6']));
+  assert.deepEqual(read(sheet1.slice(0, 18), false), sheet1.slice(0, 18));
+});
+
 test('nejistý tah z OCR rozhodne pokračování partie a je označený k ověření', () => {
   const plies = ['er', 'e5', 'Sc4'].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
   const r = S.reconcile(plies, { Chess, lang: 'czech' });

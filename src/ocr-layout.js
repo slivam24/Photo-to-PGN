@@ -97,7 +97,7 @@
   function findNumberColumns(tokens) {
     const cols = [];
     let rest = tokens.slice();
-    for (let guard = 0; guard < 6 && rest.length >= 5; guard++) {
+    for (let guard = 0; guard < 12 && rest.length >= 5; guard++) {
       let best = null;
       for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) {
         const p = rest[i], q = rest[j];
@@ -127,11 +127,43 @@
       cols.push({ a, b, from, to, x: xs[Math.floor(xs.length / 2)], x0: Math.min(...ins.map(t => t.x0)), x1: Math.max(...ins.map(t => t.x1)), tokens: ins });
       rest = rest.filter(t => !ins.includes(t));
     }
-    // Překrývající se rozsahy čísel: nechat sloupec s více nalezenými čísly
+    return cols;
+  }
+
+  // Sloupce rozdělí na listy (na jednom listu se čísla tahů neopakují) a vybere, co patří k partii:
+  // list, kde je zapsaný i poslední řádek, pokračuje dalším listem od tahu 1 (pokračovací partiář,
+  // tahy se přečíslují); jinak zůstane jen list s nejvíc přečtenými čísly (druhý list je kopie nebo omyl).
+  // Sloupce vynechaného listu zůstanou označené dropped, aby jeho text nepadl do vybraného listu.
+  function arrangeSheets(cols, words) {
+    if (!cols.length) return cols;
     cols.sort((p, q) => q.tokens.length - p.tokens.length);
-    const kept = [];
-    cols.forEach(c => { if (!kept.some(k => c.from <= k.to && k.from <= c.to)) kept.push(c); });
-    return kept.sort((p, q) => p.from - q.from);
+    const B = cols[0].b, top = c => c.a + c.b * c.from;
+    const sheets = [];
+    cols.filter(c => Math.abs(c.b / B - 1) < 0.25).forEach(c => {
+      const fits = s => s.every(k => !(c.from <= k.to && k.from <= c.to) && (c.x - k.x) * (c.from - k.from) > 0 &&
+        Math.abs(top(c) - top(k)) < 3 * B && Math.abs(c.x - k.x) < 15 * B * Math.max(1, Math.round(Math.abs(c.from - k.from) / (k.to - k.from + 1))));
+      const s = sheets.find(fits);
+      if (s) s.push(c); else sheets.push([c]);
+    });
+    const printed = new Set();
+    cols.forEach(c => c.tokens.forEach(t => t.word.symbols.slice(0, t.len).forEach(sy => printed.add(sy))));
+    const filled = s => {
+      const c = s.reduce((p, q) => (q.to > p.to ? q : p)), y = c.a + c.b * c.to;
+      return words.some(w => w.symbols.some(sy => !printed.has(sy) && Math.abs(sy.cy - y) < 0.5 * c.b && sy.cx > c.x1 && sy.cx < c.x1 + 4 * c.b));
+    };
+    const tokens = s => s.reduce((n, c) => n + c.tokens.length, 0);
+    const pos = s => Math.min(...s.map(c => c.x0)) + 0.01 * Math.min(...s.map(top));
+    const full = sheets.filter(filled).sort((p, q) => pos(p) - pos(q));
+    const order = full.concat(sheets.filter(s => !full.includes(s)).sort((p, q) => tokens(q) - tokens(p)));
+    // shortcut: dvě kopie téže dlouhé partie (obě s vyplněným posledním řádkem) se slijí za sebe; řešit, až se taková fotka objeví
+    const out = order[0].slice();
+    for (let i = 1, off = 0; i < order.length && filled(order[i - 1]) && order[i].some(c => c.from === 1); i++) {
+      off += Math.max(...order[i - 1].map(c => c.to));
+      order[i].forEach(c => { c.from += off; c.to += off; c.a -= c.b * off; c.tokens.forEach(t => { t.n += off; }); out.push(c); });
+    }
+    order.filter(s => !s.some(c => out.includes(c)) && s.some(c => c.from === 1) && tokens(s) >= 10)
+      .forEach(s => s.forEach(c => { c.dropped = true; out.push(c); }));
+    return out.sort((p, q) => p.from - q.from);
   }
 
   /* ---------- Sloupce bílý / černý ---------- */
@@ -171,17 +203,18 @@
    */
   function layout(response) {
     const words = wordsFrom(response);
-    const numCols = assignColumns(findNumberColumns(numberTokens(words)), findLabels(words));
+    const allCols = assignColumns(arrangeSheets(findNumberColumns(numberTokens(words)), words), findLabels(words));
+    const numCols = allCols.filter(c => !c.dropped);
     if (!numCols.length) return { plies: [], columns: [], headers: headerInfo(words, null), words, error: 'Na fotce se nepodařilo najít čísla tahů.' };
     const numberSyms = new Set();
-    numCols.forEach(c => c.tokens.forEach(t => t.word.symbols.slice(0, t.len).forEach(s => numberSyms.add(s))));
+    allCols.forEach(c => c.tokens.forEach(t => t.word.symbols.slice(0, t.len).forEach(s => numberSyms.add(s))));
     const tableTop = Math.min(...numCols.map(c => c.a + c.b * (c.from - 0.5)));
     const tableBottom = Math.max(...numCols.map(c => c.a + c.b * (c.to + 0.5)));
     const labelWords = new Set(findLabels(words).map(l => l.text + '@' + l.cx + ',' + l.cy));
     // Geometrie pro šikmou nebo perspektivně zkreslenou fotku:
     //  - sklon sloupců: poloha čísla tahu ve sloupci x = xc + xd·n,
     //  - sklon řádků: řádek k v levém bloku a řádek k v pravém bloku leží na stejné tištěné čáře.
-    numCols.forEach(c => {
+    allCols.forEach(c => {
       const ts = c.tokens, mn = ts.reduce((a, t) => a + t.n, 0) / ts.length, mx = ts.reduce((a, t) => a + t.cx, 0) / ts.length;
       const sxx = ts.reduce((a, t) => a + (t.n - mn) ** 2, 0);
       c.xd = sxx ? ts.reduce((a, t) => a + (t.n - mn) * (t.cx - mx), 0) / sxx : 0;
@@ -254,7 +287,7 @@
         if (printedNumber(s)) return;
         // nejbližší řádek a sloupec bílý/černý ze všech bloků
         let best = null;
-        numCols.forEach(c => {
+        allCols.forEach(c => {
           let n0 = Math.round((s.cy - c.a) / c.b), n = null, dy = Infinity;
           for (let k = n0 - 2; k <= n0 + 2; k++) {
             const d = Math.abs(s.cy - rowY(c, k, s.cx));
@@ -263,10 +296,10 @@
           if (n < c.from || n > c.to || dy > 0.75 * c.b) return;
           [['w', colX(c, c.white, n)], ['b', colX(c, c.black, n)]].forEach(([color, x]) => {
             const d = Math.abs(s.cx - x);
-            if (!best || d < best.d) best = { d, n, color };
+            if (!best || d < best.d) best = { d, n, color, c };
           });
         });
-        if (!best) return;
+        if (!best || best.c.dropped) return;
         const key = best.n + best.color;
         if (!cells.has(key)) cells.set(key, { move_number: best.n, color: best.color, syms: [] });
         cells.get(key).syms.push(s);
