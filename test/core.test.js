@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Chess } = require('chess.js');
 const S = require('../src/scoresheet-core.js');
+const L = require('../src/ocr-layout.js');
 
 // Morphy – vévoda Brunšvický a hrabě Isouard, Paříž 1858
 const OPERA = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
@@ -153,4 +154,20 @@ test('OCR: statistika záměn doplní výchozí tabulku', () => {
   assert.equal(S.ocrVariants('q4')[0][0], 'g4');
   assert.equal(S.ocrVariants('6')[0][0], 'b');
   S.setOcrStats({});
+});
+
+test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech', () => {
+  const moves = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5'];
+  const W = 600, H = 800, words = [];
+  const rect = (x, y, w) => [[x, y], [x + w, y], [x + w, y + 20], [x, y + 20]].map(([x, y]) => ({ x, y }));
+  const word = (text, x, y) => words.push({ boundingBox: { vertices: rect(x, y, 14 * text.length) },
+    symbols: [...text].map((t, i) => ({ text: t, boundingBox: { vertices: rect(x + 14 * i, y, 14) } })) });
+  word('Bílý', 150, 60); word('Černý', 300, 60);
+  for (let i = 0; i < 6; i++) { word(String(i + 1), 60, 100 + i * 40); word(moves[2 * i], 150, 100 + i * 40); word(moves[2 * i + 1], 300, 100 + i * 40); }
+  const turns = [[p => p, W, H], [p => ({ x: H - p.y, y: p.x }), H, W], [p => ({ x: W - p.x, y: H - p.y }), W, H], [p => ({ x: p.y, y: W - p.x }), H, W]];
+  for (const [f, width, height] of turns) {
+    const rot = bb => ({ vertices: bb.vertices.map(f) });
+    const page = { width, height, blocks: [{ paragraphs: [{ words: words.map(w => ({ boundingBox: rot(w.boundingBox), symbols: w.symbols.map(s => ({ text: s.text, boundingBox: rot(s.boundingBox) })) })) }] }] };
+    assert.deepEqual(L.layout({ fullTextAnnotation: { pages: [page] } }).plies.map(p => p.written), moves);
+  }
 });

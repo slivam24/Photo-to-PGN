@@ -36,8 +36,8 @@
     return dw < db ? 'w' : 'b';
   }
 
-  function boxOf(bb) {
-    const v = (bb.vertices || []).map(q => ({ x: q.x || 0, y: q.y || 0 }));
+  function boxOf(bb, turn) {
+    const v = (bb.vertices || []).map(q => (turn || (p => p))({ x: q.x || 0, y: q.y || 0 }));
     const xs = v.map(q => q.x), ys = v.map(q => q.y);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
     return { x0, x1, y0, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
@@ -48,11 +48,29 @@
     const words = [];
     const fta = response && response.fullTextAnnotation;
     if (!fta) return words;
-    fta.pages.forEach(page => page.blocks.forEach(b => b.paragraphs.forEach(p => p.words.forEach(w => {
-      const symbols = w.symbols.map(s => Object.assign(boxOf(s.boundingBox), { t: s.text, conf: s.confidence == null ? 1 : s.confidence }));
-      words.push(Object.assign(boxOf(w.boundingBox), { text: symbols.map(s => s.t).join(''), symbols, conf: w.confidence == null ? 1 : w.confidence }));
-    }))));
+    fta.pages.forEach(page => {
+      const turn = uprightTurn(page);
+      page.blocks.forEach(b => b.paragraphs.forEach(p => p.words.forEach(w => {
+        const symbols = w.symbols.map(s => Object.assign(boxOf(s.boundingBox, turn), { t: s.text, conf: s.confidence == null ? 1 : s.confidence }));
+        words.push(Object.assign(boxOf(w.boundingBox, turn), { text: symbols.map(s => s.t).join(''), symbols, conf: w.confidence == null ? 1 : w.confidence }));
+      })));
+    });
     return words;
+  }
+
+  // Fotka na šířku: Vision dává rohy slova v pořadí čtení, takže směr od 1. ke 2. rohu ukazuje, kam běží text.
+  // Podle převažujícího směru vrátí funkci, která souřadnice otočí tak, aby se text četl zleva doprava.
+  function uprightTurn(page) {
+    const votes = [0, 0, 0, 0]; // text běží doprava, dolů, doleva, nahoru
+    page.blocks.forEach(b => b.paragraphs.forEach(p => p.words.forEach(w => {
+      const v = (w.boundingBox && w.boundingBox.vertices) || [];
+      if (v.length < 2 || w.symbols.length < 2) return;
+      const dx = (v[1].x || 0) - (v[0].x || 0), dy = (v[1].y || 0) - (v[0].y || 0);
+      votes[Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3)]++;
+    })));
+    const k = votes.indexOf(Math.max(...votes));
+    const W = page.width || 0, H = page.height || 0;
+    return [null, q => ({ x: q.y, y: W - q.x }), q => ({ x: W - q.x, y: H - q.y }), q => ({ x: H - q.y, y: q.x })][k];
   }
 
   /* ---------- Číselné sloupce: řádky tahů ---------- */
