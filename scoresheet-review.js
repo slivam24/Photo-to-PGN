@@ -255,7 +255,7 @@
       wrap.append(head);
 
       const detail = renderDetail();
-      const moves = el('div', { class: 'ss-moves', role: 'list', 'aria-label': 'Přečtené tahy' });
+      const moves = el('div', { class: 'ss-moves', 'aria-label': 'Přečtené tahy' });
       res.plies.forEach((p, i) => {
         if (p.color === 'w' || i === 0) {
           moves.append(el('span', { class: 'ss-num', text: p.move_number + '.' }));
@@ -269,7 +269,7 @@
         const kids = [p.san ? show(p.san) : (p.written || '—')];
         if (p.san && p.flagged && !forced[i] && p.written) kids.push(el('small', { text: p.written }));
         const blocked = res.stoppedAt >= 0 && i > res.stoppedAt;
-        moves.append(el('button', { class: cls, type: 'button', role: 'listitem', disabled: blocked,
+        moves.append(el('button', { class: cls, type: 'button', disabled: blocked,
           'aria-label': moveLabel(p) + ': ' + (p.san ? show(p.san) : 'nepřečteno') + (p.flagged && !forced[i] ? ', k ověření' : ''),
           onclick: () => { cur = i; render(); } }, kids));
       });

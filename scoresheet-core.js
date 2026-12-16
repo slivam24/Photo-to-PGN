@@ -176,6 +176,32 @@
     }).sort((a, b) => b.s - a.s);
   }
 
+  // Tahy z pozice se počítají nejdéle; oprava jednoho tahu přepočítává stejné pozice znovu, proto cache.
+  const movesCache = new Map();
+  function legalMoves(ChessC, fen) {
+    let v = movesCache.get(fen);
+    if (!v) {
+      if (movesCache.size > 20000) movesCache.clear(); // shortcut: prosté vyprázdnění, stačí na pár partií za sebou
+      v = new ChessC(fen).moves({ verbose: true });
+      movesCache.set(fen, v);
+    }
+    return v;
+  }
+
+  const fenCache = new Map();
+  function nextFen(ChessC, fen, san) {
+    const k = fen + ' ' + san;
+    let v = fenCache.get(k);
+    if (!v) {
+      if (fenCache.size > 20000) fenCache.clear();
+      const g = new ChessC(fen);
+      g.move(san);
+      v = g.fen();
+      fenCache.set(k, v);
+    }
+    return v;
+  }
+
   function getChess(options) {
     const C = (options && options.Chess) || (typeof Chess !== 'undefined' ? Chess : null); // eslint-disable-line no-undef
     if (!C) throw new Error('Chybí knihovna chess.js.');
@@ -197,7 +223,12 @@
     for (let i = 0; i <= last; i++) {
       const num = firstNum + Math.floor((i + (firstBlack ? 1 : 0)) / 2);
       const color = (i + (firstBlack ? 1 : 0)) % 2 ? 'b' : 'w';
-      const p = valid.find(q => idx(q) === i);
+      const same = valid.filter(q => idx(q) === i);
+      const p = same[0];
+      if (same.length > 1) { // dvakrát přečtený půltah: druhé čtení jde mezi možnosti a tah se označí k ověření
+        out.push(Object.assign({}, p, { confidence: 'low', alternatives: (p.alternatives || []).concat(same.slice(1).map(q => q.written || q.san)) }));
+        continue;
+      }
       out.push(p ? Object.assign({}, p) : { move_number: num, color, written: '', san: '', alternatives: [], confidence: 'low', missing: true });
     }
     return out;
@@ -229,8 +260,7 @@
     for (let i = 0; i < list.length; i++) {
       const next = [];
       for (const b of beams) {
-        const g = new ChessC(b.fen);
-        const moves = g.moves({ verbose: true });
+        const moves = legalMoves(ChessC, b.fen);
         let scored;
         if (forced[i]) {
           const f = normalizeWritten(forced[i], 'english')[0];
@@ -244,9 +274,7 @@
         }
         if (!scored.length) { done.push(b); continue; }
         for (const x of scored) {
-          const g2 = new ChessC(b.fen);
-          g2.move(x.m.san);
-          next.push({ fen: g2.fen(), logp: b.logp + Math.log(x.s), path: b.path.concat([{ san: x.m.san, s: x.s }]) });
+          next.push({ fen: nextFen(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s), path: b.path.concat([{ san: x.m.san, s: x.s }]) });
         }
       }
       if (!next.length) break;
@@ -267,7 +295,7 @@
     const out = [];
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      const moves = g.moves({ verbose: true });
+      const moves = legalMoves(ChessC, g.fen());
       const scored = scoreMoves(moves, cands[i]);
       const chosen = best.path[i];
       const item = {
@@ -283,8 +311,11 @@
       if (chosen) {
         const second = scored.find(x => x.m.san !== chosen.san);
         const margin = chosen.s - (second ? second.s : 0);
-        item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
-          (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
+        const keys = moveKeys(moves.find(m => m.san === chosen.san));
+        // Zápis z papíru sám o sobě musí vybraný tah dobře potvrzovat, ne jen Claudův odhad
+        const paper = p.written ? Math.max(0, ...normalizeWritten(p.written, lang).map(k => similarity(k, keys))) : 1;
+        item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || paper < 0.9 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
+          (p.san && normalizeWritten(p.san, 'english')[0] !== keys[0][0]));
         g.move(chosen.san);
       } else {
         item.flagged = true;
@@ -317,8 +348,8 @@
     if (!t) return '????.??.??';
     let m = t.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})$/);
     if (m) return m[1] + '.' + m[2].padStart(2, '0') + '.' + m[3].padStart(2, '0');
-    m = t.match(/^(\d{1,2})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{4})$/);
-    if (m) return m[3] + '.' + m[2].padStart(2, '0') + '.' + m[1].padStart(2, '0');
+    m = t.match(/^(\d{1,2})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{4}|\d{2})$/);
+    if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '.' + m[2].padStart(2, '0') + '.' + m[1].padStart(2, '0');
     m = t.match(/^(\d{4})$/);
     if (m) return m[1] + '.??.??';
     return '????.??.??';

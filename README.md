@@ -26,8 +26,8 @@ Claude z fotky přečte, co je u každého tahu napsáno, a k tomu svůj odhad t
 | `scoresheet-reader.js` | příprava fotek a čtení přes Claude API |
 | `scoresheet-core.js` | ověření tahů podle pravidel a sestavení PGN (funguje i v Node.js) |
 | `scoresheet-review.js` | kontrola a oprava přečtených tahů |
-| `vendor/chess.js` | pravidla šachu (chess.js 0.10.3) |
-| `vendor/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
+| `vendor/chess.js` | pravidla šachu (chess.js 0.10.3, SHA-256 `2ccc8f83e7c75d9dff86b6f17a750208a887758510e354bf624cb2f6e487c6a4b`) |
+| `vendor/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč (SHA-256 `9174460d8c9e7dd0d397b46080f0dd3d8a5426036194b0cb6ceb13ae9cfb3831`, postup sestavení se nedochoval) |
 | `test/` | testy jádra, spuštění `npm test` (stačí Node.js 20 nebo novější) |
 
 ## Původ

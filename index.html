@@ -79,7 +79,7 @@ footer a { color: inherit; }
       <input id="keyIn" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" aria-label="Klíč k Claude API">
       <button class="btn small" id="keyForget" type="button">Zapomenout</button>
     </div>
-    <p class="note" id="keyNote">Klíč získáš na platform.claude.com (Settings, API keys). Uloží se jen v tomto prohlížeči. Fotka partiáře se posílá ke čtení společnosti Anthropic, přečtení jednoho partiáře stojí obvykle 0,10 až 0,30 USD.</p>
+    <p class="note" id="keyNote">Klíč získáš na platform.claude.com (Settings, API keys). Uloží se jen v této kartě prohlížeče a po jejím zavření zmizí. Fotka partiáře se posílá ke čtení společnosti Anthropic, přečtení jednoho partiáře stojí obvykle 0,10 až 0,30 USD.</p>
   </section>
 
   <section class="card" aria-labelledby="photoH">
@@ -145,10 +145,12 @@ footer a { color: inherit; }
   'use strict';
   const $ = id => document.getElementById(id);
   const store = {
-    get(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } },
-    set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+    // Klíč jen v sessionStorage: localStorage na github.io sdílí všechny projekty účtu
+    get(k) { try { return (k === KEY ? sessionStorage : localStorage).getItem(k) || ''; } catch (e) { return ''; } },
+    set(k, v) { try { const s = k === KEY ? sessionStorage : localStorage; if (v) s.setItem(k, v); else s.removeItem(k); } catch (e) {} }
   };
   const KEY = 'photo-to-pgn-claude-key';
+  try { localStorage.removeItem(KEY); } catch (e) {} // smazat klíč uložený starší verzí
   const CZECH = 'photo-to-pgn-czech';
   const scan = { files: [], review: null, ctrl: null, read: false, photo: 0 };
 

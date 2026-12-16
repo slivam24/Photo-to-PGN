@@ -54,3 +54,22 @@ test('buildPgn sestaví hlavičku a tahy', () => {
   assert.match(pgn, /\[Date "2026\.11\.12"\]/);
   assert.match(pgn, /1\. e4 e5 2\. Nf3 1-0/);
 });
+
+test('tah, který Claude opravil proti papíru, je označený k ověření', () => {
+  const plies = S.orderPlies([ply(1, 'w', 'e4'), ply(1, 'b', 'e5'), ply(2, 'w', 'Sf3', 'Nf3')]);
+  const r = S.reconcile(plies, { Chess, lang: 'czech' });
+  assert.strictEqual(r.plies[2].san, 'Nf3');
+  assert.ok(r.plies[2].flagged);
+  assert.ok(!r.plies[0].flagged && !r.plies[1].flagged);
+});
+
+test('normDate přijme dvouciferný rok', () => {
+  assert.strictEqual(S.normDate('12.11.26'), '2026.11.12');
+});
+
+test('orderPlies označí dvakrát přečtený půltah a zachová druhé čtení', () => {
+  const p = S.orderPlies([ply(1, 'w', 'e4'), ply(1, 'w', 'd4')]);
+  assert.strictEqual(p.length, 1);
+  assert.strictEqual(p[0].confidence, 'low');
+  assert.deepStrictEqual(p[0].alternatives, ['d4']);
+});

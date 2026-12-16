@@ -230,7 +230,7 @@
     const text = message.content.filter(b => b.type === 'text').map(b => b.text).join('');
     let data;
     try { data = JSON.parse(text); } catch (e) { throw new Error('Odpověď se nepodařilo přečíst. Zkus to znovu.'); }
-    if (!data || !Array.isArray(data.plies)) throw new Error('V odpovědi chybí tahy.');
+    if (!data || !Array.isArray(data.plies) || !data.plies.length) throw new Error('Na fotce se nepodařilo najít žádné tahy. Zkus jinou nebo ostřejší fotku.');
     return { data, usage: message.usage, model: message.model };
   }
 
