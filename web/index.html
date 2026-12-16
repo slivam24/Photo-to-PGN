@@ -134,6 +134,7 @@ footer { color: var(--muted); font-size: 12px; }
   <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision, kontrola tahů knihovnou chess.js · GNU GPL 3</footer>
 </main>
 
+<script src="config.js"></script>
 <script src="chess.js"></script>
 <script src="scoresheet-core.js"></script>
 <script src="ocr-layout.js"></script>
@@ -150,6 +151,8 @@ footer { color: var(--muted); font-size: 12px; }
   fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
 
   try { const k = localStorage.getItem(KEY); if (k) $('apiKey').value = k; } catch (e) {}
+  // Klíč vložený při nasazení (config.js): vlastní klíč je pak nepovinný (hodí se, když se vyčerpá denní limit)
+  if (window.PHOTO_TO_PGN_GOOGLE_KEY) $('apiKey').placeholder = 'nepovinné, aplikace má vlastní klíč';
   function saveKey() {
     try {
       if ($('rememberKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY, $('apiKey').value.trim());
@@ -194,7 +197,7 @@ footer { color: var(--muted); font-size: 12px; }
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
   $('readBtn').addEventListener('click', async () => {
-    const apiKey = $('apiKey').value.trim();
+    const apiKey = $('apiKey').value.trim() || window.PHOTO_TO_PGN_GOOGLE_KEY;
     if (!apiKey) { status('Nejdřív vlož klíč ke Google Cloud Vision.', 'err'); $('apiKey').focus(); return; }
     saveKey();
     controller = new AbortController();

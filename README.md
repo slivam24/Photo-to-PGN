@@ -48,7 +48,19 @@ Stránky jsou ve složce `web/` (stačí je otevřít přes libovolný webový s
 - `web/index.html` potřebuje klíč ke Google Cloud Vision (Google Cloud: projekt s platebním účtem, zapnuté Cloud Vision API, API klíč omezený na Cloud Vision API a na adresu stránky, tedy „HTTP referrers“ třeba `https://slivam24.github.io/Photo-to-PGN/*`). Prvních 1000 fotek měsíčně je zdarma.
 - `web/claude.html` potřebuje klíč k Claude API ([platform.claude.com](https://platform.claude.com/settings/keys)).
 
-Klíče zůstávají jen v prohlížeči. Verzi s Claudem zatím používá [PGN editor](https://github.com/slivam24/pgn-editor) (menu **Partie z fotky partiáře**).
+### Společný klíč pro všechny návštěvníky
+
+Na GitHub Pages se stránka nasazuje přes GitHub Actions (`.github/workflows/pages.yml`). Workflow vloží klíč ze secretu `GOOGLE_VISION_KEY` do `web/config.js`, takže návštěvníci žádný klíč zadávat nemusí (vlastní klíč zůstává nepovinný).
+
+Klíč je tím **veřejný** (kdo otevře zdrojový kód stránky, uvidí ho). Proto musí mít v Google Cloud všechna tři omezení:
+
+1. API restrictions: jen Cloud Vision API.
+2. Application restrictions: Websites, `https://slivam24.github.io/Photo-to-PGN/*`.
+3. Denní limit požadavků (APIs & Services → Cloud Vision API → Quotas), třeba 30 za den, aby se nepřekročilo 1000 fotek zdarma měsíčně.
+
+Nastavení: Settings → Secrets and variables → Actions → New repository secret `GOOGLE_VISION_KEY`, a Settings → Pages → Source: **GitHub Actions**.
+
+Vlastní klíče návštěvníků zůstávají jen v jejich prohlížeči. Verzi s Claudem zatím používá [PGN editor](https://github.com/slivam24/pgn-editor) (menu **Partie z fotky partiáře**).
 
 ## Vývoj
 
