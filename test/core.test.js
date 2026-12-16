@@ -168,7 +168,11 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
   for (const [f, width, height] of turns) {
     const rot = bb => ({ vertices: bb.vertices.map(f) });
     const page = { width, height, blocks: [{ paragraphs: [{ words: words.map(w => ({ boundingBox: rot(w.boundingBox), symbols: w.symbols.map(s => ({ text: s.text, boundingBox: rot(s.boundingBox) })) })) }] }] };
-    assert.deepEqual(L.layout({ fullTextAnnotation: { pages: [page] } }).plies.map(p => p.written), moves);
+    const l = L.layout({ fullTextAnnotation: { pages: [page] } });
+    assert.deepEqual(l.plies.map(p => p.written), moves);
+    // výřez řádku 3 (narovnané souřadnice: y = 180 až 200, x od čísla po černý tah)
+    const b = l.rowBox(3);
+    assert.ok(b.y0 < 180 && b.y1 > 200 && b.y1 - b.y0 < 80 && b.x0 < 60 && b.x1 > 342, JSON.stringify(b));
   }
 });
 

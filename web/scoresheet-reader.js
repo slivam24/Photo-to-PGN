@@ -229,6 +229,50 @@
     return { data, usage: message.usage, model: message.model };
   }
 
+  const CELLS_SCHEMA = {
+    type: 'object', additionalProperties: false, required: ['plies'],
+    properties: { plies: { type: 'array', items: {
+      type: 'object', additionalProperties: false, required: ['move_number', 'color', 'san', 'confidence'],
+      properties: { move_number: { type: 'integer' }, color: { type: 'string', enum: ['w', 'b'] }, san: str, confidence: { type: 'string', enum: ['high', 'medium', 'low'] } }
+    } } }
+  };
+
+  /**
+   * Přečte jen několik řádků partiáře, u kterých se zastavilo čtení z OCR (výřez z fotky).
+   * opts: { apiKey, image (JPEG base64), sans (dosud zahrané tahy v SAN), from: { move_number, color }, notation, signal }
+   * Vrací { plies: [{ move_number, color, san, confidence }], usage }.
+   */
+  async function readCells(opts) {
+    const S = sdk();
+    if (!opts.apiKey) throw new Error('Chybí klíč k Claude API.');
+    const client = new S.Anthropic({ apiKey: opts.apiKey.trim(), dangerouslyAllowBrowser: true, maxRetries: 2 });
+    const moves = opts.sans.map((s, i) => (i % 2 ? '' : (i / 2 + 1) + '. ') + s).join(' ');
+    const text = [
+      'The image shows consecutive rows of a handwritten chess scoresheet, top to bottom. Each row has the printed move number,',
+      'White\'s move and Black\'s move. Piece letters are in ' + (opts.notation && opts.notation !== 'unknown' ? opts.notation : 'an unknown') + ' notation.',
+      'Moves played so far: ' + (moves || '(none, starting position)') + '.',
+      'Read the moves from move ' + opts.from.move_number + ' ' + (opts.from.color === 'w' ? 'White' : 'Black') + ' onward, in order, as long as you can.',
+      'Replay them on a board: each must be legal in the position, in standard English SAN. Use the position to resolve unclear',
+      'handwriting. Stop at the first cell that is empty or that you cannot read as any legal move.',
+      'confidence: "high" when the handwriting clearly matches, "medium" when you chose between readings, "low" when guessing.'
+    ].join('\n');
+    let message;
+    try {
+      message = await client.beta.messages.create({
+        model: MODEL, max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'high', format: { type: 'json_schema', schema: CELLS_SCHEMA } },
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: opts.image } }, { type: 'text', text }] }]
+      }, { signal: opts.signal });
+    } catch (err) {
+      throw new Error(friendlyError(err));
+    }
+    if (message.stop_reason === 'refusal') throw new Error('Claude odmítl výřez zpracovat.');
+    let data;
+    try { data = JSON.parse(message.content.filter(b => b.type === 'text').map(b => b.text).join('')); } catch (e) { throw new Error('Odpověď se nepodařilo přečíst. Zkus to znovu.'); }
+    return { plies: (data && data.plies) || [], usage: message.usage };
+  }
+
   /** Přibližná cena v USD podle spotřeby (Claude Opus 5.5: 4 $ / 20 $ za milion tokenů). */
   function estimateCost(usage) {
     if (!usage) return null;
@@ -236,5 +280,5 @@
     return (inTok * 4 + (usage.output_tokens || 0) * 20) / 1e6;
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, estimateCost };
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, estimateCost };
 })(typeof self !== 'undefined' ? self : this);
