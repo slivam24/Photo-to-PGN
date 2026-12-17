@@ -60,7 +60,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .photos { display: grid; gap: 8px; align-content: start; }
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
 .shot { position: relative; }
-.shot img { display: block; }
+.shot img { display: block; cursor: pointer; }
 .shot .mark, .row-crop .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
 .row-crop { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #fff; margin: 0 0 8px; }
 .row-crop img { position: absolute; max-width: none; }
@@ -276,6 +276,18 @@ footer { color: var(--muted); font-size: 12px; }
       crop.append(img, mark); d.querySelector('h4').after(crop);
     });
   }
+  // Klepnutí do fotky vybere půltah v políčku, kam se klepne (nebo nejbližší)
+  $('photos').addEventListener('click', e => {
+    const shot = e.target.closest('.shot'), k = [...$('photos').querySelectorAll('.shot')].indexOf(shot), s = sheets[k];
+    if (!s || !s.lay.cellBox) return;
+    const r = shot.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * +shot.dataset.w, y = (e.clientY - r.top) / r.height * +shot.dataset.h;
+    let best = null;
+    s.lay.columns.forEach(c => { for (let n = c.from; n <= c.to; n++) ['w', 'b'].forEach(color => {
+      const b = s.lay.cellBox(n, color), d = Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.y0 - y, 0, y - b.y1));
+      if (d < (best ? best.d : (b.y1 - b.y0))) best = { d, n, color };
+    }); });
+    if (best) review.selectMove(best.n, best.color);
+  });
   function updatePgn() { $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));

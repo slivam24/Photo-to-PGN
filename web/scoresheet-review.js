@@ -306,7 +306,7 @@
       // U posledního tahu výsledek jedním klepnutím (OCR velký ručně psaný výsledek často nepřečte)
       if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, ['Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
         el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(headers.result === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
-      box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
+      box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah, šipky přejdou na sousední tah. Tah vybereš i klepnutím do fotky partiáře. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
 
@@ -319,7 +319,18 @@
       const n = +e.key;
       if (n >= 1 && n <= picks.length) { e.preventDefault(); pick(picks[n - 1]); }
       else if (e.key === 'Enter' && res.plies[cur] && res.plies[cur].san && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); pick(res.plies[cur].san); }
+      // šipky: ← → o půltah, ↑ ↓ o řádek partiáře (celý tah)
+      else if (e.key in ARROWS && select(cur + ARROWS[e.key])) e.preventDefault();
     });
+    const ARROWS = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -2, ArrowDown: 2 };
+
+    // Vybrat půltah (index); tahy za místem, kde se přepis zastavil, vybrat nejde
+    function select(i) {
+      if (!res || i < 0 || i >= res.plies.length || i === cur || (res.stoppedAt >= 0 && i > res.stoppedAt)) return false;
+      cur = i; render(); scrollToCur();
+      return true;
+    }
+    function selectMove(n, color) { return select(res ? res.plies.findIndex(p => p.move_number === n && p.color === color) : -1); }
 
     function goNext() {
       const nx = firstProblem(cur);
@@ -422,7 +433,7 @@
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, render, applyReadings, getFeedback, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
+    return { load, render, selectMove, applyReadings, getFeedback, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
   }
 
   root.ScoresheetReview = { create };
