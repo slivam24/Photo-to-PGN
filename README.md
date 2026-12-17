@@ -10,11 +10,11 @@ Novější samostatná verze jen s Claudem (jedna stránka bez sestavování, s 
 
 ## Jak funguje verze zdarma (Google Cloud Vision)
 
-1. **Příprava fotky** (`src/vision-ocr.js`): malé fotky se zvětší na 2400 px na delší straně. OCR pak čte rukopis znatelně lépe a stojí to pořád jen 1 jednotku z 1000.
-2. **Rozpoznání textu** (`src/vision-ocr.js`): Google Cloud Vision, režim pro ručně psaný text (DOCUMENT_TEXT_DETECTION). Vrátí znaky a jejich polohu na fotce.
-3. **Rozložení partiáře** (`src/ocr-layout.js`): podle vytištěných čísel tahů (1–40) se najdou řádky, podle nadpisů Bílý/Černý (White/Black…) sloupce. Funguje pro české formuláře i pro formuláře s číslem uprostřed. Z hlavičky se přečtou hráči, turnaj a datum, z tabulky případně „bílý vzdal“.
-4. **Typické záměny OCR** (`src/scoresheet-core.js`, `data/zameny.json`): OCR čte například „g“ jako „9“, „b“ jako „6“, „J“ jako „√“, „d“ jako „α“. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami. Výchozí tabulku zpřesňuje statistika z fotek se známou partií (viz níže).
-5. **Kontrola podle pravidel** (`src/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
+1. **Příprava fotky** (`web/vision-ocr.js`): malé fotky se zvětší na 2400 px na delší straně. OCR pak čte rukopis znatelně lépe a stojí to pořád jen 1 jednotku z 1000.
+2. **Rozpoznání textu** (`web/vision-ocr.js`): Google Cloud Vision, režim pro ručně psaný text (DOCUMENT_TEXT_DETECTION). Vrátí znaky a jejich polohu na fotce.
+3. **Rozložení partiáře** (`web/ocr-layout.js`): podle vytištěných čísel tahů (1–40) se najdou řádky, podle nadpisů Bílý/Černý (White/Black…) sloupce. Funguje pro české formuláře i pro formuláře s číslem uprostřed. Z hlavičky se přečtou hráči, turnaj a datum, z tabulky případně „bílý vzdal“.
+4. **Typické záměny OCR** (`web/scoresheet-core.js`, `data/zameny.json`): OCR čte například „g“ jako „9“, „b“ jako „6“, „J“ jako „√“, „d“ jako „α“. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami. Výchozí tabulku zpřesňuje statistika z fotek se známou partií (viz níže).
+5. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
 
 ### Statistika chyb OCR
 
@@ -30,14 +30,14 @@ Výsledek na partiáři Pachman – Vichorec (1963, úhledné písmo, 60 půltah
 
 ## Jak funguje verze s Claudem
 
-1. **Příprava fotky** (`src/scoresheet-reader.js`): fotka se zmenší na nejvyšší rozlišení, které model využije (2576 px na delší straně), PDF se pošle beze změny. Až 4 strany najednou.
-2. **Čtení** (`src/scoresheet-reader.js`): Claude dostane fotku a návod a vrátí strukturovanou odpověď (JSON schema): hlavičku (hráči, turnaj, datum, kolo, výsledek), jazyk notace a pro každý půltah
+1. **Příprava fotky** (`web/scoresheet-reader.js`): fotka se zmenší na nejvyšší rozlišení, které model využije (2576 px na delší straně), PDF se pošle beze změny. Až 4 strany najednou.
+2. **Čtení** (`web/scoresheet-reader.js`): Claude dostane fotku a návod a vrátí strukturovanou odpověď (JSON schema): hlavičku (hráči, turnaj, datum, kolo, výsledek), jazyk notace a pro každý půltah
    - `written` – přesně co je napsané (česky `Jf3`, `S:c4`, `0-0`…),
    - `san` – Claudův výklad v anglické notaci, ověřený přehráním partie,
    - `alternatives` – jiná možná čtení rukopisu,
    - `confidence` – jak jisté čtení je.
-3. **Kontrola podle pravidel** (`src/scoresheet-core.js`): pro každý půltah se ohodnotí všechny legální tahy podle podobnosti se zápisem (zná české, slovenské, anglické, německé, polské, maďarské, francouzské, španělské, italské, nizozemské a ruské značky figur, figurky ♘, dlouhou notaci `e2-e4`, zkrácené braní `ed`, chybějící rozlišení `Jd7` × `Jbd7`, typické záměny znaků v rukopisu). Prohledávání s několika souběžnými variantami (beam search) pak vybere nejpravděpodobnější celou partii. Když zápis neodpovídá žádnému možnému tahu, přepis se zastaví a zeptá se – nevymýšlí si.
-4. **Oprava** (`src/scoresheet-review.js`): seznam tahů se zvýrazněnými nejistými místy. Po klepnutí na tah se ukáže pozice před tahem, co je na papíře a možné tahy k výběru. Každá oprava znovu přepočítá zbytek partie.
+3. **Kontrola podle pravidel** (`web/scoresheet-core.js`): pro každý půltah se ohodnotí všechny legální tahy podle podobnosti se zápisem (zná české, slovenské, anglické, německé, polské, maďarské, francouzské, španělské, italské, nizozemské a ruské značky figur, figurky ♘, dlouhou notaci `e2-e4`, zkrácené braní `ed`, chybějící rozlišení `Jd7` × `Jbd7`, typické záměny znaků v rukopisu). Prohledávání s několika souběžnými variantami (beam search) pak vybere nejpravděpodobnější celou partii. Když zápis neodpovídá žádnému možnému tahu, přepis se zastaví a zeptá se – nevymýšlí si.
+4. **Oprava** (`web/scoresheet-review.js`): seznam tahů se zvýrazněnými nejistými místy. Po klepnutí na tah se ukáže pozice před tahem, co je na papíře a možné tahy k výběru. Každá oprava znovu přepočítá zbytek partie.
 
 Příklad z testu: Claude přečte 7. tah bílého jako `Dh3` (s nízkou jistotou, alternativa `Db3`). Oba tahy jsou možné, ale v 16. tahu `Db8+` se dáma z h3 na b8 nedostane, takže kontrola sama vybere `Db3` a tah označí k ověření.
 
@@ -88,13 +88,13 @@ node scripts/e2e-mock.mjs
 
 | Soubor | K čemu je |
 |---|---|
-| `src/scoresheet-core.js` | převod zápisu na legální tahy, typické záměny OCR, hledání nejlepší partie, PGN |
-| `src/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
-| `src/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
+| `web/scoresheet-core.js` | převod zápisu na legální tahy, typické záměny OCR, hledání nejlepší partie, PGN |
+| `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
+| `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
 | `data/zameny.json` | statistika záměn OCR |
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |
-| `src/scoresheet-reader.js` | příprava fotek a volání Claude API |
-| `src/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
+| `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
+| `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
 | `vendor/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
 | `web/` | stránky (`index.html` Google Cloud Vision, `claude.html` Claude API) |
 | `test/` | testy |

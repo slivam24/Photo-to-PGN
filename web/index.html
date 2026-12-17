@@ -300,7 +300,7 @@ footer { color: var(--muted); font-size: 12px; }
         const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
         const h = l.headers || {};
         h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
-        sheets.push({ lay: l, plies, h });
+        sheets.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
       }
       lay = sheets[0].lay; // dočítání Claudem pracuje s první fotkou
       // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
@@ -362,7 +362,7 @@ footer { color: var(--muted); font-size: 12px; }
   // Fotka otočená stejně jako narovnané souřadnice z OcrLayout (lay.quarter čtvrtotáček)
   async function uprightPhoto(k) {
     k = k || 0;
-    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photos[k].preview; });
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = sheets[k].preview; });
     const W = img.naturalWidth, H = img.naturalHeight, q = sheets[k].lay.quarter || 0, cv = document.createElement('canvas');
     cv.width = q % 2 ? H : W; cv.height = q % 2 ? W : H;
     const ctx = cv.getContext('2d');
