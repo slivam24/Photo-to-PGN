@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "chess.js": "0.10.3",
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "playwright": "1.66.0"
   }
 }

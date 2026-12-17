@@ -1,7 +1,7 @@
 /*
  * Photo-to-PGN: přečtení partiáře z fotky nebo skenu přes Claude API.
  *
- * Potřebuje přibalené Anthropic SDK (vendor/anthropic-sdk.js, globální AnthropicSDK).
+ * Potřebuje přibalené Anthropic SDK (web/anthropic-sdk.js, globální AnthropicSDK).
  * Fotky se zmenší na nejvyšší rozlišení, které model využije (2576 px na delší straně),
  * a pošlou se spolu s návodem, co z partiáře přečíst. Odpověď má pevnou strukturu (JSON schema),
  * takže se nemusí složitě rozebírat. Kontrolu tahů podle pravidel pak dělá scoresheet-core.js.

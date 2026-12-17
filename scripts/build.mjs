@@ -1,4 +1,4 @@
-// Sestaví vendor/anthropic-sdk.js (Anthropic SDK pro prohlížeč) a zkopíruje soubory do web/
+// Sestaví web/anthropic-sdk.js (Anthropic SDK pro prohlížeč) a zkopíruje ostatní soubory do web/
 import { build } from 'esbuild';
 import { copyFileSync, readFileSync } from 'node:fs';
 
@@ -13,10 +13,9 @@ await build({
   target: ['chrome90', 'safari15', 'firefox90'],
   legalComments: 'none',
   banner: { js: `/* Anthropic TypeScript SDK ${sdkVersion} (https://github.com/anthropics/anthropic-sdk-typescript), Apache License 2.0, Copyright Anthropic, PBC. Sestaveno pro Photo-to-PGN. */` },
-  outfile: 'vendor/anthropic-sdk.js'
+  outfile: 'web/anthropic-sdk.js'
 });
 for (const [from, to] of [
-  ['vendor/anthropic-sdk.js', 'web/anthropic-sdk.js'],
   ['data/zameny.json', 'web/zameny.json'],
   ['node_modules/chess.js/chess.js', 'web/chess.js']
 ]) copyFileSync(from, to);
