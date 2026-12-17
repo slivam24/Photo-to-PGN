@@ -495,7 +495,8 @@
   const RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
   function normResult(r) {
     const t = String(r || '').replace(/\s+/g, '').replace(/½/g, '1/2').replace(/:/g, '-');
-    if (t === '1/2' || t === '0.5-0.5' || t === '1/2-1/2' || t === 'remis' || t === '=') return '1/2-1/2';
+    // remíza i useknutá nebo s chybou OCR v druhé půlce (1/2-, 1/2-112)
+    if (/^1\/2(-|$)/.test(t) || t === '0.5-0.5' || t === 'remis' || t === '=') return '1/2-1/2';
     return RESULTS.includes(t) ? t : '*';
   }
   // Datum ze zápisu: rok.měsíc.den nebo den.měsíc.rok (rok i dvojmístný). OCR plete 1 a 7 a v roce 0 a 9
