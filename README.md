@@ -83,7 +83,7 @@ node scripts/e2e-mock.mjs
 
 - `npm test` – testy kontroly tahů (Node.js, bez internetu).
 - `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
-- `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision z `testdata/`.
+- `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script.
 - `scripts/e2e-mock.mjs` – zkouška stránky s Claudem, odpověď API je napodobená.
 - `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
 
