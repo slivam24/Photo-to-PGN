@@ -164,10 +164,19 @@
       headers.result = Core.normResult(headers.result);
       headers.date = Core.normDate(headers.date) === '????.??.??' ? (headers.date || '') : Core.normDate(headers.date);
       plies = Core.orderPlies(data.plies || []);
+      tail = null;
       forced = {};
       recompute();
       cur = res.stoppedAt >= 0 ? res.stoppedAt : firstProblem(-1);
       render();
+    }
+
+    // Konec partie u tahu i: zápis za ním (tahy navíc, výsledek, poznámky) se odloží a jde vrátit
+    let tail = null;
+    function endAfter(i) {
+      if (i == null) { plies = plies.concat(tail || []); tail = null; }
+      else { tail = plies.slice(i + 1).concat(tail || []); plies = plies.slice(0, i + 1); Object.keys(forced).forEach(k => { if (+k > i) delete forced[k]; }); }
+      recompute(); render(); changed();
     }
 
     function setForced(i, san) {
@@ -291,6 +300,8 @@
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
       const nx = firstProblem(cur);
       acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
+      if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
+      if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
       box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
       return box;
