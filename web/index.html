@@ -81,12 +81,12 @@ footer { color: var(--muted); font-size: 12px; }
   </header>
 
   <section class="card" aria-labelledby="hKey">
-    <h2 id="hKey">Klíč ke Google Cloud Vision</h2>
+    <h2 id="hKey">Vlastní klíč ke Google Cloud Vision (nepovinné)</h2>
     <label class="field">Klíč (začíná AIza)
-      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="nepovinné, aplikace má vlastní klíč">
     </label>
     <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu, omez proto klíč v Google Cloud na tuto adresu)</label>
-    <p class="note">Prvních 1000 fotek měsíčně je u Google Cloud Vision zdarma. Klíč zůstává jen v tvém prohlížeči a fotka se posílá jen do Google Cloud Vision.</p>
+    <p class="note">Bez vlastního klíče přečte fotku aplikace přes svůj server (Google Apps Script autora aplikace), nejvýš 100 fotek denně pro všechny dohromady. Fotka se tam nikam neukládá. S vlastním klíčem jde fotka přímo do Google Cloud Vision a limit se tě netýká, prvních 1000 fotek měsíčně je zdarma. Klíč zůstává jen v tvém prohlížeči.</p>
   </section>
 
   <section class="card" aria-labelledby="hPhoto">
@@ -160,7 +160,6 @@ footer { color: var(--muted); font-size: 12px; }
   <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision, kontrola tahů knihovnou chess.js · GNU GPL 3</footer>
 </main>
 
-<script src="config.js"></script>
 <script src="chess.js"></script>
 <script src="scoresheet-core.js"></script>
 <script src="ocr-layout.js"></script>
@@ -180,8 +179,6 @@ footer { color: var(--muted); font-size: 12px; }
   if (false) fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
 
   try { const k = localStorage.getItem(KEY); if (k) $('apiKey').value = k; } catch (e) {}
-  // Klíč vložený při nasazení (config.js): vlastní klíč je pak nepovinný (hodí se, když se vyčerpá denní limit)
-  if (window.PHOTO_TO_PGN_GOOGLE_KEY) $('apiKey').placeholder = 'nepovinné, aplikace má vlastní klíč';
   function saveKey() {
     try {
       if ($('rememberKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY, $('apiKey').value.trim());
@@ -284,8 +281,7 @@ footer { color: var(--muted); font-size: 12px; }
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
   $('readBtn').addEventListener('click', async () => {
-    const apiKey = $('apiKey').value.trim() || window.PHOTO_TO_PGN_GOOGLE_KEY;
-    if (!apiKey) { status('Nejdřív vlož klíč ke Google Cloud Vision.', 'err'); $('apiKey').focus(); return; }
+    const apiKey = $('apiKey').value.trim(); // bez vlastního klíče čte Apps Script s klíčem aplikace a denním limitem
     saveKey();
     controller = new AbortController();
     $('readBtn').disabled = true; $('cancelBtn').hidden = false;
@@ -294,7 +290,7 @@ footer { color: var(--muted); font-size: 12px; }
       sheets = [];
       for (const [k, photo] of photos.entries()) {
         if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
-        const l = OcrLayout.layout(await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal }));
+        const l = OcrLayout.layout(await VisionOcr.annotate(photo.data, { apiKey, proxy: FEEDBACK_URL, signal: controller.signal }));
         if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
         const end = {};
         const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
@@ -335,6 +331,7 @@ footer { color: var(--muted); font-size: 12px; }
     }
   });
   /* ---------- Odeslání oprav se souhlasem (scripts/opravy-apps-script.gs) ---------- */
+  // Adresa Apps Scriptu: příjem oprav a čtení fotek pro návštěvníky bez vlastního klíče
   const FEEDBACK_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
   let feedbackSent = false;
   function updateFeedbackBtn() { $('feedbackBtn').disabled = !$('feedbackConsent').checked || feedbackSent; }

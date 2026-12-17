@@ -16,6 +16,7 @@
 
   function friendly(status, err) {
     const msg = (err && err.message) || '';
+    if (status === 'limit') return 'Denní limit fotek, které aplikace přečte zdarma, je vyčerpaný. Zkus to zítra, nebo vlož vlastní klíč.';
     if (status === 400 && /API key not valid/i.test(msg)) return 'Klíč ke Google Cloud Vision není platný. Zkontroluj ho v nastavení.';
     if (status === 403 && /billing/i.test(msg)) return 'Google Cloud Vision vyžaduje připojený platební účet (prvních 1000 fotek měsíčně je zdarma).';
     if (status === 403 && /(not been used|disabled)/i.test(msg)) return 'V Google Cloud není zapnuté Cloud Vision API.';
@@ -26,10 +27,12 @@
 
   /**
    * Pošle obrázek (base64 bez hlavičky data:) a vrátí odpověď pro jeden obrázek
-   * (s fullTextAnnotation). opts: { apiKey, signal, languageHints }
+   * (s fullTextAnnotation). opts: { apiKey, signal, languageHints }, nebo bez klíče { proxy: adresa Apps Scriptu
+   * (scripts/opravy-apps-script.gs), který zavolá Vision s klíčem aplikace a hlídá denní limit }
    */
   async function annotate(base64, opts) {
     opts = opts || {};
+    if (!opts.apiKey && opts.proxy) return viaProxy(base64, opts);
     const headers = { 'Content-Type': 'application/json' };
     if (opts.apiKey) headers['X-Goog-Api-Key'] = opts.apiKey.trim();
     const body = {
@@ -53,6 +56,22 @@
     let json = null;
     try { json = await res.json(); } catch (e) { /* prázdná odpověď */ }
     if (!res.ok) throw new Error(friendly(res.status, json && json.error));
+    return first(json);
+  }
+  // Apps Script vrací vždy 200: chyba je v json.error. Jednoduchý požadavek (text/plain) projde bez CORS preflightu.
+  async function viaProxy(base64, opts) {
+    let json = null;
+    try {
+      const res = await fetch(opts.proxy, { method: 'POST', body: JSON.stringify({ vision: base64 }), signal: opts.signal });
+      json = await res.json();
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error('Čtení zrušeno.');
+      throw new Error('Nepodařilo se spojit se serverem aplikace. Je zařízení připojené k internetu?');
+    }
+    if (json && json.error) throw new Error(friendly(json.error.code, json.error));
+    return first(json);
+  }
+  function first(json) {
     const r = json && json.responses && json.responses[0];
     if (!r) throw new Error('Google Cloud Vision nevrátil žádný výsledek.');
     if (r.error) throw new Error(friendly(r.error.code || 400, r.error));

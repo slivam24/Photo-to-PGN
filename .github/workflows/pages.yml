@@ -1,6 +1,5 @@
-# Nasazení na GitHub Pages s klíčem ke Google Cloud Vision ze secretu GOOGLE_VISION_KEY.
-# Klíč skončí ve veřejné stránce (web/config.js): musí být v Google Cloud omezený na Cloud Vision API,
-# na adresu stránky a mít denní limit požadavků.
+# Nasazení na GitHub Pages. Klíč ke Google Cloud Vision ve stránce není: návštěvníci bez vlastního klíče
+# čtou přes Apps Script (scripts/opravy-apps-script.gs), který klíč drží a hlídá denní limit.
 name: Nasazení na GitHub Pages
 
 on:
@@ -25,11 +24,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Vložit klíč do web/config.js
-        env:
-          GOOGLE_VISION_KEY: ${{ secrets.GOOGLE_VISION_KEY }}
-        # JSON.stringify: klíč se do JavaScriptu zapíše bezpečně jako řetězec
-        run: node -e "require('fs').writeFileSync('web/config.js', 'window.PHOTO_TO_PGN_GOOGLE_KEY = ' + JSON.stringify(process.env.GOOGLE_VISION_KEY || '') + ';\n')"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
