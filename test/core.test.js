@@ -309,3 +309,12 @@ test('výsledek: useknutá remíza z OCR', () => {
   for (const r of ['1/2-', '1/2-112', '½-½', '1/2']) assert.equal(S.normResult(r), '1/2-1/2', r);
   assert.equal(S.normResult('1/23'), '*');
 });
+
+test('nápověda u prázdného políčka: zahozený text („565“ = Sb5) posune tah dopředu', () => {
+  const plies = ['e4', 'e5', 'Jf3', 'Jc6', ''].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
+  const base = S.reconcile(plies, { Chess, lang: 'czech' }).plies[4];
+  plies[4].hint = '565';
+  const hinted = S.reconcile(plies, { Chess, lang: 'czech' }).plies[4];
+  assert.equal(hinted.san, 'Bb5', base.san + ' -> ' + hinted.san);
+  assert.ok(hinted.ranked.indexOf('Bb5') < base.ranked.indexOf('Bb5'));
+});

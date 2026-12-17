@@ -124,8 +124,9 @@ function sum(list) {
 async function simulate(sheet, stats, withEngine) {
   S.setOcrStats(stats);
   const plies = S.orderPlies(sheet.lay.plies.map(p => Object.assign({}, p))).slice(0, sheet.truth.length);
+  plies.forEach(p => { if (p.missing) p.hint = sheet.lay.hints.get(p.move_number + p.color); });
   while (plies.length < sheet.truth.length) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
-  const forced = {}, evals = {}; let fixes = 0, oneClick = 0, r;
+  const forced = {}, evals = {}, silent = []; let fixes = 0, oneClick = 0, r;
   for (;;) {
     // Jako aplikace: motor rozebere pozice vybrané varianty a přepočítá, dokud se varianta neustálí.
     // Pro další opravu rozhoduje jen začátek varianty do první chyby, dál se pozice nerozebírají (jinak hodiny).
@@ -142,19 +143,19 @@ async function simulate(sheet, stats, withEngine) {
       if (need.length) await engine(need);
       need.forEach(f => { evals[S.fenKey(f)] = evalCache[f]; });
     }
-    if (r.stoppedAt < 0) break;
-    // Jako uživatel: opravit první špatně vybraný tah. Zastavení bývá až důsledkem dřívější chyby
-    // (jezdec na a6 místo f6 a pak nejde rošáda), oprava jen místa zastavení by se zacyklila.
+    // Jako uživatel: opravit první špatně vybraný tah, dokud není celá partie správně. Zastavení bývá až důsledkem
+    // dřívější chyby (jezdec na a6 místo f6 a pak nejde rošáda), oprava jen místa zastavení by se zacyklila.
+    // Špatný tah, který aplikace neoznačila a není to místo zastavení, musí uživatel najít sám (tichá chyba).
     const i = r.plies.findIndex((p, k) => p.san !== sheet.truth[k]);
+    if (i < 0) break;
+    if (!r.plies[i].flagged && i !== r.stoppedAt) silent.push(Object.assign({ truth: sheet.truth[i] }, r.plies[i]));
     if (forced[i] === sheet.truth[i]) throw new Error(sheet.id + ': správný tah ' + sheet.truth[i] + ' u půltahu ' + i + ' nejde vynutit');
     // jedním klepnutím: správný tah je mezi 9 návrhy (vybraný tah a pořadí jako v aplikaci)
     const p = r.plies[i], order = [p.san].concat(p.ranked || (p.options || []).map(o => o.san)).filter((x, k, a) => x && a.indexOf(x) === k);
     if (order.slice(0, 9).includes(sheet.truth[i])) oneClick++;
     forced[i] = sheet.truth[i]; fixes++;
   }
-  const wrong = r.plies.filter((p, i) => p.san !== sheet.truth[i]);
-  const flagged = r.plies.filter((p, i) => p.flagged && !forced[i]);
-  return { fixes, oneClick, wrong, flagged, wrongUnflagged: wrong.filter(p => !p.flagged) };
+  return { fixes, oneClick, wrongUnflagged: silent };
 }
 
 // Opravy odeslané uživateli se souhlasem (scripts/opravy-apps-script.gs). Bere se jen partie, která jde
@@ -175,21 +176,21 @@ if (feedbackOn) {
 const all = sum(sheets.concat([feedback]));
 console.log('Fotky:', sheets.length, '| jazyk notace:', lang, '| šachový motor:', useEngine ? 'ano' : 'ne');
 // Aplikace používá výchozí tabulku záměn (načítání zameny.json je ve web/index.html vypnuté); tabulka z ostatních fotek je pro srovnání
-const total = { plies: 0, fixes: 0, oneClick: 0, tunedFixes: 0, tunedOneClick: 0 };
+const total = { plies: 0, fixes: 0, oneClick: 0, silent: 0, tunedFixes: 0, tunedOneClick: 0 };
 for (const s of sheets) {
   const loo = sum(sheets.filter(o => o !== s).concat([feedback]));
   const base = await simulate(s, {}, useEngine);
   const tuned = await simulate(s, loo, useEngine);
-  total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.tunedFixes += tuned.fixes; total.tunedOneClick += tuned.oneClick;
+  total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.silent += base.wrongUnflagged.length; total.tunedFixes += tuned.fixes; total.tunedOneClick += tuned.oneClick;
   console.log('\n== ' + s.id);
   console.log('  půltahů ' + s.truth.length + ', OCR něco přečetlo u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
   console.log('  ručně zadat: ' + base.fixes + ' jako v aplikaci (z toho ' + base.oneClick + ' jedním klepnutím mezi návrhy), ' + tuned.fixes + ' s tabulkou záměn z ostatních fotek');
-  console.log('  k ověření: ' + base.flagged.length + ', špatně vybráno: ' + base.wrong.length + ' (neoznačeno: ' + base.wrongUnflagged.length + ')');
-  base.wrong.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + s.truth[p.index] + ' (OCR „' + p.written + '“)'));
+  console.log('  špatný tah bez označení (uživatel ho musí najít sám): ' + base.wrongUnflagged.length);
+  base.wrongUnflagged.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + p.truth + ' (OCR „' + p.written + '“)'));
 }
 if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
 const pct = (a, b) => Math.round(100 * a / Math.max(1, b)) + ' %';
-console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + ').');
+console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + '), špatných tahů bez označení ' + total.silent + '.');
 console.log('S tabulkou záměn z ostatních fotek: ručně ' + total.tunedFixes + ' (' + pct(total.tunedFixes, total.plies) + '), z toho jedním klepnutím ' + total.tunedOneClick + ' (' + pct(total.tunedOneClick, total.tunedFixes) + ').');
 
 console.log('\nNejčastější záměny (přečteno → skutečnost):');

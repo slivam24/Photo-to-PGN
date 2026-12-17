@@ -329,6 +329,7 @@ footer { color: var(--muted); font-size: 12px; }
         if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
         const end = {};
         const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
+        plies.forEach(p => { if (p.missing) p.hint = l.hints.get(p.move_number + p.color); });
         const h = l.headers || {};
         h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
         sheets.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
