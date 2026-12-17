@@ -303,6 +303,9 @@
       if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
       if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
+      // U posledního tahu výsledek jedním klepnutím (OCR velký ručně psaný výsledek často nepřečte)
+      if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, ['Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
+        el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(headers.result === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
       box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
