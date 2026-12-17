@@ -238,7 +238,8 @@ footer { color: var(--muted); font-size: 12px; }
       let timer;
       const fail = e => { clearTimeout(timer); if (sf) sf.terminate(); sf = null; reject(e); };
       const wait = () => { clearTimeout(timer); timer = setTimeout(() => fail(new Error('motor neodpovídá')), 30000); };
-      const go = () => { wait(); sf.postMessage('position fen ' + fens[i]); sf.postMessage('go depth 6'); };
+      // ucinewgame: bez vyčištění paměti motoru závisí ohodnocení na pozicích rozebraných předtím (stejná partie by dala jiné návrhy)
+      const go = () => { wait(); sf.postMessage('ucinewgame'); sf.postMessage('position fen ' + fens[i]); sf.postMessage('go depth 6'); };
       sf.onerror = fail;
       sf.onmessage = e => {
         const line = String(e.data), m = line.match(/^info depth 6 .*multipv \d+ score (cp|mate) (-?\d+) .* pv (\S+)/);
