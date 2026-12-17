@@ -228,7 +228,10 @@ footer { color: var(--muted); font-size: 12px; }
       lay = OcrLayout.layout(resp);
       if (lay.error) throw new Error(lay.error + ' Vyfoť celý list i s čísly tahů.');
       const h = lay.headers || {};
-      review.load({ headers: { white: h.white || '', black: h.black || '', event: h.event || '', site: h.site || '', date: h.date || '', round: h.round || '', result: lay.result || '' },
+      const end = {};
+      Scoresheet.orderPlies(lay.plies.map(p => Object.assign({}, p)), null, end);
+      const result = lay.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
+      review.load({ headers: { white: h.white || '', black: h.black || '', event: h.event || '', site: h.site || '', date: h.date || '', round: h.round || '', result },
         notation: $('notation').value || 'unknown', plies: lay.plies, notes: '' });
       const photos = $('photos'); photos.textContent = '';
       const img = document.createElement('img'); img.src = photo.preview; img.alt = 'Partiář'; photos.append(img);

@@ -240,3 +240,18 @@ test('za koncem partie se výsledek ani podpis nečtou jako tahy', () => {
   // díra uprostřed partie zůstane
   assert.equal(S.orderPlies(cells(game.concat(pad(6), game))).length, 26);
 });
+
+test('hlavička: datum s chybami OCR a výsledek zapsaný do políček tahů', () => {
+  assert.equal(S.normDate('2926.77.28'), '2026.11.28');
+  assert.equal(S.normDate('29.77.2026'), '2026.11.29');
+  assert.equal(S.normDate('29.11.26'), '2026.11.29');
+  assert.equal(S.normDate('13.12/26'), '2026.12.13');
+  assert.equal(S.normDate('4'), '????.??.??');
+  const cells = list => list.map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w }));
+  const game = ['e4', 'e5', 'Jf3', 'Jc6'];
+  for (const [tail, r] of [[['7/2'], '1/2-1/2'], [['0:1'], '0-1'], [['0', '1'], '0-1'], [['1°', '0'], '1-0'], [[], undefined]]) {
+    const info = {};
+    S.orderPlies(cells(game.concat(tail)), null, info);
+    assert.equal(info.result, r, tail.join(' '));
+  }
+});

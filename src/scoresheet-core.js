@@ -276,7 +276,8 @@
    * Seřadí přečtené půltahy podle čísla tahu a barvy a doplní prázdná místa (přeskočené tahy).
    * Vstup: [{ move_number, color: 'w'|'b', written, san, alternatives, confidence }]
    */
-  function orderPlies(plies, startFen) {
+  // info (nepovinné): sem se zapíše výsledek, pokud byl zapsaný do políček tahů za koncem partie
+  function orderPlies(plies, startFen, info) {
     const firstBlack = startFen && startFen.split(' ')[1] === 'b';
     const firstNum = startFen ? (parseInt(startFen.split(' ')[5], 10) || 1) : 1;
     const idx = p => (p.move_number - firstNum) * 2 + (p.color === 'b' ? 1 : 0) - (firstBlack ? 1 : 0);
@@ -296,6 +297,7 @@
     const filled = p => !!(p.written || p.san);
     const text = p => (p.written || '').trim();
     let cut = out.findIndex(p => !p.san && /^(1[-:]0|0[-:]1|1\/2|7\/2|½|1\/2-(1\/2)?)$/.test(text(p)));
+    if (cut >= 0 && info) info.result = normResult(text(out[cut]).replace(/^7\//, '1/'));
     if (cut < 0) cut = out.length;
     for (let i = 0, gap = 0; i < cut; i++) {
       if (filled(out[i])) { gap = 0; continue; }
@@ -303,7 +305,10 @@
     }
     out.length = cut;
     // Výsledek rozdělený do dvou políček (0 a 1) nebo nečitelný na konci
-    while (out.length && !out[out.length - 1].san && /^([01]°?|=)?$/.test(text(out[out.length - 1]))) out.pop();
+    const tail = [];
+    while (out.length && !out[out.length - 1].san && /^([01]°?|=)?$/.test(text(out[out.length - 1]))) tail.unshift(text(out.pop()).replace('°', ''));
+    const pair = tail.filter(Boolean).join('-');
+    if (info && !info.result && (pair === '1-0' || pair === '0-1')) info.result = pair;
     return out;
   }
 
@@ -446,16 +451,22 @@
     if (t === '1/2' || t === '0.5-0.5' || t === '1/2-1/2' || t === 'remis' || t === '=') return '1/2-1/2';
     return RESULTS.includes(t) ? t : '*';
   }
+  // Datum ze zápisu: rok.měsíc.den nebo den.měsíc.rok (rok i dvojmístný). OCR plete 1 a 7 a v roce 0 a 9
+  // (2926.77.28), proto se nemožné číslo opraví, když to jde jednoznačně.
   function normDate(d) {
     const t = String(d || '').trim();
     if (!t) return '????.??.??';
-    let m = t.match(/^(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})$/);
-    if (m) return m[1] + '.' + m[2].padStart(2, '0') + '.' + m[3].padStart(2, '0');
-    m = t.match(/^(\d{1,2})[.\-/]\s*(\d{1,2})[.\-/]\s*(\d{4})$/);
-    if (m) return m[3] + '.' + m[2].padStart(2, '0') + '.' + m[1].padStart(2, '0');
-    m = t.match(/^(\d{4})$/);
-    if (m) return m[1] + '.??.??';
-    return '????.??.??';
+    let y, mo, da, m = t.match(/^(\d{4})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})$/);
+    if (m) [, y, mo, da] = m;
+    else if ((m = t.match(/^(\d{1,2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/ ]\s*(\d{4}|\d{2})$/))) [, da, mo, y] = m;
+    else if ((m = t.match(/^(\d{4})$/))) return m[1] + '.??.??';
+    else return '????.??.??';
+    const fix = (v, max) => (+v >= 1 && +v <= max ? v : (+v.replace(/7/g, '1') >= 1 && +v.replace(/7/g, '1') <= max ? v.replace(/7/g, '1') : null));
+    if (y.length === 2) y = '20' + y;
+    else if (+y > 2099) y = /^2\d\d\d$/.test(y) ? '20' + y.slice(2) : null;
+    mo = fix(mo, 12); da = fix(da, 31);
+    if (!y || !mo || !da) return '????.??.??';
+    return y + '.' + mo.padStart(2, '0') + '.' + da.padStart(2, '0');
   }
   function pgnEsc(v) { return String(v == null || v === '' ? '?' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
 

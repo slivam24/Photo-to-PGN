@@ -331,10 +331,11 @@
   const HEAD = [
     ['white', /^(b[ií]l[ýy]|white|weiss)/i],
     ['black', /^([čc]ern[ýy]|black|schwarz)/i],
-    ['event', /^(turnaj|tournament|turnier|event)/i],
+    ['event', /^(turnaj|sout[eě][žz]|tournament|turnier|event)/i],
     ['site', /^(m[ií]sto|site|ort)/i],
     ['date', /^(datum|date)/i],
-    ['round', /^(kolo|round|runde)/i]
+    ['round', /^(kolo|round|runde)/i],
+    ['result', /^(v[ýy]sledek|result|ergebnis)/i]
   ];
   function headerInfo(words, tableTop) {
     const area = words.filter(w => tableTop == null || w.cy < tableTop);
@@ -366,9 +367,12 @@
     const h = {};
     Object.keys(out).forEach(k => { const v = out[k].text.trim().replace(/^[,.\s]+|[,.\s]+$/g, ''); if ((v.match(/\p{L}/gu) || []).length >= 2 || /\d/.test(v)) h[k] = v; });
     const all = area.map(w => w.text).join(' ');
-    const dm = all.match(/(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})/);
-    if (dm) h.date = dm[3] + '.' + dm[2].padStart(2, '0') + '.' + dm[1].padStart(2, '0');
-    else if (h.date && !/\d/.test(h.date)) delete h.date;
+    // datum kdekoli v hlavičce: 29.11.2026, 29.11.26, 29.11 26, 13.12 / 26, 2026.11.29
+    const dm = all.match(/\b\d{4}\s*[.\-/]\s*\d{1,2}\s*[.\-/]\s*\d{1,2}\b|\b\d{1,2}\s*[.\-/]\s*\d{1,2}\s*[.\-/ ]\s*(\d{4}|\d{2})\b/);
+    if (dm) h.date = dm[0].replace(/\s*([.\-/ ])\s*/g, '$1').replace(/\s+/g, ' ');
+    else if (h.date && !/^\d{4}$/.test(h.date)) delete h.date;
+    // kolo je číslo, cokoli jiného je přečtený nadpis vedle
+    if (h.round) { const r = h.round.match(/^\d{1,2}\b/); if (r) h.round = r[0]; else delete h.round; }
     return h;
   }
   // Výsledek zapsaný rukou v tabulce ("bílý vzdal", "1-0"); vytištěné volby pod tabulkou se nepočítají
