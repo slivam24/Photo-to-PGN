@@ -352,11 +352,16 @@
   // Rozhoduje mezi tahy, na které přečtený text sedí stejně: 1. e4 je mnohem častější než 1. a4.
   // Šachový motor: tah, který proti nejlepšímu ztrácí, člověk hraje méně často (100 centipěšců = e krát méně; měřeno na 11 fotkách)
   function fenKey(fen) { return fen.split(' ').slice(0, 4).join(' '); }
-  function enginePrior(evals, fen, m) {
+  // ztráta tahu proti nejlepšímu v centipěšcích, null bez rozboru
+  function engineLoss(evals, fen, m) {
     const e = evals && evals[fenKey(fen)], vals = e ? Object.values(e) : [];
-    if (!vals.length) return 1;
-    const best = Math.max.apply(null, vals), mine = e[m.from + m.to + (m.promotion || '')];
-    return Math.max(0.1, Math.exp(-(best - (mine == null ? Math.min.apply(null, vals) : mine)) / 100));
+    if (!vals.length) return null;
+    const mine = e[m.from + m.to + (m.promotion || '')];
+    return Math.max.apply(null, vals) - (mine == null ? Math.min.apply(null, vals) : mine);
+  }
+  function enginePrior(evals, fen, m) {
+    const loss = engineLoss(evals, fen, m);
+    return loss == null ? 1 : Math.max(0.1, Math.exp(-loss / 100));
   }
 
   function humanPrior(m, last, ply) {
@@ -458,7 +463,12 @@
         const margin = chosen.s - (second ? second.s : 0);
         if (p.claudeConfidence) item.flagged = !item.forced && (p.claudeConfidence !== 'high' || chosen.san !== p.san);
         // Text z OCR: bez ověření jen tah s jasným náskokem před druhým (měřeno na 11 fotkách: náskok 0,3 a víc je správně v 96 %)
-        else if (p.ocr) item.flagged = !item.forced && (chosen.s < 0.4 || margin < 0.3);
+        // nebo když text sedí na tah nejlíp, motor ho bere a druhý tah podle textu hrubě ztrácí (11 fotek: o 26 % méně kontrol, správně v 95 %)
+        else if (p.ocr) {
+          const lc = engineLoss(options.evals, g.fen(), chosen.m), alt = second && second.s > 0.05 ? engineLoss(options.evals, g.fen(), second.m) : null;
+          const engineSure = chosen.s >= 0.2 && margin >= 0.02 && lc != null && lc <= 30 && (!second || second.s <= 0.05 || (alt != null && alt - lc >= 200));
+          item.flagged = !item.forced && (chosen.s < 0.4 || margin < 0.3) && !engineSure;
+        }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
         lastMove = g.move(chosen.san);

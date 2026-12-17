@@ -289,3 +289,14 @@ test('šachový motor: tah, který ztrácí, má menší váhu', () => {
   assert.ok(withEngine.indexOf('Qh5') < base.indexOf('Qh5'), base.indexOf('Qh5') + ' -> ' + withEngine.indexOf('Qh5'));
   assert.equal(withEngine[0], 'Qh5');
 });
+
+test('šachový motor: tah, který text i motor jasně preferují, není potřeba ověřovat', () => {
+  // „d9“ sedí nejlíp na d4, o něco hůř na a4; motor: a4 ztrácí 300 centipěšců
+  const plies = ['e4', 'e5', 'd9'].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
+  assert.equal(S.reconcile(plies, { Chess, lang: 'czech' }).plies[2].flagged, true);
+  const g = new Chess(); g.move('e4'); g.move('e5');
+  const evals = { [S.fenKey(g.fen())]: Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, m.san === 'a4' ? -300 : 0])) };
+  const p = S.reconcile(plies, { Chess, lang: 'czech', evals }).plies[2];
+  assert.equal(p.san, 'd4');
+  assert.equal(p.flagged, false);
+});
