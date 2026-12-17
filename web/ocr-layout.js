@@ -327,7 +327,7 @@
       const c = numCols.find(q => n >= q.from && n <= q.to);
       if (!c) return null;
       const half = Math.abs(c.black - c.white) / 2, x = colX(c, color === 'b' ? c.black : c.white, n), y = rowY(c, n, x);
-      return { x0: x - half, x1: x + half, y0: y - 0.55 * c.b, y1: y + 0.55 * c.b };
+      return { x0: x - 1.1 * half, x1: x + 1.1 * half, y0: y - 0.7 * c.b, y1: y + 0.7 * c.b };
     }
     return { plies, quarter: words.quarter || 0, rowBox, cellBox, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
       headers: headerInfo(words, tableTop), result: resultInfo(words, tableBottom, numCols), words };

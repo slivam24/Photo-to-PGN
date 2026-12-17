@@ -61,7 +61,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
 .shot { position: relative; }
 .shot img { display: block; }
-.shot .mark { position: absolute; border: 3px solid #e8a400; border-radius: 4px; background: rgba(232, 164, 0, .18); pointer-events: none; }
+.shot .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
 @media (min-width: 900px) {
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
