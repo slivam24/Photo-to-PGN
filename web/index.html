@@ -93,6 +93,7 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
     <div class="thumbs" id="thumbs"></div>
     <p class="note">Celý list rovně shora, ostře a bez stínu. Čísla tahů a nadpisy Bílý/Černý musí být na fotce vidět, podle nich se pozná tabulka.</p>
+    <p class="note" id="secondNote" hidden>Máš i partiář soupeře? Přidej ho jako druhou fotku. Obě čtení se porovnají a tahů k opravě bude méně.</p>
     <label class="field">Notace na partiáři
       <select id="notation">
         <option value="czech">česká (K D V S J)</option>
@@ -126,7 +127,7 @@ footer { color: var(--muted); font-size: 12px; }
       <div id="review"></div>
     </section>
     <details class="card photos-card" id="photosCard" open>
-      <summary>Fotka pro porovnání</summary>
+      <summary id="photosSummary">Fotka pro porovnání</summary>
       <div class="photos" id="photos"></div>
     </details>
   </div>
@@ -165,7 +166,7 @@ footer { color: var(--muted); font-size: 12px; }
   'use strict';
   const $ = id => document.getElementById(id);
   const KEY = 'photo-to-pgn-google-key';
-  let photo = null, controller = null, lay = null;
+  let photos = [], controller = null, lay = null; // photos[1]: partiář soupeře téže partie
 
   // Statistika záměn OCR (data/zameny.json)
   fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
@@ -192,19 +193,23 @@ footer { color: var(--muted); font-size: 12px; }
   function renderThumb() {
     const box = $('thumbs');
     box.textContent = '';
-    if (photo) {
+    photos.forEach((photo, k) => {
       const t = document.createElement('div'); t.className = 'thumb';
-      const img = document.createElement('img'); img.src = photo.preview; img.alt = 'Fotka partiáře'; t.append(img);
-      const tools = document.createElement('div'); tools.className = 'tools'; tools.append(document.createElement('span'));
-      const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Odebrat'; x.setAttribute('aria-label', 'Odebrat fotku');
-      x.onclick = () => { photo = null; renderThumb(); };
+      const img = document.createElement('img'); img.src = photo.preview; img.alt = k ? 'Partiář soupeře' : 'Fotka partiáře'; t.append(img);
+      const tools = document.createElement('div'); tools.className = 'tools'; tools.append(Object.assign(document.createElement('span'), { textContent: photos.length > 1 ? (k ? 'soupeř' : 'první') : '' }));
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Odebrat'; x.setAttribute('aria-label', 'Odebrat ' + img.alt.toLowerCase());
+      x.onclick = () => { photos.splice(k, 1); renderThumb(); };
       tools.append(x); t.append(tools); box.append(t);
-    }
-    $('readBtn').disabled = !photo || !!controller;
+    });
+    $('secondNote').hidden = photos.length !== 1;
+    $('pickFile').textContent = photos.length ? 'Přidat partiář soupeře' : 'Vybrat fotku';
+    $('takePhoto').textContent = photos.length ? 'Vyfotit partiář soupeře' : 'Vyfotit';
+    $('pickFile').disabled = $('takePhoto').disabled = photos.length >= 2;
+    $('readBtn').disabled = !photos.length || !!controller;
   }
   async function setFile(f) {
     if (!f) return;
-    try { photo = await VisionOcr.prepareImage(f); status(''); } catch (e) { status(e.message, 'err'); }
+    try { const p = await VisionOcr.prepareImage(f); if (photos.length < 2) photos.push(p); status(''); } catch (e) { status(e.message, 'err'); }
     renderThumb();
   }
   $('takePhoto').onclick = () => $('cameraInput').click();
@@ -224,17 +229,28 @@ footer { color: var(--muted); font-size: 12px; }
     $('readBtn').disabled = true; $('cancelBtn').hidden = false;
     status('Rozpoznávám text…', 'busy');
     try {
-      const resp = await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal });
-      lay = OcrLayout.layout(resp);
-      if (lay.error) throw new Error(lay.error + ' Vyfoť celý list i s čísly tahů.');
-      const h = lay.headers || {};
-      const end = {};
-      Scoresheet.orderPlies(lay.plies.map(p => Object.assign({}, p)), null, end);
-      const result = lay.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
-      review.load({ headers: { white: h.white || '', black: h.black || '', event: h.event || '', site: h.site || '', date: h.date || '', round: h.round || '', result },
-        notation: $('notation').value || 'unknown', plies: lay.plies, notes: '' });
-      const photos = $('photos'); photos.textContent = '';
-      const img = document.createElement('img'); img.src = photo.preview; img.alt = 'Partiář'; photos.append(img);
+      const sheets = [];
+      for (const [k, photo] of photos.entries()) {
+        if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
+        const l = OcrLayout.layout(await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal }));
+        if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
+        const end = {};
+        const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
+        const h = l.headers || {};
+        h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
+        sheets.push({ lay: l, plies, h });
+      }
+      lay = sheets[0].lay; // dočítání Claudem pracuje s první fotkou
+      // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
+      const pick = (k, ok) => (sheets.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || sheets[0].h[k] || '');
+      const longest = k => sheets.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
+      const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
+        date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
+      const plies = sheets.length > 1 ? Scoresheet.mergeSheets(sheets[0].plies, sheets[1].plies) : sheets[0].plies;
+      review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
+      const box = $('photos'); box.textContent = '';
+      photos.forEach((photo, k) => { const img = document.createElement('img'); img.src = photo.preview; img.alt = k ? 'Partiář soupeře' : 'Partiář'; box.append(img); });
+      $('photosSummary').textContent = photos.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
       $('result').hidden = false; $('pgnCard').hidden = false;
       updatePgn();
       const st = review.getStats();
@@ -277,7 +293,7 @@ footer { color: var(--muted); font-size: 12px; }
   }
   // Fotka otočená stejně jako narovnané souřadnice z OcrLayout (lay.quarter čtvrtotáček)
   async function uprightPhoto() {
-    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photo.preview; });
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photos[0].preview; });
     const W = img.naturalWidth, H = img.naturalHeight, q = lay.quarter || 0, cv = document.createElement('canvas');
     cv.width = q % 2 ? H : W; cv.height = q % 2 ? W : H;
     const ctx = cv.getContext('2d');
