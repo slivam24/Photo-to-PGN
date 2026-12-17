@@ -162,7 +162,7 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
   const rect = (x, y, w) => [[x, y], [x + w, y], [x + w, y + 20], [x, y + 20]].map(([x, y]) => ({ x, y }));
   const word = (text, x, y) => words.push({ boundingBox: { vertices: rect(x, y, 14 * text.length) },
     symbols: [...text].map((t, i) => ({ text: t, boundingBox: { vertices: rect(x + 14 * i, y, 14) } })) });
-  word('Bílý', 150, 60); word('Černý', 300, 60);
+  word('Novák', 150, 10); word('Bílý', 150, 60); word('Černý', 300, 60);
   for (let i = 0; i < 6; i++) { word(String(i + 1), 60, 100 + i * 40); word(moves[2 * i], 150, 100 + i * 40); word(moves[2 * i + 1], 300, 100 + i * 40); }
   const turns = [[p => p, W, H], [p => ({ x: H - p.y, y: p.x }), H, W], [p => ({ x: W - p.x, y: H - p.y }), W, H], [p => ({ x: p.y, y: W - p.x }), H, W]];
   for (const [f, width, height] of turns) {
@@ -176,6 +176,10 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
     // políčko 3. tahu černého (slovo Sa4 na x 300–342, y 180–200)
     const c = l.cellBox(3, 'b');
     assert.ok(c.x0 < 305 && c.x1 > 335 && c.y0 < 185 && c.y1 > 195 && c.x1 - c.x0 < 200, JSON.stringify(c));
+    // slova tabulky k odeslání: bez jména z hlavičky, a layout z nich přečte totéž
+    const tw = l.tableWords();
+    assert.ok(!tw.some(w => w[0] === 'Novák'));
+    assert.deepEqual(L.layout(L.responseFromWords(JSON.parse(JSON.stringify(tw)))).plies.map(p => p.written), moves);
   }
 });
 

@@ -147,8 +147,8 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
     <div id="feedbackBox" hidden>
       <h3 style="margin:8px 0 0;font-size:15px">Pomoz vylepšit čtení partiářů</h3>
-      <p class="note">Po opravě tahů můžeš poslat, co aplikace v políčkách tahů přečetla, a jaké tahy to ve skutečnosti byly. Podle toho se aplikace učí, které znaky si plete. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace, použijí se jen k vylepšení rozpoznávání a mohou být veřejně dostupná (nic z nich neprozradí, kdo je poslal).</p>
-      <label class="check"><input type="checkbox" id="feedbackConsent"> Souhlasím s odesláním přečteného textu a opravených tahů</label>
+      <p class="note">Po opravě tahů můžeš poslat, co aplikace přečetla v tabulce tahů (text a jeho polohu na listu, i podpis, pokud je v tabulce), jaké tahy to ve skutečnosti byly a výsledek. Z toho se dají aplikaci vyzkoušet zlepšení čtení. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace a použijí se jen k vylepšení rozpoznávání. Přečtený text a opravené tahy mohou být veřejně dostupné (nic z nich neprozradí, kdo je poslal), text s polohou na listu zůstane jen u autora.</p>
+      <label class="check"><input type="checkbox" id="feedbackConsent"> Souhlasím s odesláním přečtené tabulky tahů a opravené partie</label>
       <div class="row"><button class="btn" type="button" id="feedbackBtn" disabled>Odeslat opravy</button></div>
       <p class="status" id="feedbackStatus" role="status"></p>
     </div>
@@ -326,7 +326,7 @@ footer { color: var(--muted); font-size: 12px; }
     feedbackSent = true; updateFeedbackBtn();
     try {
       // Apps Script neposílá hlavičky CORS: odpověď nejde přečíst, odeslání se ale provede
-      await fetch(FEEDBACK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 1, lang: $('notation').value, plies }) });
+      await fetch(FEEDBACK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: $('notation').value, plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
       $('feedbackStatus').textContent = 'Odesláno, díky! (' + plies.length + ' půltahů)';
     } catch (e) {
       feedbackSent = false; updateFeedbackBtn();
