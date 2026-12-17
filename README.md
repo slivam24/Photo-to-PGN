@@ -24,9 +24,9 @@ Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názv
 node scripts/chyby.mjs
 ```
 
-Nástroj pošle nové fotky do Google Cloud Vision (klíč v proměnné `GOOGLE_VISION_KEY`; odpověď uloží, takže každá fotka stojí 1 jednotku jen jednou), vypíše nejčastější záměny znaků, uloží je do `data/zameny.json` a změří, kolik tahů by bylo nutné zadat ručně. U každé fotky počítá tabulku jen z ostatních fotek, aby výsledek nebyl přikrášlený. Fotky a odpovědi OCR se do repozitáře nedávají, jen PGN.
+Nástroj pošle nové fotky do Google Cloud Vision (klíč v proměnné `GOOGLE_VISION_KEY`; odpověď uloží, takže každá fotka stojí 1 jednotku jen jednou), vypíše nejčastější záměny znaků, uloží je do `data/zameny.json` a změří, kolik tahů by bylo nutné zadat ručně a kolik z nich stačí vybrat jedním klepnutím mezi návrhy. U každé fotky počítá tabulku jen z ostatních fotek, aby výsledek nebyl přikrášlený. Stejně jako aplikace bere v úvahu šachový motor Stockfish (ohodnocení pozic se ukládá do `scripts/out/stockfish.json`, první běh trvá asi 2 minuty na fotku; `--bez-motoru` ho vypne). Fotky a odpovědi OCR se do repozitáře nedávají, jen PGN.
 
-Výsledek na partiáři Pachman – Vichorec (1963, úhledné písmo, 60 půltahů): OCR přečetlo přesně 30 tahů, po kontrole podle pravidel je potřeba ručně zadat 7 tahů (z toho 3 prázdná políčka), 8 tahů je označených k ověření a žádný není vybraný špatně. U hůř čitelného rukopisu je ručních oprav výrazně víc.
+Výsledek na partiáři Pachman – Vichorec (1963, úhledné písmo, 60 půltahů): OCR přečetlo přesně 30 tahů, po kontrole podle pravidel je potřeba ručně zadat 7 tahů (z toho 3 prázdná políčka), 8 tahů je označených k ověření a žádný není vybraný špatně. U hůř čitelného rukopisu je ručních oprav výrazně víc: na 12 fotkách turnajových partií (1 100 půltahů) Google Cloud Vision přečte přesně jen 8 % tahů a ručně je potřeba zadat 55 % půltahů, z toho 92 % jedním klepnutím na návrh (bez šachového motoru 61 % a 72 %).
 
 ## Jak funguje verze s Claudem
 
