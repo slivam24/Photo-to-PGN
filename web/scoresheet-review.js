@@ -117,9 +117,30 @@
     const show = san => (czech && san) ? san.replace(/[NBRQK]/g, c => CZ[c]) : (san || '');
 
     function recompute() {
-      res = Core.reconcile(plies, { Chess: ChessC, lang: data.notation && data.notation !== 'unknown' && data.notation !== 'figurine' ? data.notation : null, forced });
+      res = Core.reconcile(plies, { Chess: ChessC, lang: data.notation && data.notation !== 'unknown' && data.notation !== 'figurine' ? data.notation : null, forced, evals });
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
       Object.keys(forced).forEach(k => { if (!res.plies[k] || !res.plies[k].forced) delete forced[k]; });
+      analyse();
+    }
+
+    // Šachový motor (options.engine(fens) -> Promise<{ pozice: { tah UCI: centipěšce } }>): na pozadí rozebere
+    // pozice přečtené varianty a přepočítá; nová varianta má nové pozice, dokud se neustálí
+    let evals = {}, engine = options.engine || null, analysing = false;
+    function analyse() {
+      if (!engine || analysing) return;
+      const g = new ChessC(), need = [];
+      for (const p of res.plies) {
+        if (!p.san) break;
+        if (!(Core.fenKey(g.fen()) in evals)) need.push(g.fen());
+        if (!g.move(p.san)) break;
+      }
+      if (!need.length) return;
+      analysing = true;
+      engine(need).then(found => {
+        need.forEach(f => { const k = Core.fenKey(f); evals[k] = found[k] || {}; });
+        analysing = false;
+        recompute(); render(); changed();
+      }, () => { analysing = false; engine = null; render(); });
     }
     function changed() { if (options.onChange) options.onChange(); }
 
@@ -227,6 +248,7 @@
       if (!p.san) box.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
       else if (forced[cur]) box.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
       else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
+      if (analysing) box.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
 
       // Návrhy pro opravu jedním ťuknutím (nebo klávesou 1–9): vybraný tah, pak tahy podle textu a obvyklosti
       const opts = el('div', { class: 'ss-opts' });

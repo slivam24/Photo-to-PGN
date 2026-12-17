@@ -350,6 +350,15 @@
 
   // Jak obvyklý je tah v partii (poměr četnosti u zahraných tahů proti všem legálním, z ručně psaných partií).
   // Rozhoduje mezi tahy, na které přečtený text sedí stejně: 1. e4 je mnohem častější než 1. a4.
+  // Šachový motor: tah, který proti nejlepšímu ztrácí, člověk hraje méně často (100 centipěšců = e krát méně; měřeno na 11 fotkách)
+  function fenKey(fen) { return fen.split(' ').slice(0, 4).join(' '); }
+  function enginePrior(evals, fen, m) {
+    const e = evals && evals[fenKey(fen)], vals = e ? Object.values(e) : [];
+    if (!vals.length) return 1;
+    const best = Math.max.apply(null, vals), mine = e[m.from + m.to + (m.promotion || '')];
+    return Math.max(0.1, Math.exp(-(best - (mine == null ? Math.min.apply(null, vals) : mine)) / 100));
+  }
+
   function humanPrior(m, last, ply) {
     let w = 1;
     if (m.flags.includes('k') || m.flags.includes('q')) w *= 8;
@@ -395,7 +404,7 @@
         if (!forced[i] || !scored.length) {
           let all = scoreMoves(moves, cands[i]);
           const last = b.path.length ? b.path[b.path.length - 1].m : null;
-          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(humanPrior(x.m, last, i), PRIOR_A) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
+          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(humanPrior(x.m, last, i), PRIOR_A) * enginePrior(options.evals, b.fen, x.m) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
           scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
           // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
           if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
@@ -431,7 +440,7 @@
       const moves = g.moves({ verbose: true });
       const scored = scoreMoves(moves, cands[i]);
       // Pořadí pro ruční opravu: nejdřív tahy, na které sedí text, pak obvyklé tahy (i u prázdného políčka)
-      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) }))
+      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) * enginePrior(options.evals, g.fen(), x.m) }))
         .sort((a, b) => (b.s + 0.02) * b.p - (a.s + 0.02) * a.p).map(x => x.san);
       const chosen = best.path[i];
       const item = {
@@ -530,5 +539,5 @@
     return txt + '\n' + body + '\n';
   }
 
-  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, buildPgn, normResult, normDate, ocrVariants, setOcrStats, OCR_BASE };
+  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants, setOcrStats, OCR_BASE };
 });
