@@ -280,7 +280,8 @@
 
     const cells = new Map();
     words.forEach(w => {
-      if (labelWords.has(w.text + '@' + w.cx + ',' + w.cy)) return;
+      // patička formuláře (www.partiare.cz) do tahů nepatří
+      if (labelWords.has(w.text + '@' + w.cx + ',' + w.cy) || /www|https?:|\.(cz|sk|com|org|de)\b/i.test(w.text)) return;
       w.symbols.forEach(s => {
         if (numberSyms.has(s) || timeSyms.has(s)) return;
         // číslice v kterémkoli číselném sloupci je vytištěné číslo tahu
