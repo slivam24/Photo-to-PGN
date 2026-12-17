@@ -22,6 +22,7 @@
  */
 
 const VISION_DAY_LIMIT = 100;
+const FEEDBACK_DAY_LIMIT = 200; // oprav denně, ať adresu nejde zaplavit
 const RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
 const LANGS = ['czech', 'english', 'german', 'slovak', 'polish', 'hungarian', 'french', 'spanish', 'italian', 'dutch', 'unknown', ''];
 
@@ -45,7 +46,7 @@ function doPost(e) {
     lock.waitLock(10000);
     try {
       const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-      if (sheet.getLastRow() > 50000) return out('plno');
+      if (sheet.getLastRow() > 50000 || !countToday('FEEDBACK_COUNT', FEEDBACK_DAY_LIMIT)) return out('plno');
       sheet.appendRow([new Date(), d.lang, JSON.stringify(d.plies), result].concat(ocr));
     } finally {
       lock.releaseLock();
@@ -74,11 +75,7 @@ function vision(image) {
   lock.waitLock(10000);
   try {
     // počítá se před voláním, aby se do limitu vešly i nepovedené pokusy
-    const props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Europe/Prague', 'yyyy-MM-dd');
-    const [day, n] = (props.getProperty('VISION_COUNT') || '').split('|');
-    const count = day === today ? +n : 0;
-    if (count >= VISION_DAY_LIMIT) return fail('limit', 'Denní limit vyčerpán.');
-    props.setProperty('VISION_COUNT', today + '|' + (count + 1));
+    if (!countToday('VISION_COUNT', VISION_DAY_LIMIT)) return fail('limit', 'Denní limit vyčerpán.');
   } finally {
     lock.releaseLock();
   }
@@ -91,6 +88,16 @@ function vision(image) {
   let err = null;
   try { err = JSON.parse(text).error; } catch (e) { /* prázdná odpověď */ }
   return fail(res.getResponseCode(), (err && err.message) || 'neznámá chyba');
+}
+
+// Denní počítadlo ve vlastnosti skriptu ('yyyy-MM-dd|n', pražský čas). Volat pod zámkem; false = limit vyčerpán.
+function countToday(prop, limit) {
+  const props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Europe/Prague', 'yyyy-MM-dd');
+  const [day, n] = (props.getProperty(prop) || '').split('|');
+  const count = day === today ? +n : 0;
+  if (count >= limit) return false;
+  props.setProperty(prop, today + '|' + (count + 1));
+  return true;
 }
 
 function json(obj) {

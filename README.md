@@ -77,11 +77,12 @@ npm run build
 ```
 
 ```bash
+npx playwright install chromium   # jednou, prohlížeč pro zkoušky
 node scripts/e2e-mock.mjs
 ```
 
 - `npm test` – testy kontroly tahů (Node.js, bez internetu).
-- `npm run build` – sestaví `vendor/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
+- `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
 - `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision z `testdata/`.
 - `scripts/e2e-mock.mjs` – zkouška stránky s Claudem, odpověď API je napodobená.
 - `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
@@ -95,7 +96,7 @@ node scripts/e2e-mock.mjs
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |
 | `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
 | `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
-| `vendor/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
+| `web/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
 | `web/` | stránky (`index.html` Google Cloud Vision, `claude.html` Claude API) |
 | `test/` | testy |
 

@@ -32,6 +32,13 @@ test('Apps Script: opravy verze 1 a 2 projdou, nesmysl ne', () => {
   assert.equal(s.rows.length, 2);
 });
 
+test('Apps Script: nejvýš 200 oprav denně', () => {
+  const s = load({ FEEDBACK_COUNT: '2026-12-17|199' });
+  assert.equal(s.post({ v: 1, lang: 'czech', plies: [['e4', 'e4', 0]] }), 'ok');
+  assert.equal(s.post({ v: 1, lang: 'czech', plies: [['e4', 'e4', 0]] }), 'plno');
+  assert.equal(s.rows.length, 1);
+});
+
 test('Apps Script: čtení fotky s klíčem aplikace, nejvýš 100 denně', () => {
   const img = 'A'.repeat(200);
   assert.equal(JSON.parse(load().post({ vision: img })).error.code, 500); // bez VISION_KEY

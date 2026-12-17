@@ -114,7 +114,9 @@ await page.screenshot({ path: join(outDir, 'web-vysledek.png'), fullPage: true }
 
 // Oprava tahu ručně: u 11... vybrat Jfd7 místo Jbd7
 await page.click('.ss-mv[aria-label^="11. černý"]');
-await page.selectOption('.ss-detail select', 'Nfd7');
+// tah je buď mezi návrhy (tlačítka), nebo v nabídce Jiný tah
+if (await page.$('.ss-detail select option[value="Nfd7"]')) await page.selectOption('.ss-detail select', 'Nfd7');
+else await page.click('.ss-detail .ss-opt:has-text("fd7")');
 pgn = await page.inputValue('#pgnOut');
 check(pgn.includes('Nfd7'), 'ruční oprava se promítne do PGN');
 
