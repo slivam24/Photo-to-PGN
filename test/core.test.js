@@ -278,3 +278,14 @@ test('návrhy pro ruční opravu: i u prázdného políčka jsou obvyklé tahy p
   assert.ok(r.plies[1].ranked.slice(0, 6).some(s => ['e5', 'c5', 'e6', 'c6', 'd5', 'd6', 'Nf6', 'Nc6'].includes(s)), r.plies[1].ranked.join(' '));
   assert.ok(r.plies[1].ranked.indexOf('a5') > 9);
 });
+
+test('šachový motor: tah, který ztrácí, má menší váhu', () => {
+  // prázdné políčko 2. tahu bílého: motor dává 300 centipěšců navíc jen tahu Dh5
+  const plies = ['e4', 'e5', ''].map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true }));
+  const g = new Chess(); g.move('e4'); g.move('e5');
+  const base = S.reconcile(plies, { Chess, lang: 'czech' }).plies[2].ranked;
+  const evals = { [S.fenKey(g.fen())]: Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, m.san === 'Qh5' ? 0 : -300])) };
+  const withEngine = S.reconcile(plies, { Chess, lang: 'czech', evals }).plies[2].ranked;
+  assert.ok(withEngine.indexOf('Qh5') < base.indexOf('Qh5'), base.indexOf('Qh5') + ' -> ' + withEngine.indexOf('Qh5'));
+  assert.equal(withEngine[0], 'Qh5');
+});
