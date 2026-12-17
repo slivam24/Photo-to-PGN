@@ -13,9 +13,9 @@ import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { Chess } = require('chess.js');
-const S = require('../src/scoresheet-core.js');
-const L = require('../src/ocr-layout.js');
-const V = require('../src/vision-ocr.js');
+const S = require('../web/scoresheet-core.js');
+const L = require('../web/ocr-layout.js');
+const V = require('../web/vision-ocr.js');
 
 const args = process.argv.slice(2);
 const lang = args.includes('--jazyk') ? args[args.indexOf('--jazyk') + 1] : 'czech';

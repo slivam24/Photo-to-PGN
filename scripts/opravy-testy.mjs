@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { Chess } = require('chess.js');
-const L = require('../src/ocr-layout.js');
+const L = require('../web/ocr-layout.js');
 
 const file = process.argv[2];
 if (!file) { console.log('Použití: node scripts/opravy-testy.mjs opravy.csv'); process.exit(1); }

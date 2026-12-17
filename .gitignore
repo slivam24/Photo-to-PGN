@@ -6,3 +6,6 @@ testdata/*.jpg
 testdata/*.jpeg
 testdata/*.webp
 testdata/*.vision.json
+# testovací partie se jmény hráčů a partie z oprav od uživatelů
+testdata/fotka-*
+testdata/oprava-*
