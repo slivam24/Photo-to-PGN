@@ -425,10 +425,14 @@
     // Výsledek po půltazích, s nabídkou dalších tahů pro opravu
     const g = new ChessC(startFen);
     const out = [];
+    let lastMove = null;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
       const moves = g.moves({ verbose: true });
       const scored = scoreMoves(moves, cands[i]);
+      // Pořadí pro ruční opravu: nejdřív tahy, na které sedí text, pak obvyklé tahy (i u prázdného políčka)
+      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) }))
+        .sort((a, b) => (b.s + 0.02) * b.p - (a.s + 0.02) * a.p).map(x => x.san);
       const chosen = best.path[i];
       const item = {
         index: i, move_number: p.move_number, color: p.color,
@@ -438,7 +442,7 @@
         score: chosen ? chosen.s : 0,
         forced: !!(forced[i] && chosen && chosen.san === forced[i]),
         options: scored.slice(0, 8).filter(x => x.s > 0.05).map(x => ({ san: x.m.san, score: Math.round(x.s * 100) / 100 })),
-        legal: moves.map(m => m.san)
+        legal: moves.map(m => m.san), ranked
       };
       if (chosen) {
         const second = scored.find(x => x.m.san !== chosen.san);
@@ -448,7 +452,7 @@
         else if (p.ocr) item.flagged = !item.forced && (chosen.s < 0.4 || margin < 0.3);
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
-        g.move(chosen.san);
+        lastMove = g.move(chosen.san);
       } else {
         item.flagged = true;
       }
