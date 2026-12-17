@@ -40,9 +40,11 @@
 .ss-detail p { margin: 0; font-size: 14px; }
 .ss-detail .ss-written { font-family: var(--font-mono); font-weight: 600; }
 .ss-row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
-.ss-board { display: grid; grid-template-columns: repeat(8, 1fr); width: 184px; aspect-ratio: 1; border: 1px solid var(--line); flex: none; }
+.ss-board { display: grid; grid-template-columns: repeat(8, 1fr); width: min(320px, 100%); aspect-ratio: 1; border: 1px solid var(--line); flex: none; }
 .ss-board div { background-position: center; background-size: 100% 100%; background-repeat: no-repeat; }
 .ss-board .l { background-color: #eeeed2; } .ss-board .d { background-color: #769656; }
+.ss-board div { cursor: pointer; } .ss-board .sel { box-shadow: inset 0 0 0 4px #e8a400; } .ss-board .tgt { box-shadow: inset 0 0 0 4px rgba(232,164,0,.6); }
+.ss-eng { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; font-size: 13px; color: var(--muted); }
 .ss-board .from { box-shadow: inset 0 0 0 3px rgba(47,107,79,.55); } .ss-board .to { box-shadow: inset 0 0 0 3px rgba(47,107,79,.95); }
 /* Figury: sada cburnett (Colin M. L. Burnett, GPL), převzaté z PGN editoru */
 .ss-board .p-wp { background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PHBhdGggZD0iTTIyLjUgOWMtMi4yMSAwLTQgMS43OS00IDQgMCAuODkuMjkgMS43MS43OCAyLjM4QzE3LjMzIDE2LjUgMTYgMTguNTkgMTYgMjFjMCAyLjAzLjk0IDMuODQgMi40MSA1LjAzLTMgMS4wNi03LjQxIDUuNTUtNy40MSAxMy40N2gyM2MwLTcuOTItNC40MS0xMi40MS03LjQxLTEzLjQ3IDEuNDctMS4xOSAyLjQxLTMgMi40MS01LjAzIDAtMi40MS0xLjMzLTQuNS0zLjI4LTUuNjIuNDktLjY3Ljc4LTEuNDkuNzgtMi4zOCAwLTIuMjEtMS43OS00LTQtNHoiIGZpbGw9IiNmZmYiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjwvc3ZnPg=='); }
@@ -71,7 +73,7 @@
 .ss-btn { font: inherit; font-weight: 500; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 38px; }
 .ss-btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .ss-btn:disabled { opacity: .45; cursor: default; }
-@media (max-width: 380px) { .ss-head { grid-template-columns: 1fr; } .ss-board { width: 160px; } }
+@media (max-width: 380px) { .ss-head { grid-template-columns: 1fr; } }
 `;
 
   const CZ = { N: 'J', B: 'S', R: 'V', Q: 'D', K: 'K' };
@@ -130,16 +132,17 @@
       if (!engine || analysing) return;
       const g = new ChessC(), need = [];
       for (const p of res.plies) {
-        if (!p.san) break;
-        if (!(Core.fenKey(g.fen()) in evals)) need.push(g.fen());
-        if (!g.move(p.san)) break;
+        if (!(Core.fenKey(g.fen()) in evals)) need.push(g.fen()); // i pozice tahu, u kterého se přepis zastavil
+        if (!p.san || !g.move(p.san)) break;
       }
       if (!need.length) return;
       analysing = true;
       engine(need).then(found => {
         need.forEach(f => { const k = Core.fenKey(f); evals[k] = found[k] || {}; });
         analysing = false;
-        recompute(); render(); changed();
+        recompute();
+        if (res.stoppedAt >= 0 && res.stoppedAt < cur) cur = res.stoppedAt; // vybraný tah už není dosažitelný: na tah, kde se přepis zastavil
+        render(); changed();
       }, () => { analysing = false; engine = null; render(); });
     }
     function changed() { if (options.onChange) options.onChange(); }
@@ -200,8 +203,17 @@
       return p.move_number + (p.color === 'w' ? '. bílý' : '. černý');
     }
 
-    function renderBoard(fen, move) {
+    // Šachovnice; s legal a onMove se na ní dá táhnout: klik na figuru, pak na cílové pole
+    let boardSel = null; // { cur, square }
+    function renderBoard(fen, move, legal, onMove) {
       const b = el('div', { class: 'ss-board', 'aria-hidden': 'true' });
+      const sel = boardSel && boardSel.cur === cur ? boardSel.square : null;
+      const click = name => {
+        const m = sel && legal.filter(x => x.from === sel && x.to === name);
+        if (m && m.length) { boardSel = null; onMove((m.find(x => x.promotion === 'q') || m[0]).san); return; } // shortcut: proměna vždy v dámu, jinou figuru vybrat v seznamu
+        boardSel = legal.some(x => x.from === name) && name !== sel ? { cur, square: name } : null;
+        render();
+      };
       const rows = fen.split(' ')[0].split('/');
       rows.forEach((row, r) => {
         let f = 0;
@@ -215,7 +227,10 @@
         let cls = (r + f) % 2 ? 'd' : 'l';
         if (move && move.from === name) cls += ' from';
         if (move && move.to === name) cls += ' to';
+        if (sel === name) cls += ' sel';
+        if (sel && legal.some(x => x.from === sel && x.to === name)) cls += ' tgt';
         const d = el('div', { class: cls });
+        if (legal) d.onclick = () => click(name);
         if (p) d.classList.add('p-' + (p === p.toUpperCase() ? 'w' : 'b') + p.toLowerCase());
         return d;
       }
@@ -264,7 +279,12 @@
       const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { if (e.target.value) pick(e.target.value); } },
         [el('option', { value: '', text: 'Jiný tah…' })].concat(rest.map(s => el('option', { value: s, text: show(s) }))));
       opts.append(sel);
-      box.append(el('div', { class: 'ss-row' }, [renderBoard(g.fen(), chosen), opts]));
+      // Tři nejlepší tahy podle motoru (na 11 fotkách byl zahraný tah mezi nimi v 75 %)
+      const ev = evals[Core.fenKey(g.fen())];
+      const top = ev ? Object.keys(ev).sort((a, b) => ev[b] - ev[a]).slice(0, 3).map(u => (legal.find(m => m.from + m.to + (m.promotion || '') === u) || {}).san).filter(Boolean) : [];
+      if (top.length) opts.append(el('div', { class: 'ss-eng' }, ['Nejlepší podle motoru:'].concat(top.map(san =>
+        el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, [show(san)])))));
+      box.append(el('div', { class: 'ss-row' }, [renderBoard(g.fen(), chosen, legal, pick), opts]));
 
       const acts = el('div', { class: 'ss-acts' });
       if (p.san && !forced[cur]) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => { setForced(cur, p.san); goNext(); } }, ['Tah je správně']));
@@ -272,7 +292,7 @@
       const nx = firstProblem(cur);
       acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
       box.append(acts);
-      box.append(el('p', { class: 'ss-hint', text: 'Klávesy 1–9 vyberou tah, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
+      box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
 
