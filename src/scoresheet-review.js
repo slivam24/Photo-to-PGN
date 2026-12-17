@@ -291,9 +291,10 @@
       const nx = firstProblem(cur);
       if (nx >= 0) { cur = nx; render(); scrollToCur(); }
     }
+    // Po přechodu na další tah držet na obrazovce šachovnici a návrhy (ne seznam tahů); když už jsou vidět, nic se neposune
     function scrollToCur() {
-      const b = container.querySelector('.ss-mv.cur');
-      if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
+      const d = container.querySelector('.ss-detail');
+      if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
     }
 
     function render() {
