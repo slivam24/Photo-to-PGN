@@ -59,6 +59,9 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .result { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .photos { display: grid; gap: 8px; align-content: start; }
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+.shot { position: relative; }
+.shot img { display: block; }
+.shot .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
 @media (min-width: 900px) {
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
@@ -166,7 +169,7 @@ footer { color: var(--muted); font-size: 12px; }
   'use strict';
   const $ = id => document.getElementById(id);
   const KEY = 'photo-to-pgn-google-key';
-  let photos = [], controller = null, lay = null; // photos[1]: partiář soupeře téže partie
+  let photos = [], controller = null, lay = null, sheets = []; // photos[1]: partiář soupeře téže partie
 
   // Statistika záměn OCR (data/zameny.json)
   fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
@@ -216,7 +219,24 @@ footer { color: var(--muted); font-size: 12px; }
   $('pickFile').onclick = () => $('fileInput').click();
   ['cameraInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => { setFile(e.target.files[0]); e.target.value = ''; }));
 
-  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn });
+  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn, onSelect: showCell });
+  // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
+  function showCell(p) {
+    const card = $('photosCard');
+    $('photos').querySelectorAll('.shot').forEach((shot, k) => {
+      const mark = shot.querySelector('.mark'), s = sheets[k];
+      const b = p && s && s.lay.cellBox ? s.lay.cellBox(p.move_number, p.color) : null;
+      mark.hidden = !b;
+      if (!b) return;
+      const W = +shot.dataset.w, H = +shot.dataset.h;
+      Object.assign(mark.style, { left: 100 * b.x0 / W + '%', top: 100 * b.y0 / H + '%', width: 100 * (b.x1 - b.x0) / W + '%', height: 100 * (b.y1 - b.y0) / H + '%' });
+      // posunout jen uvnitř panelu s fotkami (na širokém displeji má vlastní posuvník), stránku nechat být
+      if (k === 0 && card.scrollHeight > card.clientHeight + 4) {
+        const y = shot.offsetTop + shot.offsetHeight * b.y0 / H;
+        if (y < card.scrollTop + 40 || y > card.scrollTop + card.clientHeight - 80) card.scrollTop = y - card.clientHeight / 3;
+      }
+    });
+  }
   function updatePgn() { $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
@@ -229,7 +249,7 @@ footer { color: var(--muted); font-size: 12px; }
     $('readBtn').disabled = true; $('cancelBtn').hidden = false;
     status('Rozpoznávám text…', 'busy');
     try {
-      const sheets = [];
+      sheets = [];
       for (const [k, photo] of photos.entries()) {
         if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
         const l = OcrLayout.layout(await VisionOcr.annotate(photo.data, { apiKey, signal: controller.signal }));
@@ -247,9 +267,15 @@ footer { color: var(--muted); font-size: 12px; }
       const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
         date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
       const plies = sheets.length > 1 ? Scoresheet.mergeSheets(sheets[0].plies, sheets[1].plies) : sheets[0].plies;
-      review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
       const box = $('photos'); box.textContent = '';
-      photos.forEach((photo, k) => { const img = document.createElement('img'); img.src = photo.preview; img.alt = k ? 'Partiář soupeře' : 'Partiář'; box.append(img); });
+      for (const k of photos.keys()) {
+        const cv = await uprightPhoto(k), shot = document.createElement('div');
+        shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
+        const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.85); img.alt = k ? 'Partiář soupeře' : 'Partiář';
+        const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
+        shot.append(img, mark); box.append(shot);
+      }
+      review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
       $('photosSummary').textContent = photos.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
       $('result').hidden = false; $('pgnCard').hidden = false;
       updatePgn();
@@ -292,9 +318,10 @@ footer { color: var(--muted); font-size: 12px; }
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Knihovnu Claude API se nepodařilo načíst.')); document.head.append(s); });
   }
   // Fotka otočená stejně jako narovnané souřadnice z OcrLayout (lay.quarter čtvrtotáček)
-  async function uprightPhoto() {
-    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photos[0].preview; });
-    const W = img.naturalWidth, H = img.naturalHeight, q = lay.quarter || 0, cv = document.createElement('canvas');
+  async function uprightPhoto(k) {
+    k = k || 0;
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = photos[k].preview; });
+    const W = img.naturalWidth, H = img.naturalHeight, q = sheets[k].lay.quarter || 0, cv = document.createElement('canvas');
     cv.width = q % 2 ? H : W; cv.height = q % 2 ? W : H;
     const ctx = cv.getContext('2d');
     if (q === 1) { ctx.translate(0, W); ctx.rotate(-Math.PI / 2); }
