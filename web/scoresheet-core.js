@@ -444,7 +444,8 @@
         const second = scored.find(x => x.m.san !== chosen.san);
         const margin = chosen.s - (second ? second.s : 0);
         if (p.claudeConfidence) item.flagged = !item.forced && (p.claudeConfidence !== 'high' || chosen.san !== p.san);
-        else if (p.ocr) item.flagged = !item.forced && (chosen.s < 0.6 || margin < 0.1);
+        // Text z OCR: bez ověření jen tah s jasným náskokem před druhým (měřeno na 11 fotkách: náskok 0,3 a víc je správně v 96 %)
+        else if (p.ocr) item.flagged = !item.forced && (chosen.s < 0.4 || margin < 0.3);
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
         g.move(chosen.san);
