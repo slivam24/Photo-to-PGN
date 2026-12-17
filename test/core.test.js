@@ -300,3 +300,8 @@ test('šachový motor: tah, který text i motor jasně preferují, není potřeb
   assert.equal(p.san, 'd4');
   assert.equal(p.flagged, false);
 });
+
+test('výsledek: useknutá remíza z OCR', () => {
+  for (const r of ['1/2-', '1/2-112', '½-½', '1/2']) assert.equal(S.normResult(r), '1/2-1/2', r);
+  assert.equal(S.normResult('1/23'), '*');
+});
