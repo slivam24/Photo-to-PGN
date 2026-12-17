@@ -345,8 +345,9 @@
   // Nejisté čtení z OCR: sledovat až 3 tahy se skóre aspoň OCR_RATIO nejlepšího, rozhodne pokračování partie
   const OCR_RATIO = 0.75;
   // Váha šachové pravděpodobnosti proti přečtenému textu (vyšší přebije i jasně přečtený tah) a skóre
-  // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie)
-  const PRIOR_A = 0.3, BLANK_SCORE = 0.3;
+  // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie). Nápověda u prázdného políčka
+  // násobí obvyklost tahu (HINT_FLOOR + podobnost textu): na 13 partiích o 14 % méně ručních oprav (0,3 dalo o 1 % horší).
+  const PRIOR_A = 0.3, BLANK_SCORE = 0.3, HINT_FLOOR = 0.1;
 
   // Jak obvyklý je tah v partii (poměr četnosti u zahraných tahů proti všem legálním, z ručně psaných partií).
   // Rozhoduje mezi tahy, na které přečtený text sedí stejně: 1. e4 je mnohem častější než 1. a4.
@@ -391,6 +392,9 @@
     const width = options.beam || 10;
     const list = plies;
     const cands = list.map(p => cachedCandidates(p, lang));
+    // prázdné políčko s nápovědou (text, který rozvržení nepovažovalo za tah): podobnost jen přidá váhu obvyklosti tahu
+    const hintCands = list.map(p => !p.written && p.hint ? cachedCandidates({ written: p.hint, ocr: true }, lang) : null);
+    const hintW = (i, moves) => { const h = hintCands[i] ? scoreMoves(moves, hintCands[i]) : null; return m => h ? HINT_FLOOR + (h.find(x => x.m === m) || { s: 0 }).s : 1; };
     const ocrList = list.some(p => p.ocr);
     const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
@@ -415,7 +419,7 @@
           if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
           // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
           if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
-          if (!scored.length && ocrList && !list[i].written && !list[i].also) scored = all.slice(0, 3).map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p }));
+          if (!scored.length && ocrList && !list[i].written && !list[i].also) { const hw = hintW(i, moves); scored = all.map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p * hw(x.m) })).sort((a, c) => c.p - a.p).slice(0, 3); }
         }
         if (!scored.length) { done.push(b); continue; }
         const pmax = Math.max(...scored.map(x => x.p || 1));
@@ -445,7 +449,8 @@
       const moves = g.moves({ verbose: true });
       const scored = scoreMoves(moves, cands[i]);
       // Pořadí pro ruční opravu: nejdřív tahy, na které sedí text, pak obvyklé tahy (i u prázdného políčka)
-      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) * enginePrior(options.evals, g.fen(), x.m) }))
+      const hw = hintW(i, moves);
+      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) * enginePrior(options.evals, g.fen(), x.m) * hw(x.m) }))
         .sort((a, b) => (b.s + 0.02) * b.p - (a.s + 0.02) * a.p).map(x => x.san);
       const chosen = best.path[i];
       const item = {

@@ -306,13 +306,18 @@
         cells.get(key).syms.push(s);
       });
     });
-    const plies = [...cells.values()].map(c => {
+    let plies = [...cells.values()].map(c => {
       c.syms.sort((p, q) => p.cx - q.cx);
       const text = c.syms.map(s => s.t).join('');
       const conf = Math.min(...c.syms.map(s => s.conf));
       return { move_number: c.move_number, color: c.color, written: text, san: '', alternatives: [], ocr: true, ocrConfidence: Math.round(conf * 100) / 100,
         confidence: conf > 0.85 ? 'high' : conf > 0.6 ? 'medium' : 'low' };
-    }).filter(p => /[a-h1-8]/i.test(p.written) || /^[0O]/.test(p.written))
+    });
+    // Text, který se za tah nepovažuje (bez a–h a 1–8, čas, vytištěné číslo), zůstane u prázdného políčka jako slabá nápověda:
+    // „565“ bývá Sb5, „K“ král (scoresheet-core.js, HINT_FLOOR).
+    const hints = new Map();
+    plies.filter(p => !(/[a-h1-8]/i.test(p.written) || /^[0O]/.test(p.written))).forEach(p => hints.set(p.move_number + p.color, p.written));
+    plies = plies.filter(p => /[a-h1-8]/i.test(p.written) || /^[0O]/.test(p.written))
       .sort((p, q) => p.move_number - q.move_number || (p.color === 'w' ? -1 : 1));
     // Obdélník řádku tahu n (číslo, bílý a černý tah) v narovnaných souřadnicích, pro výřez z fotky
     function rowBox(n) {
@@ -339,7 +344,16 @@
       return words.filter(w => labelKind(w.text) || boxes.some(b => w.cx >= b.x0 && w.cx <= b.x1 && w.cy >= b.y0 && w.cy <= b.y1))
         .map(w => [w.text, r(w.x0), r(w.y0), r(w.x1), r(w.y1), w.symbols.map(q => [q.t, r(q.x0), r(q.y0), r(q.x1), r(q.y1), Math.round(q.conf * 100) / 100])]);
     }
-    return { plies, quarter: words.quarter || 0, rowBox, cellBox, tableWords, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
+    // nápověda z textu zahozeného jako čas nebo číslo tahu ve stejném políčku
+    words.forEach(w => w.symbols.forEach(s => {
+      if (!(timeSyms.has(s) || numberSyms.has(s) || printedNumber(s))) return;
+      const keys = new Set();
+      numCols.forEach(c => { for (const color of ['w', 'b']) { const n = Math.round((s.cy - c.a) / c.b), b = n >= c.from && n <= c.to && cellBox(n, color);
+        if (b && s.cx > b.x0 && s.cx < b.x1 && s.cy > b.y0 && s.cy < b.y1 && !cells.has(n + color)) keys.add(n + color); } });
+      keys.forEach(k => hints.set(k, (hints.get(k) || '') + s.t));
+    }));
+
+    return { plies, hints, quarter: words.quarter || 0, rowBox, cellBox, tableWords, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
       headers: headerInfo(words, tableTop), result: resultInfo(words, tableBottom, numCols), words };
   }
 
