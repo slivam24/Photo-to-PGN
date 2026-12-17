@@ -59,6 +59,10 @@
 .ss-board .p-bk { background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41IiBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjxwYXRoIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMFYzN3oiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMyIDI5LjVzOC41LTQgNi4wMy05LjY1QzM0LjE1IDE0IDI1IDE4IDIyLjUgMjQuNWwuMDEgMi4xLS4wMS0yLjFDMjAgMTggOS45MDYgMTQgNi45OTcgMTkuODVjLTIuNDk3IDUuNjUgNC44NTMgOSA0Ljg1MyA5IiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiIHN0cm9rZT0iI2VjZWNlYyIvPjwvZz48L3N2Zz4='); }
 .ss-opts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 160px; align-content: flex-start; }
 .ss-opt { font: inherit; font-family: var(--font-mono); font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+.ss-opt kbd { font: 11px var(--font-ui, inherit); color: var(--muted); margin-right: 6px; }
+.ss-opt[aria-pressed="true"] kbd { color: inherit; }
+.ss-hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+@media (pointer: coarse) { .ss-hint { display: none; } .ss-opt { min-width: 64px; min-height: 44px; font-size: 16px; } .ss-opt kbd { display: none; } }
 .ss-opt small { color: var(--muted); font-family: var(--font-ui, inherit); font-size: 11px; margin-left: 4px; }
 .ss-opt[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .ss-opt[aria-pressed="true"] small { color: inherit; }
@@ -224,16 +228,19 @@
       else if (forced[cur]) box.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
       else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
 
+      // Návrhy pro opravu jedním ťuknutím (nebo klávesou 1–9): vybraný tah, pak tahy podle textu a obvyklosti
       const opts = el('div', { class: 'ss-opts' });
-      const shown = new Set();
-      (p.options || []).slice(0, 6).forEach(o => {
-        shown.add(o.san);
-        opts.append(el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(o.san === p.san), onclick: () => setForced(cur, o.san) },
-          [show(o.san), el('small', { text: Math.round(o.score * 100) + ' %' })]));
+      const score = new Map((p.options || []).map(o => [o.san, o.score]));
+      const order = [p.san].concat(p.ranked || (p.options || []).map(o => o.san)).filter((s, k, a) => s && a.indexOf(s) === k);
+      picks = order.slice(0, 9);
+      picks.forEach((san, k) => {
+        const kids = [el('kbd', { text: String(k + 1) }), show(san)];
+        if (score.get(san) > 0.05) kids.push(el('small', { text: Math.round(score.get(san) * 100) + ' %' }));
+        opts.append(el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, kids));
       });
-      if (p.san && !shown.has(p.san)) opts.prepend(el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': 'true' }, [show(p.san)]));
-      const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { if (e.target.value) setForced(cur, e.target.value); } },
-        [el('option', { value: '', text: 'Jiný tah…' })].concat(legal.map(m => m.san).sort().map(s => el('option', { value: s, text: show(s) }))));
+      const rest = order.slice(9).concat(legal.map(m => m.san).filter(s => !order.includes(s)));
+      const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { if (e.target.value) pick(e.target.value); } },
+        [el('option', { value: '', text: 'Jiný tah…' })].concat(rest.map(s => el('option', { value: s, text: show(s) }))));
       opts.append(sel);
       box.append(el('div', { class: 'ss-row' }, [renderBoard(g.fen(), chosen), opts]));
 
@@ -243,8 +250,20 @@
       const nx = firstProblem(cur);
       acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
       box.append(acts);
+      box.append(el('p', { class: 'ss-hint', text: 'Klávesy 1–9 vyberou tah, Enter potvrdí přečtený tah. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
+
+    // Volba tahu: potvrdit a rovnou přejít na další tah k ověření
+    let picks = [];
+    function pick(san) { setForced(cur, san); goNext(); }
+    if (typeof document !== 'undefined') document.addEventListener('keydown', e => {
+      if (!res || cur < 0 || e.ctrlKey || e.metaKey || e.altKey || !container.isConnected || !container.offsetParent) return;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
+      const n = +e.key;
+      if (n >= 1 && n <= picks.length) { e.preventDefault(); pick(picks[n - 1]); }
+      else if (e.key === 'Enter' && res.plies[cur] && res.plies[cur].san && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); pick(res.plies[cur].san); }
+    });
 
     function goNext() {
       const nx = firstProblem(cur);

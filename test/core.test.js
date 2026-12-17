@@ -270,3 +270,11 @@ test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => 
   assert.deepEqual(r.plies.map(p => p.san), ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6']);
   assert.ok(!r.plies[7].flagged);
 });
+
+test('návrhy pro ruční opravu: i u prázdného políčka jsou obvyklé tahy první', () => {
+  const plies = ['e4', ''].map((w, i) => ({ move_number: 1, color: i ? 'b' : 'w', written: w, ocr: true }));
+  const r = S.reconcile(plies, { Chess, lang: 'czech' });
+  assert.equal(r.plies[1].ranked.length, 20);
+  assert.ok(r.plies[1].ranked.slice(0, 6).some(s => ['e5', 'c5', 'e6', 'c6', 'd5', 'd6', 'Nf6', 'Nc6'].includes(s)), r.plies[1].ranked.join(' '));
+  assert.ok(r.plies[1].ranked.indexOf('a5') > 9);
+});
