@@ -173,6 +173,9 @@ test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech'
     // výřez řádku 3 (narovnané souřadnice: y = 180 až 200, x od čísla po černý tah)
     const b = l.rowBox(3);
     assert.ok(b.y0 < 180 && b.y1 > 200 && b.y1 - b.y0 < 80 && b.x0 < 60 && b.x1 > 342, JSON.stringify(b));
+    // políčko 3. tahu černého (slovo Sa4 na x 300–342, y 180–200)
+    const c = l.cellBox(3, 'b');
+    assert.ok(c.x0 < 305 && c.x1 > 335 && c.y0 < 185 && c.y1 > 195 && c.x1 - c.x0 < 200, JSON.stringify(c));
   }
 });
 

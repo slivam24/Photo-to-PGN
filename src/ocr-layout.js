@@ -322,7 +322,14 @@
       const ya = rowY(c, n, xa), yb = rowY(c, n, xb);
       return { x0: xa, x1: xb, y0: Math.min(ya, yb) - 0.6 * c.b, y1: Math.max(ya, yb) + 0.6 * c.b };
     }
-    return { plies, quarter: words.quarter || 0, rowBox, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
+    // Políčko půltahu v narovnaných souřadnicích (pro zvýraznění na fotce)
+    function cellBox(n, color) {
+      const c = numCols.find(q => n >= q.from && n <= q.to);
+      if (!c) return null;
+      const half = Math.abs(c.black - c.white) / 2, x = colX(c, color === 'b' ? c.black : c.white, n), y = rowY(c, n, x);
+      return { x0: x - half, x1: x + half, y0: y - 0.55 * c.b, y1: y + 0.55 * c.b };
+    }
+    return { plies, quarter: words.quarter || 0, rowBox, cellBox, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
       headers: headerInfo(words, tableTop), result: resultInfo(words, tableBottom, numCols), words };
   }
 

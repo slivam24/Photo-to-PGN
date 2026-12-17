@@ -95,7 +95,7 @@
 
   /**
    * Vytvoří kontrolu partiáře v daném prvku.
-   * options: { Chess, czech (zobrazit českou notaci), onChange() }
+   * options: { Chess, czech (zobrazit českou notaci), onChange(), onSelect(půltah) – vybraný půltah při kontrole }
    */
   function create(container, options) {
     addCss();
@@ -256,6 +256,7 @@
     }
 
     function render() {
+      if (options.onSelect) options.onSelect(cur >= 0 && res.plies[cur] ? res.plies[cur] : null);
       container.textContent = '';
       if (!res) return;
       const wrap = el('div', { class: 'ss' });
