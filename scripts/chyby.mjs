@@ -1,15 +1,17 @@
 // Statistika chyb OCR: porovná, co Google Cloud Vision přečetl z fotky partiáře, se správnou partií.
 //
 // Do složky testdata/ dej dvojice se stejným názvem:  <název>.jpg|png|webp  a  <název>.pgn (správná partie).
-// Spuštění:  node scripts/chyby.mjs [--jazyk czech] [--znovu]
+// Spuštění:  node scripts/chyby.mjs [--jazyk czech] [--znovu] [--bez-motoru]
 //   - odpovědi OCR se ukládají do testdata/<název>.vision.json (každá fotka stojí 1 z 1000 bezplatných jednotek
 //     měsíčně jen poprvé; --znovu je načte znovu),
 //   - klíč: proměnná GOOGLE_VISION_KEY, nebo ho doplní síťová proxy prostředí,
 //   - výsledek: nejčastější záměny znaků, data/zameny.json (pro scoresheet-core.js) a odhad,
-//     kolik tahů by bylo nutné zadat ručně (u každé fotky se tabulka spočítá jen z ostatních fotek).
+//     kolik tahů by bylo nutné zadat ručně (u každé fotky se tabulka spočítá jen z ostatních fotek),
+//   - šachový motor Stockfish jako v aplikaci (web/index.html); ohodnocení pozic se ukládá do scripts/out/stockfish.json.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
 const { Chess } = require('chess.js');
@@ -71,6 +73,29 @@ function countPair(counts, missing, written, san) {
   return best.cost === 0;
 }
 
+// Stockfish jako v aplikaci: každý tah v pozici ohodnocený na hloubku 6 (centipěšce z pohledu hráče na tahu)
+const EVALS_FILE = 'scripts/out/stockfish.json';
+const evalCache = existsSync(EVALS_FILE) ? JSON.parse(readFileSync(EVALS_FILE, 'utf8')) : {};
+let sf = null;
+function engine(fens) {
+  if (!sf) {
+    sf = spawn(process.execPath, ['web/stockfish-19-lite-single.js']);
+    sf.stdin.write('uci\nsetoption name MultiPV value 250\n');
+    sf.buf = ''; sf.stdout.on('data', d => { sf.buf += d; let k; while ((k = sf.buf.indexOf('\n')) >= 0) { const line = sf.buf.slice(0, k); sf.buf = sf.buf.slice(k + 1); sf.onLine(line); } });
+  }
+  return new Promise(resolve => {
+    let i = 0, moves = {};
+    const go = () => sf.stdin.write('position fen ' + fens[i] + '\ngo depth 6\n');
+    sf.onLine = line => {
+      const m = line.match(/^info depth 6 .*multipv \d+ score (cp|mate) (-?\d+) .* pv (\S+)/);
+      if (m) moves[m[3]] = m[1] === 'cp' ? +m[2] : (+m[2] > 0 ? 10000 : -10000);
+      if (/^bestmove/.test(line)) { evalCache[S.fenKey(fens[i])] = moves; moves = {}; if (++i < fens.length) go(); else resolve(); }
+    };
+    go();
+  });
+}
+const useEngine = !args.includes('--bez-motoru') && existsSync('web/stockfish-19-lite-single.js');
+
 const sheets = [];
 for (const id of ids) {
   const g = new Chess();
@@ -94,23 +119,40 @@ function sum(list) {
   list.forEach(s => Object.keys(s.counts).forEach(o => Object.keys(s.counts[o]).forEach(t => { c[o] = c[o] || {}; c[o][t] = (c[o][t] || 0) + s.counts[o][t]; })));
   return c;
 }
-function simulate(sheet, stats) {
+async function simulate(sheet, stats, withEngine) {
   S.setOcrStats(stats);
   const plies = S.orderPlies(sheet.lay.plies.map(p => Object.assign({}, p))).slice(0, sheet.truth.length);
   while (plies.length < sheet.truth.length) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
-  const forced = {}; let fixes = 0, r;
+  const forced = {}, evals = {}; let fixes = 0, oneClick = 0, r;
   for (;;) {
-    r = S.reconcile(plies, { Chess, lang, forced });
+    // Jako aplikace: motor rozebere pozice vybrané varianty a přepočítá, dokud se varianta neustálí.
+    // Pro další opravu rozhoduje jen začátek varianty do první chyby, dál se pozice nerozebírají (jinak hodiny).
+    for (let k = 0; k < 30; k++) {
+      r = S.reconcile(plies, { Chess, lang, forced, evals: withEngine ? evals : undefined });
+      if (!withEngine) break;
+      const g = new Chess(), need = [], bad = r.plies.findIndex((p, j) => p.san !== sheet.truth[j]);
+      for (const p of (bad < 0 ? r.plies : r.plies.slice(0, bad + 3))) {
+        const key = S.fenKey(g.fen());
+        if (!(key in evals)) { if (key in evalCache) evals[key] = evalCache[key]; else need.push(g.fen()); }
+        if (!p.san || !g.move(p.san)) break;
+      }
+      if (!need.length) break;
+      await engine(need);
+      need.forEach(f => { evals[S.fenKey(f)] = evalCache[S.fenKey(f)]; });
+    }
     if (r.stoppedAt < 0) break;
     // Jako uživatel: opravit první špatně vybraný tah. Zastavení bývá až důsledkem dřívější chyby
     // (jezdec na a6 místo f6 a pak nejde rošáda), oprava jen místa zastavení by se zacyklila.
     const i = r.plies.findIndex((p, k) => p.san !== sheet.truth[k]);
     if (forced[i] === sheet.truth[i]) throw new Error(sheet.id + ': správný tah ' + sheet.truth[i] + ' u půltahu ' + i + ' nejde vynutit');
+    // jedním klepnutím: správný tah je mezi 9 návrhy (vybraný tah a pořadí jako v aplikaci)
+    const p = r.plies[i], order = [p.san].concat(p.ranked || (p.options || []).map(o => o.san)).filter((x, k, a) => x && a.indexOf(x) === k);
+    if (order.slice(0, 9).includes(sheet.truth[i])) oneClick++;
     forced[i] = sheet.truth[i]; fixes++;
   }
   const wrong = r.plies.filter((p, i) => p.san !== sheet.truth[i]);
   const flagged = r.plies.filter((p, i) => p.flagged && !forced[i]);
-  return { fixes, wrong, flagged, wrongUnflagged: wrong.filter(p => !p.flagged) };
+  return { fixes, oneClick, wrong, flagged, wrongUnflagged: wrong.filter(p => !p.flagged) };
 }
 
 // Opravy odeslané uživateli se souhlasem (scripts/opravy-apps-script.gs). Bere se jen partie, která jde
@@ -129,17 +171,21 @@ if (feedbackOn) {
 }
 
 const all = sum(sheets.concat([feedback]));
-console.log('Fotky:', sheets.length, '| jazyk notace:', lang);
-sheets.forEach(s => {
+console.log('Fotky:', sheets.length, '| jazyk notace:', lang, '| šachový motor:', useEngine ? 'ano' : 'ne');
+const total = { plies: 0, fixes: 0, oneClick: 0 };
+for (const s of sheets) {
   const loo = sum(sheets.filter(o => o !== s).concat([feedback]));
-  const base = simulate(s, {});
-  const tuned = simulate(s, loo);
+  const base = await simulate(s, {}, false);
+  const tuned = await simulate(s, loo, useEngine);
+  total.plies += s.truth.length; total.fixes += tuned.fixes; total.oneClick += tuned.oneClick;
   console.log('\n== ' + s.id);
   console.log('  půltahů ' + s.truth.length + ', OCR něco přečetlo u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
-  console.log('  ručně zadat: ' + base.fixes + ' s výchozí tabulkou záměn, ' + tuned.fixes + ' s tabulkou z ostatních fotek');
+  console.log('  ručně zadat: ' + base.fixes + ' s výchozí tabulkou záměn bez motoru, ' + tuned.fixes + ' s tabulkou z ostatních fotek (z toho ' + tuned.oneClick + ' jedním klepnutím mezi návrhy)');
   console.log('  k ověření: ' + tuned.flagged.length + ', špatně vybráno: ' + tuned.wrong.length + ' (neoznačeno: ' + tuned.wrongUnflagged.length + ')');
   tuned.wrong.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + s.truth[p.index] + ' (OCR „' + p.written + '“)'));
-});
+}
+if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
+console.log('\nCelkem: ' + total.plies + ' půltahů, ručně ' + total.fixes + ' (' + Math.round(100 * total.fixes / total.plies) + ' %), z toho jedním klepnutím ' + total.oneClick + ' (' + Math.round(100 * total.oneClick / Math.max(1, total.fixes)) + ' %)');
 
 console.log('\nNejčastější záměny (přečteno → skutečnost):');
 const list = [];
