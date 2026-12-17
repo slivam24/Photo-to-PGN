@@ -255,3 +255,15 @@ test('hlavička: datum s chybami OCR a výsledek zapsaný do políček tahů', (
     assert.equal(info.result, r, tail.join(' '));
   }
 });
+
+test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => {
+  const cells = list => S.orderPlies(list.map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true })));
+  const a = cells(['e4', 'e5', 'Jf3', '', 'Sc4', 'Sc5', 'c3', 'Jt6']);
+  const b = cells(['e4', 'e5', 'Jf3', 'Jc6', 'Sc4', 'Sc5', 'c3', 'Jf6']);
+  const merged = S.mergeSheets(a, b);
+  assert.equal(merged[3].written, 'Jc6');
+  assert.deepEqual(merged[7].also, ['Jf6']);
+  const r = S.reconcile(merged, { Chess, lang: 'czech' });
+  assert.deepEqual(r.plies.map(p => p.san), ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6']);
+  assert.ok(!r.plies[7].flagged);
+});

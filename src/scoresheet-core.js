@@ -230,11 +230,16 @@
       push(normalizeWritten(a, lang), 0.85);
       if (lang !== 'english') push(normalizeWritten(a, 'english'), 0.8);
     });
+    // Čtení téhož půltahu z partiáře soupeře: tah, na který sedí oba zápisy, je skoro jistý
+    (ply.also || []).forEach(t => {
+      const other = plyCandidates({ written: t, ocr: ply.ocr }, lang);
+      other.forEach(([k, w]) => best.set(k, 1 - (1 - (best.get(k) || 0)) * (1 - w)));
+    });
     return [...best.entries()];
   }
   const candCache = new Map();
   function cachedCandidates(p, lang) {
-    const k = [lang, p.san, p.written, !!p.ocr, (p.alternatives || []).join(",")].join("|");
+    const k = [lang, p.san, p.written, !!p.ocr, (p.alternatives || []).join(","), (p.also || []).join(",")].join("|");
     if (candCache.size > 5000) candCache.clear();
     if (!candCache.has(k)) candCache.set(k, plyCandidates(p, lang));
     return candCache.get(k);
@@ -312,6 +317,24 @@
     return out;
   }
 
+  /**
+   * Dva partiáře téže partie (zápis bílého a černého): ke každému půltahu z prvního přidá čtení
+   * z druhého (also). Prázdné políčko se vezme z druhého partiáře. Vstup i výstup jako orderPlies.
+   */
+  function mergeSheets(a, b) {
+    const out = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const p = Object.assign({}, a[i] || b[i]), q = b[i];
+      if (a[i] && q && (q.written || '').trim()) {
+        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, missing: false });
+        else p.also = [q.written];
+        p.ocr = p.ocr || q.ocr;
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
   const MIN_SCORE = 0.5;
   // Zastavit přepis stojí za každý nepřiřazený půltah tolik jako shoda s jistotou STOP_SCORE.
   // Cesta se slabými shodami tak prohraje s cestou, která se poctivě zastaví a zeptá.
@@ -378,7 +401,7 @@
           if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
           // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
           if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
-          if (!scored.length && ocrList && !list[i].written) scored = all.slice(0, 3).map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p }));
+          if (!scored.length && ocrList && !list[i].written && !list[i].also) scored = all.slice(0, 3).map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p }));
         }
         if (!scored.length) { done.push(b); continue; }
         const pmax = Math.max(...scored.map(x => x.p || 1));
@@ -409,7 +432,7 @@
       const chosen = best.path[i];
       const item = {
         index: i, move_number: p.move_number, color: p.color,
-        written: p.written || '', claude: p.san || '', confidence: p.confidence || '',
+        written: p.written || '', also: p.also || [], claude: p.san || '', confidence: p.confidence || '',
         missing: !!p.missing, ocr: !!p.ocr,
         san: chosen ? chosen.san : null,
         score: chosen ? chosen.s : 0,
@@ -502,5 +525,5 @@
     return txt + '\n' + body + '\n';
   }
 
-  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, reconcile, buildPgn, normResult, normDate, ocrVariants, setOcrStats, OCR_BASE };
+  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, buildPgn, normResult, normDate, ocrVariants, setOcrStats, OCR_BASE };
 });
