@@ -329,7 +329,17 @@
       const half = Math.abs(c.black - c.white) / 2, x = colX(c, color === 'b' ? c.black : c.white, n), y = rowY(c, n, x);
       return { x0: x - 1.1 * half, x1: x + 1.1 * half, y0: y - 0.7 * c.b, y1: y + 0.7 * c.b };
     }
-    return { plies, quarter: words.quarter || 0, rowBox, cellBox, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
+    // Slova z tabulky tahů pro odeslání oprav, bez hlavičky se jmény (layout z nich dá stejné půltahy;
+    // ověřeno na 12 fotkách). Formát: [text, x0, y0, x1, y1, [[znak, x0, y0, x1, y1, jistota]…]]
+    function tableWords() {
+      const boxes = [];
+      // řádek o kus širší, ať se vejde i text přetékající přes čáru (rozhoduje o rozdělení sloupců)
+      numCols.forEach(c => { for (let n = c.from; n <= c.to; n++) { const b = rowBox(n); boxes.push({ x0: b.x0 - c.b, x1: b.x1 + c.b, y0: b.y0 - c.b, y1: b.y1 + c.b }); } });
+      const r = v => Math.round(v);
+      return words.filter(w => labelKind(w.text) || boxes.some(b => w.cx >= b.x0 && w.cx <= b.x1 && w.cy >= b.y0 && w.cy <= b.y1))
+        .map(w => [w.text, r(w.x0), r(w.y0), r(w.x1), r(w.y1), w.symbols.map(q => [q.t, r(q.x0), r(q.y0), r(q.x1), r(q.y1), Math.round(q.conf * 100) / 100])]);
+    }
+    return { plies, quarter: words.quarter || 0, rowBox, cellBox, tableWords, columns: numCols.map(c => ({ from: c.from, to: c.to, x: c.x, rowHeight: c.b, white: c.white, black: c.black, guessed: !!c.guessed })),
       headers: headerInfo(words, tableTop), result: resultInfo(words, tableBottom, numCols), words };
   }
 
@@ -391,5 +401,12 @@
     return '';
   }
 
-  return { wordsFrom, layout, labelKind };
+  // Odpověď ve tvaru Google Vision ze slov z tableWords (pro testy z odeslaných oprav)
+  function responseFromWords(list) {
+    const box = (x0, y0, x1, y1) => ({ vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+    const words = list.map(([, x0, y0, x1, y1, syms]) => ({ boundingBox: box(x0, y0, x1, y1), symbols: syms.map(([t, a, b, c, d, conf]) => ({ text: t, confidence: conf, boundingBox: box(a, b, c, d) })) }));
+    return { fullTextAnnotation: { pages: [{ width: 0, height: 0, blocks: [{ paragraphs: [{ words }] }] }] } };
+  }
+
+  return { wordsFrom, layout, labelKind, responseFromWords };
 });
