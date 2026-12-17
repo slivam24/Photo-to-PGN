@@ -85,7 +85,7 @@ function engine(fens) {
   }
   return new Promise(resolve => {
     let i = 0, moves = {};
-    const go = () => sf.stdin.write('position fen ' + fens[i] + '\ngo depth 6\n');
+    const go = () => sf.stdin.write('ucinewgame\nposition fen ' + fens[i] + '\ngo depth 6\n'); // jako aplikace: ohodnocení nezávislé na pořadí
     sf.onLine = line => {
       const m = line.match(/^info depth 6 .*multipv \d+ score (cp|mate) (-?\d+) .* pv (\S+)/);
       if (m) moves[m[3]] = m[1] === 'cp' ? +m[2] : (+m[2] > 0 ? 10000 : -10000);
