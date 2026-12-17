@@ -23,7 +23,8 @@ const args = process.argv.slice(2);
 const lang = args.includes('--jazyk') ? args[args.indexOf('--jazyk') + 1] : 'czech';
 const DIR = 'testdata';
 const ids = readdirSync(DIR).filter(f => f.endsWith('.pgn')).map(f => f.slice(0, -4))
-  .filter(id => ['jpg', 'jpeg', 'png', 'webp'].some(e => existsSync(join(DIR, id + '.' + e))));
+  // stačí i uložená odpověď OCR bez fotky (testovací partie z oprav uživatelů, scripts/opravy-testy.mjs)
+  .filter(id => ['jpg', 'jpeg', 'png', 'webp', 'vision.json'].some(e => existsSync(join(DIR, id + '.' + e))));
 // Adresa příjmu oprav: proměnná FEEDBACK_URL, jinak ta, kam posílá aplikace (web/index.html)
 const feedbackUrl = process.env.FEEDBACK_URL || (readFileSync('web/index.html', 'utf8').match(/const FEEDBACK_URL = '([^']*)'/) || [])[1];
 const feedbackOn = !!feedbackUrl && !args.includes('--bez-oprav');
@@ -75,6 +76,7 @@ function countPair(counts, missing, written, san) {
 
 // Stockfish jako v aplikaci: každý tah v pozici ohodnocený na hloubku 6 (centipěšce z pohledu hráče na tahu)
 const EVALS_FILE = 'scripts/out/stockfish.json';
+// klíč je celý FEN: Stockfish mírně mění ohodnocení podle počítadla 50 tahů, bez něj by výsledek závisel na pořadí běhů
 const evalCache = existsSync(EVALS_FILE) ? JSON.parse(readFileSync(EVALS_FILE, 'utf8')) : {};
 let sf = null;
 function engine(fens) {
@@ -89,7 +91,7 @@ function engine(fens) {
     sf.onLine = line => {
       const m = line.match(/^info depth 6 .*multipv \d+ score (cp|mate) (-?\d+) .* pv (\S+)/);
       if (m) moves[m[3]] = m[1] === 'cp' ? +m[2] : (+m[2] > 0 ? 10000 : -10000);
-      if (/^bestmove/.test(line)) { evalCache[S.fenKey(fens[i])] = moves; moves = {}; if (++i < fens.length) go(); else resolve(); }
+      if (/^bestmove/.test(line)) { evalCache[fens[i]] = moves; moves = {}; if (++i < fens.length) go(); else resolve(); }
     };
     go();
   });
@@ -130,15 +132,15 @@ async function simulate(sheet, stats, withEngine) {
     for (let k = 0; k < 30; k++) {
       r = S.reconcile(plies, { Chess, lang, forced, evals: withEngine ? evals : undefined });
       if (!withEngine) break;
-      const g = new Chess(), need = [], bad = r.plies.findIndex((p, j) => p.san !== sheet.truth[j]);
+      const g = new Chess(), need = []; let added = 0; const bad = r.plies.findIndex((p, j) => p.san !== sheet.truth[j]);
       for (const p of (bad < 0 ? r.plies : r.plies.slice(0, bad + 3))) {
         const key = S.fenKey(g.fen());
-        if (!(key in evals)) { if (key in evalCache) evals[key] = evalCache[key]; else need.push(g.fen()); }
+        if (!(key in evals)) { added++; if (g.fen() in evalCache) evals[key] = evalCache[g.fen()]; else need.push(g.fen()); }
         if (!p.san || !g.move(p.san)) break;
       }
-      if (!need.length) break;
-      await engine(need);
-      need.forEach(f => { evals[S.fenKey(f)] = evalCache[S.fenKey(f)]; });
+      if (!added) break; // nová ohodnocení (i z uložené cache) vyžadují nový přepočet
+      if (need.length) await engine(need);
+      need.forEach(f => { evals[S.fenKey(f)] = evalCache[f]; });
     }
     if (r.stoppedAt < 0) break;
     // Jako uživatel: opravit první špatně vybraný tah. Zastavení bývá až důsledkem dřívější chyby
@@ -172,20 +174,23 @@ if (feedbackOn) {
 
 const all = sum(sheets.concat([feedback]));
 console.log('Fotky:', sheets.length, '| jazyk notace:', lang, '| šachový motor:', useEngine ? 'ano' : 'ne');
-const total = { plies: 0, fixes: 0, oneClick: 0 };
+// Aplikace používá výchozí tabulku záměn (načítání zameny.json je ve web/index.html vypnuté); tabulka z ostatních fotek je pro srovnání
+const total = { plies: 0, fixes: 0, oneClick: 0, tunedFixes: 0, tunedOneClick: 0 };
 for (const s of sheets) {
   const loo = sum(sheets.filter(o => o !== s).concat([feedback]));
-  const base = await simulate(s, {}, false);
+  const base = await simulate(s, {}, useEngine);
   const tuned = await simulate(s, loo, useEngine);
-  total.plies += s.truth.length; total.fixes += tuned.fixes; total.oneClick += tuned.oneClick;
+  total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.tunedFixes += tuned.fixes; total.tunedOneClick += tuned.oneClick;
   console.log('\n== ' + s.id);
   console.log('  půltahů ' + s.truth.length + ', OCR něco přečetlo u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
-  console.log('  ručně zadat: ' + base.fixes + ' s výchozí tabulkou záměn bez motoru, ' + tuned.fixes + ' s tabulkou z ostatních fotek (z toho ' + tuned.oneClick + ' jedním klepnutím mezi návrhy)');
-  console.log('  k ověření: ' + tuned.flagged.length + ', špatně vybráno: ' + tuned.wrong.length + ' (neoznačeno: ' + tuned.wrongUnflagged.length + ')');
-  tuned.wrong.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + s.truth[p.index] + ' (OCR „' + p.written + '“)'));
+  console.log('  ručně zadat: ' + base.fixes + ' jako v aplikaci (z toho ' + base.oneClick + ' jedním klepnutím mezi návrhy), ' + tuned.fixes + ' s tabulkou záměn z ostatních fotek');
+  console.log('  k ověření: ' + base.flagged.length + ', špatně vybráno: ' + base.wrong.length + ' (neoznačeno: ' + base.wrongUnflagged.length + ')');
+  base.wrong.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + s.truth[p.index] + ' (OCR „' + p.written + '“)'));
 }
 if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
-console.log('\nCelkem: ' + total.plies + ' půltahů, ručně ' + total.fixes + ' (' + Math.round(100 * total.fixes / total.plies) + ' %), z toho jedním klepnutím ' + total.oneClick + ' (' + Math.round(100 * total.oneClick / Math.max(1, total.fixes)) + ' %)');
+const pct = (a, b) => Math.round(100 * a / Math.max(1, b)) + ' %';
+console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + ').');
+console.log('S tabulkou záměn z ostatních fotek: ručně ' + total.tunedFixes + ' (' + pct(total.tunedFixes, total.plies) + '), z toho jedním klepnutím ' + total.tunedOneClick + ' (' + pct(total.tunedOneClick, total.tunedFixes) + ').');
 
 console.log('\nNejčastější záměny (přečteno → skutečnost):');
 const list = [];
