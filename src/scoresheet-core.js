@@ -290,6 +290,20 @@
       const p = valid.find(q => idx(q) === i);
       out.push(p ? Object.assign({}, p) : { move_number: num, color, written: '', san: '', alternatives: [], confidence: 'low', missing: true });
     }
+    // Za koncem partie bývá v políčkách výsledek nebo kus podpisu. Konec partie je:
+    //  - výsledek zapsaný do políčka tahu (½ čte OCR i jako 7/2), tah to být nemůže,
+    //  - aspoň dva prázdné řádky (4 půltahy), za kterými jsou nejvýš 2 popsaná políčka.
+    const filled = p => !!(p.written || p.san);
+    const text = p => (p.written || '').trim();
+    let cut = out.findIndex(p => !p.san && /^(1[-:]0|0[-:]1|1\/2|7\/2|½|1\/2-(1\/2)?)$/.test(text(p)));
+    if (cut < 0) cut = out.length;
+    for (let i = 0, gap = 0; i < cut; i++) {
+      if (filled(out[i])) { gap = 0; continue; }
+      if (++gap >= 4 && out.slice(i + 1, cut).filter(filled).length <= 2) { cut = i - gap + 1; break; }
+    }
+    out.length = cut;
+    // Výsledek rozdělený do dvou políček (0 a 1) nebo nečitelný na konci
+    while (out.length && !out[out.length - 1].san && /^([01]°?|=)?$/.test(text(out[out.length - 1]))) out.pop();
     return out;
   }
 

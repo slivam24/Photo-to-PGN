@@ -229,3 +229,14 @@ test('OCR: mezi stejně přečtenými tahy vyhraje obvyklejší, prázdné polí
   assert.equal(b.stoppedAt, -1);
   assert.ok(b.plies[1].flagged);
 });
+
+test('za koncem partie se výsledek ani podpis nečtou jako tahy', () => {
+  const cells = list => list.map((w, i) => ({ move_number: Math.floor(i / 2) + 1, color: i % 2 ? 'b' : 'w', written: w }));
+  const game = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', '', 'Jf6', '0-0', 'Se7'];
+  const pad = n => Array(n).fill('');
+  assert.equal(S.orderPlies(cells(game.concat(['1-0']))).length, 10);
+  assert.equal(S.orderPlies(cells(game.concat(['0', '1']))).length, 10);
+  assert.equal(S.orderPlies(cells(game.concat(pad(5), ['TheKe', 'H']))).length, 10);
+  // díra uprostřed partie zůstane
+  assert.equal(S.orderPlies(cells(game.concat(pad(6), game))).length, 26);
+});
