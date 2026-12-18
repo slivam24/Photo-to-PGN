@@ -274,6 +274,16 @@
       else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
       if (analysing) box.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
 
+      // Potvrzení hned pod přečteným textem: na telefonu je vidět spolu s výřezem fotky, bez posouvání pod šachovnici
+      const acts = el('div', { class: 'ss-acts' });
+      if (p.san && !forced[cur]) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => { setForced(cur, p.san); goNext(); } }, ['Tah je správně']));
+      if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
+      const nx = firstProblem(cur);
+      acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
+      if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
+      if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
+      box.append(acts);
+
       // Návrhy pro opravu jedním ťuknutím (nebo klávesou 1–9): vybraný tah, pak tahy podle textu a obvyklosti
       const opts = el('div', { class: 'ss-opts' });
       const score = new Map((p.options || []).map(o => [o.san, o.score]));
@@ -295,14 +305,6 @@
         el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, [show(san)])))));
       box.append(el('div', { class: 'ss-row' }, [renderBoard(g.fen(), chosen, legal, pick), opts]));
 
-      const acts = el('div', { class: 'ss-acts' });
-      if (p.san && !forced[cur]) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => { setForced(cur, p.san); goNext(); } }, ['Tah je správně']));
-      if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
-      const nx = firstProblem(cur);
-      acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
-      if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
-      if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
-      box.append(acts);
       // U posledního tahu výsledek jedním klepnutím (OCR velký ručně psaný výsledek často nepřečte)
       if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, ['Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
         el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(headers.result === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
@@ -339,7 +341,8 @@
     // Po přechodu na další tah držet na obrazovce šachovnici a návrhy (ne seznam tahů); když už jsou vidět, nic se neposune
     function scrollToCur() {
       const d = container.querySelector('.ss-detail');
-      if (d && d.scrollIntoView) d.scrollIntoView({ block: 'nearest' });
+      // vyšší než obrazovka (telefon): začátek s výřezem fotky a potvrzením
+      if (d && d.scrollIntoView) d.scrollIntoView({ block: d.offsetHeight > window.innerHeight ? 'start' : 'nearest' });
     }
 
     function render() {
