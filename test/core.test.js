@@ -149,13 +149,6 @@ test('OCR: chyby rozpoznávání se opraví podle pravidel', () => {
   assert.ok(r.plies.filter(x => x.flagged).length <= 6, 'k ověření jen nejisté tahy');
 });
 
-test('OCR: statistika záměn doplní výchozí tabulku', () => {
-  S.setOcrStats({ 'q': { 'g': 5 }, '6': { 'b': 3, '6': 1 } });
-  assert.equal(S.ocrVariants('q4')[0][0], 'g4');
-  assert.equal(S.ocrVariants('6')[0][0], 'b');
-  S.setOcrStats({});
-});
-
 test('otočená fotka: tabulka se přečte stejně ve všech čtyřech směrech', () => {
   const moves = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5'];
   const W = 600, H = 800, words = [];

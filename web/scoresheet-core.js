@@ -153,7 +153,6 @@
   /* ---------- Typické záměny OCR ---------- */
 
   // Výchozí tabulka: znak přečtený OCR -> [[skutečný znak, váha]]; '' znamená, že znak na papíře není.
-  // Doplňuje se statistikou z fotek se známou partií (scripts/chyby.mjs, data/zameny.json).
   const OCR_BASE = {
     '√': [['J', 0.9]], '№': [['J', 0.9]], '7': [['J', 0.6]], '5': [['S', 0.7]], '$': [['S', 0.8]],
     '9': [['g', 0.9]], '6': [['b', 0.8]], '&': [['b', 0.7]], '2': [['d', 0.6], ['b', 0.4]], 'α': [['d', 0.8], ['a', 0.6]],
@@ -164,47 +163,13 @@
     "'": [['', 0.9]], '.': [['', 0.9]], ',': [['', 0.9]], '`': [['', 0.9]], '+': [['', 0.5]], '|': [['1', 0.5], ['', 0.5]]
   };
   const NOTATION_CHAR = /[a-h1-8KQRBNDVSJTLxX:+\-=#0O]/;
-  let ocrTable = OCR_BASE;
-
-  /**
-   * Doplní tabulku záměn o statistiku: counts = { přečteno: { skutečnost: počet } }
-   * (shoda se počítá jako přečteno === skutečnost). Statistika má přednost před odhadem.
-   */
-  function setOcrStats(counts) {
-    // Výchozí odhad se počítá jako PRIOR pozorování, skutečné výskyty ho postupně přebíjejí
-    const PRIOR = 3;
-    const t = {};
-    Object.keys(OCR_BASE).forEach(k => { t[k] = OCR_BASE[k].slice(); });
-    Object.keys(counts || {}).forEach(o => {
-      const row = counts[o];
-      const total = Object.values(row).reduce((a, b) => a + b, 0);
-      if (!total) return;
-      const base = new Map((OCR_BASE[o] || []).map(([c, w]) => [c, w]));
-      const keys = new Set([...base.keys(), ...Object.keys(row)]);
-      keys.delete(o);
-      const list = [];
-      keys.forEach(c => {
-        const w = ((base.has(c) ? base.get(c) : 0.3) * PRIOR + (row[c] || 0)) / (PRIOR + total);
-        if (w >= 0.05) list.push([c, Math.min(0.95, w)]);
-      });
-      list.sort((a, b) => b[1] - a[1]);
-      const keep0 = NOTATION_CHAR.test(o) ? 1 : 0.4;
-      list.keep = (keep0 * PRIOR + (row[o] || 0)) / (PRIOR + total);
-      t[o] = list;
-    });
-    ocrTable = t;
-    candCache.clear();
-    return t;
-  }
-
   /** Možná skutečná znění textu přečteného OCR, s vahou: [[text, váha]], nejpravděpodobnější první. */
   function ocrVariants(text, limit) {
     let beams = [['', 1]];
     for (const ch of String(text || '')) {
       const opts = [];
-      const row = ocrTable[ch] || [];
-      const keep = row.keep != null ? Math.max(0.3, row.keep) : (NOTATION_CHAR.test(ch) ? 1 : 0.4);
-      opts.push([ch, keep]);
+      const row = OCR_BASE[ch] || [];
+      opts.push([ch, NOTATION_CHAR.test(ch) ? 1 : 0.4]);
       row.forEach(([c, w]) => opts.push([c, w]));
       const next = [];
       beams.forEach(([s, w]) => opts.forEach(([c, v]) => next.push([s + c, w * v])));
@@ -555,5 +520,5 @@
     return txt + '\n' + body + '\n';
   }
 
-  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants, setOcrStats, OCR_BASE };
+  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants, OCR_BASE };
 });
