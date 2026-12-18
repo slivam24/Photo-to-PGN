@@ -18,6 +18,7 @@
 .ss-sum { margin: 0; font-size: 14px; }
 .ss-sum b { font-weight: 600; }
 .ss-sum.bad { color: var(--warn); }
+.ss-all { display: flex; gap: 8px; align-items: center; margin: 6px 0 0; font-size: 14px; }
 .ss-notes { margin: 0; font-size: 13px; color: var(--muted); }
 .ss-head { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ss-head label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
@@ -114,6 +115,10 @@
     let forced = {};      // ručně vybrané tahy { index: SAN }
     let res = null;       // výsledek Scoresheet.reconcile
     let cur = -1;         // vybraný půltah
+    // Projít všechny tahy: potvrdit každý podle fotky, ne jen označené (aplikace některé špatné tahy neoznačí)
+    let checkAll = true;
+    try { checkAll = localStorage.getItem('ss-check-all') !== '0'; } catch (e) { /* bez úložiště */ }
+    const needsCheck = (p, i) => !p.san || (!forced[i] && (checkAll || p.flagged));
     let headers = {};
 
     const show = san => (czech && san) ? san.replace(/[NBRQK]/g, c => CZ[c]) : (san || '');
@@ -153,7 +158,7 @@
       for (let k = 0; k < n; k++) {
         const i = (from + 1 + k) % n;
         const p = res.plies[i];
-        if (!p.san || (p.flagged && !forced[i])) return i;
+        if (needsCheck(p, i)) return i;
       }
       return -1;
     }
@@ -272,6 +277,7 @@
       if (!p.san) box.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
       else if (forced[cur]) box.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
       else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
+      else if (checkAll) box.append(el('p', { text: 'Porovnej tah se zvýrazněným políčkem na fotce a potvrď ho.' }));
       if (analysing) box.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
 
       // Potvrzení hned pod přečteným textem: na telefonu je vidět spolu s výřezem fotky, bez posouvání pod šachovnici
@@ -279,7 +285,7 @@
       if (p.san && !forced[cur]) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => { setForced(cur, p.san); goNext(); } }, ['Tah je správně']));
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
       const nx = firstProblem(cur);
-      acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, ['Další k ověření']));
+      acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, [checkAll ? 'Přeskočit' : 'Další k ověření']));
       if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
       if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
@@ -362,6 +368,12 @@
         sum = el('p', { class: 'ss-sum' }, ['Přečteno ', el('b', { text: s.done + ' půltahů' }), ', všechny tahy odpovídají pravidlům.']);
       }
       wrap.append(sum);
+      const confirmed = res.plies.filter((p, i) => p.san && forced[i]).length;
+      wrap.append(el('label', { class: 'ss-all' }, [el('input', { type: 'checkbox', checked: checkAll, onchange: e => {
+        checkAll = e.target.checked;
+        try { localStorage.setItem('ss-check-all', checkAll ? '1' : '0'); } catch (err) { /* bez úložiště */ }
+        render();
+      } }), ' Projít všechny tahy a každý potvrdit podle fotky' + (checkAll ? ' (potvrzeno ' + confirmed + ' z ' + res.plies.length + ')' : '')]));
       if (data.notes) wrap.append(el('p', { class: 'ss-notes', text: 'Poznámka ke čtení: ' + data.notes }));
 
       const head = el('div', { class: 'ss-head' });
