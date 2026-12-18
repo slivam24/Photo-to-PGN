@@ -1,0 +1,12 @@
+web/stockfish-19-lite-single.js a web/stockfish-19-lite-single.wasm
+
+Stockfish.js 19.0.2 (balíček npm „stockfish“ 19.0.2), (c) 2026 Chess.com, LLC
+Založeno na šachovém motoru Stockfish (c) T. Romstad, M. Costalba, J. Kiiski, G. Linscott a další přispěvatelé.
+Neuronová síť nn-61e7af4bb97d (vložená ve .wasm): Chris Bao (sscg13), https://github.com/sscg13/Stockfish/tree/sf19-1mb (GPL 3).
+Sítě Stockfishe jsou natrénované na datech projektu Leela Chess Zero, dostupných pod licencí Open Database License (ODbL).
+
+Licence: GNU General Public License verze 3 (plné znění v souboru LICENSE v kořeni repozitáře).
+Soubory jsou převzaté beze změny. Zdrojový kód:
+  https://github.com/nmrugg/stockfish.js/tree/v19.0.2
+  https://github.com/official-stockfish/Stockfish
+  https://github.com/sscg13/Stockfish/tree/sf19-1mb

@@ -101,4 +101,8 @@ node scripts/e2e-mock.mjs
 
 ## Licence
 
-GNU GPL 3 nebo novější. Anthropic TypeScript SDK je pod licencí Apache 2.0 (`vendor/anthropic-sdk-LICENSE.txt`), chess.js pod licencí BSD.
+GNU GPL 3 nebo novější. Přibalené knihovny ve `web/`:
+
+- šachový motor Stockfish.js 19.0.2 – GNU GPL 3, převzatý beze změny, zdrojový kód na https://github.com/nmrugg/stockfish.js/tree/v19.0.2 (`vendor/stockfish-NOTICE.txt`),
+- chess.js 0.10.3 – licence BSD (`vendor/chess.js-LICENSE.txt`),
+- Anthropic TypeScript SDK 1.3.0 – Apache 2.0, starší části MIT (`vendor/anthropic-sdk-LICENSE.txt`, `vendor/anthropic-sdk-LICENSE-MIT.txt`).
