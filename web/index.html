@@ -338,7 +338,7 @@ footer { color: var(--muted); font-size: 12px; }
         date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
       const plies = sheets.length > 1 ? Scoresheet.mergeSheets(sheets[0].plies, sheets[1].plies) : sheets[0].plies;
       const box = $('photos'); box.textContent = '';
-      for (const k of photos.keys()) {
+      for (const k of sheets.keys()) {
         const cv = await uprightPhoto(k), shot = document.createElement('div');
         shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
         const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.85); img.alt = k ? 'Partiář soupeře' : 'Partiář';
@@ -352,7 +352,7 @@ footer { color: var(--muted); font-size: 12px; }
       const st = review.getStats();
       $('claudeBox').hidden = st.stopped < 0; $('claudeStatus').textContent = '';
       $('feedbackBox').hidden = !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
-      status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Zkontroluj zvýrazněné tahy.');
+      status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
       $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       status(e.message, 'err');

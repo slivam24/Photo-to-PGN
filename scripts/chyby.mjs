@@ -53,11 +53,24 @@ function align(a, b) { // a = OCR, b = skutečnost; vrací dvojice [přečteno, 
   return { cost: d[n][m], pairs };
 }
 
+// Fotka upravená stejně jako v aplikaci (VisionOcr.prepareImage v prohlížeči: zvětšení/zmenšení na 2400 px)
+let browser = null;
+async function prepared(file) {
+  if (!browser) browser = await require('playwright').chromium.launch();
+  const page = await browser.newPage();
+  await page.addScriptTag({ path: 'web/vision-ocr.js' });
+  const data = await page.evaluate(async b64 => {
+    const blob = await (await fetch('data:image/*;base64,' + b64)).blob();
+    return (await VisionOcr.prepareImage(blob)).data;
+  }, readFileSync(file).toString('base64'));
+  await page.close();
+  return data;
+}
 async function ocrOf(id) {
   const cache = join(DIR, id + '.vision.json');
-  if (existsSync(cache) && !args.includes('--znovu')) return JSON.parse(readFileSync(cache, 'utf8'));
   const ext = ['jpg', 'jpeg', 'png', 'webp'].find(e => existsSync(join(DIR, id + '.' + e)));
-  const r = await V.annotate(readFileSync(join(DIR, id + '.' + ext)).toString('base64'), { apiKey: process.env.GOOGLE_VISION_KEY });
+  if (existsSync(cache) && (!args.includes('--znovu') || !ext)) return JSON.parse(readFileSync(cache, 'utf8'));
+  const r = await V.annotate(await prepared(join(DIR, id + '.' + ext)), { apiKey: process.env.GOOGLE_VISION_KEY });
   const json = { responses: [r] };
   writeFileSync(cache, JSON.stringify(json));
   return json;
@@ -183,6 +196,7 @@ for (const s of sheets) {
   console.log('  špatný tah bez označení (uživatel ho musí najít sám): ' + base.wrongUnflagged.length);
   base.wrongUnflagged.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + p.truth + ' (OCR „' + p.written + '“)'));
 }
+if (browser) await browser.close();
 if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
 const pct = (a, b) => Math.round(100 * a / Math.max(1, b)) + ' %';
 console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + '), špatných tahů bez označení ' + total.silent + '.');
