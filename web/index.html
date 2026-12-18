@@ -179,10 +179,6 @@ footer { color: var(--muted); font-size: 12px; }
   const KEY = 'photo-to-pgn-google-key';
   let photos = [], controller = null, lay = null, sheets = []; // photos[1]: partiář soupeře téže partie
 
-  // Statistika záměn OCR (data/zameny.json)
-  // Vypnuto: tabulka z 1 fotky přidávala na 11 testovacích fotkách 3 % ručních oprav (577 místo 560).
-  // Zapnout znovu, až bude z oprav od uživatelů a měření ukáže zlepšení.
-  if (false) fetch('zameny.json').then(r => r.ok ? r.json() : null).then(j => { if (j && j.zameny) Scoresheet.setOcrStats(j.zameny); }).catch(() => {});
 
   try { const k = localStorage.getItem(KEY); if (k) $('apiKey').value = k; } catch (e) {}
   function saveKey() {

@@ -5,8 +5,7 @@
 //   - odpovědi OCR se ukládají do testdata/<název>.vision.json (každá fotka stojí 1 z 1000 bezplatných jednotek
 //     měsíčně jen poprvé; --znovu je načte znovu),
 //   - klíč: proměnná GOOGLE_VISION_KEY, nebo ho doplní síťová proxy prostředí,
-//   - výsledek: nejčastější záměny znaků, data/zameny.json (pro scoresheet-core.js) a odhad,
-//     kolik tahů by bylo nutné zadat ručně (u každé fotky se tabulka spočítá jen z ostatních fotek),
+//   - výsledek: nejčastější záměny znaků a odhad, kolik tahů by bylo nutné zadat ručně jako v aplikaci,
 //   - šachový motor Stockfish jako v aplikaci (web/index.html); ohodnocení pozic se ukládá do scripts/out/stockfish.json.
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync } from 'node:fs';
@@ -121,8 +120,7 @@ function sum(list) {
   list.forEach(s => Object.keys(s.counts).forEach(o => Object.keys(s.counts[o]).forEach(t => { c[o] = c[o] || {}; c[o][t] = (c[o][t] || 0) + s.counts[o][t]; })));
   return c;
 }
-async function simulate(sheet, stats, withEngine) {
-  S.setOcrStats(stats);
+async function simulate(sheet, withEngine) {
   const plies = S.orderPlies(sheet.lay.plies.map(p => Object.assign({}, p))).slice(0, sheet.truth.length);
   plies.forEach(p => { if (p.missing) p.hint = sheet.lay.hints.get(p.move_number + p.color); });
   while (plies.length < sheet.truth.length) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
@@ -175,23 +173,19 @@ if (feedbackOn) {
 
 const all = sum(sheets.concat([feedback]));
 console.log('Fotky:', sheets.length, '| jazyk notace:', lang, '| šachový motor:', useEngine ? 'ano' : 'ne');
-// Aplikace používá výchozí tabulku záměn (načítání zameny.json je ve web/index.html vypnuté); tabulka z ostatních fotek je pro srovnání
-const total = { plies: 0, fixes: 0, oneClick: 0, silent: 0, tunedFixes: 0, tunedOneClick: 0 };
+const total = { plies: 0, fixes: 0, oneClick: 0, silent: 0 };
 for (const s of sheets) {
-  const loo = sum(sheets.filter(o => o !== s).concat([feedback]));
-  const base = await simulate(s, {}, useEngine);
-  const tuned = await simulate(s, loo, useEngine);
-  total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.silent += base.wrongUnflagged.length; total.tunedFixes += tuned.fixes; total.tunedOneClick += tuned.oneClick;
+  const base = await simulate(s, useEngine);
+  total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.silent += base.wrongUnflagged.length;
   console.log('\n== ' + s.id);
   console.log('  půltahů ' + s.truth.length + ', OCR něco přečetlo u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
-  console.log('  ručně zadat: ' + base.fixes + ' jako v aplikaci (z toho ' + base.oneClick + ' jedním klepnutím mezi návrhy), ' + tuned.fixes + ' s tabulkou záměn z ostatních fotek');
+  console.log('  ručně zadat: ' + base.fixes + ' jako v aplikaci (z toho ' + base.oneClick + ' jedním klepnutím mezi návrhy)');
   console.log('  špatný tah bez označení (uživatel ho musí najít sám): ' + base.wrongUnflagged.length);
   base.wrongUnflagged.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + p.truth + ' (OCR „' + p.written + '“)'));
 }
 if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
 const pct = (a, b) => Math.round(100 * a / Math.max(1, b)) + ' %';
 console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + '), špatných tahů bez označení ' + total.silent + '.');
-console.log('S tabulkou záměn z ostatních fotek: ručně ' + total.tunedFixes + ' (' + pct(total.tunedFixes, total.plies) + '), z toho jedním klepnutím ' + total.tunedOneClick + ' (' + pct(total.tunedOneClick, total.tunedFixes) + ').');
 
 console.log('\nNejčastější záměny (přečteno → skutečnost):');
 const list = [];
@@ -201,7 +195,3 @@ const miss = {};
 sheets.forEach(s => Object.keys(s.missing).forEach(t => { miss[t] = (miss[t] || 0) + s.missing[t]; }));
 const ml = Object.entries(miss).sort((a, b) => b[1] - a[1]).slice(0, 8);
 if (ml.length) console.log('Nepřečtené znaky: ' + ml.map(([t, n]) => '„' + t + '“ ' + n + '×').join(', '));
-
-mkdirSync('data', { recursive: true });
-writeFileSync('data/zameny.json', JSON.stringify({ popis: 'Statistika záměn Google Cloud Vision: přečteno -> skutečnost -> počet. Vytváří scripts/chyby.mjs.', jazyk: lang, fotek: sheets.length, oprav: feedback.games, zameny: all }, null, 1) + '\n');
-console.log('\nUloženo do data/zameny.json');

@@ -1,4 +1,4 @@
-// Sestaví web/anthropic-sdk.js (Anthropic SDK pro prohlížeč) a zkopíruje ostatní soubory do web/
+// Sestaví web/anthropic-sdk.js (Anthropic SDK pro prohlížeč) a zkopíruje chess.js do web/
 import { build } from 'esbuild';
 import { copyFileSync, readFileSync } from 'node:fs';
 
@@ -15,8 +15,5 @@ await build({
   banner: { js: `/* Anthropic TypeScript SDK ${sdkVersion} (https://github.com/anthropics/anthropic-sdk-typescript), Apache License 2.0, Copyright Anthropic, PBC. Sestaveno pro Photo-to-PGN. */` },
   outfile: 'web/anthropic-sdk.js'
 });
-for (const [from, to] of [
-  ['data/zameny.json', 'web/zameny.json'],
-  ['node_modules/chess.js/chess.js', 'web/chess.js']
-]) copyFileSync(from, to);
+copyFileSync('node_modules/chess.js/chess.js', 'web/chess.js');
 console.log('Hotovo: Anthropic SDK ' + sdkVersion);
