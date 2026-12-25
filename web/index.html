@@ -26,6 +26,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* .card a .result mají display: grid, který by hidden přebil */
 body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-ui); }
 main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
 header h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
@@ -102,7 +103,7 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
     <div class="thumbs" id="thumbs"></div>
     <p class="note">Celý list rovně shora, ostře a bez stínu. Čísla tahů a nadpisy Bílý/Černý musí být na fotce vidět, podle nich se pozná tabulka.</p>
-    <p class="note" id="secondNote" hidden>Máš i partiář soupeře? Přidej ho jako druhou fotku. Obě čtení se porovnají a tahů k opravě bude méně.</p>
+    <p class="note" id="secondNote" hidden>Máš i partiář soupeře? Přidej ho jako druhou fotku, nebo vyfoť oba listy vedle sebe na jednu. Obě čtení se porovnají a tahů k opravě bude méně.</p>
     <label class="field">Notace na partiáři
       <select id="notation">
         <option value="czech">česká (K D V S J)</option>
@@ -116,6 +117,23 @@ footer { color: var(--muted); font-size: 12px; }
       <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
     </div>
     <p class="status" id="status" role="status"></p>
+    <details id="ownBox">
+      <summary>Nečte to dobře? Přečti partiář vlastním modelem (ChatGPT, Claude, Gemini…)</summary>
+      <div class="card" style="border:0;padding:8px 0 0">
+        <p class="note">1. Zkopíruj zadání a vlož ho do nového chatu spolu s fotkou partiáře. Fotka nesmí ležet na boku. Nejlépe v testu četl Claude Sonnet, zdarma jde použít Gemini v Google AI Studiu.</p>
+        <div class="row"><button class="btn" type="button" id="promptBtn">Zkopírovat zadání</button></div>
+        <textarea id="promptText" readonly hidden aria-label="Zadání pro model"></textarea>
+        <label class="field">2. Sem vlož celou odpověď
+          <textarea id="own1" spellcheck="false" style="min-height:110px" placeholder="1. e4 | e5"></textarea>
+        </label>
+        <label class="field">Partiář soupeře (nepovinné). Nech ho přečíst v dalším novém chatu, jinak model opisuje jeden list podle druhého a chyby se nepoznají.
+          <textarea id="own2" spellcheck="false" style="min-height:110px"></textarea>
+        </label>
+        <div class="row"><button class="btn primary" type="button" id="ownBtn">Načíst přepis</button></div>
+        <p class="status" id="ownStatus" role="status"></p>
+        <p class="note">Fotku posíláš ty sám poskytovateli modelu a platí jeho podmínky. Bezplatné služby (třeba AI Studio) ji mohou použít k vylepšení svých produktů. Tahle aplikace pracuje jen s vloženým textem.</p>
+      </div>
+    </details>
   </section>
 
   <div class="result" id="result" hidden>
@@ -169,6 +187,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="chess.js"></script>
 <script src="scoresheet-core.js"></script>
 <script src="ocr-layout.js"></script>
+<script src="transcript.js"></script>
 <script src="vision-ocr.js"></script>
 <script src="scoresheet-review.js"></script>
 <script src="scoresheet-reader.js"></script>
@@ -273,7 +292,7 @@ footer { color: var(--muted); font-size: 12px; }
     // Volá se před překreslením kontroly, proto až po něm.
     setTimeout(() => {
       const d = document.querySelector('#review .ss-detail'), shot = $('photos').querySelector('.shot'), s = sheets[0];
-      const r = d && shot && p && s ? s.lay.rowBox(p.move_number) : null, c = r && s.lay.cellBox(p.move_number, p.color);
+      const r = d && shot && p && s && s.lay.rowBox ? s.lay.rowBox(p.move_number) : null, c = r && s.lay.cellBox(p.move_number, p.color);
       if (!c) return;
       const W = +shot.dataset.w, H = +shot.dataset.h, pad = (r.y1 - r.y0) * 0.7;
       const x0 = Math.max(0, r.x0), x1 = Math.min(W, r.x1), y0 = Math.max(0, r.y0 - pad), y1 = Math.min(H, r.y1 + pad), w = x1 - x0, h = y1 - y0;
@@ -321,39 +340,21 @@ footer { color: var(--muted); font-size: 12px; }
       sheets = [];
       for (const [k, photo] of photos.entries()) {
         if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
-        const l = OcrLayout.layout(await VisionOcr.annotate(photo.data, { apiKey, proxy: FEEDBACK_URL, signal: controller.signal }));
-        if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
-        const end = {};
-        const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
-        plies.forEach(p => { if (p.missing) p.hint = l.hints.get(p.move_number + p.color); });
-        const h = l.headers || {};
-        h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
-        sheets.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
+        const response = await VisionOcr.annotate(photo.data, { apiKey, proxy: FEEDBACK_URL, signal: controller.signal });
+        // Na jediné fotce můžou být vedle sebe partiáře obou hráčů
+        for (const l of photos.length > 1 ? [OcrLayout.layout(response)] : OcrLayout.layoutSheets(response)) {
+          if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
+          const end = {};
+          const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
+          plies.forEach(p => { if (p.missing) p.hint = l.hints.get(p.move_number + p.color); });
+          const h = l.headers || {};
+          h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
+          sheets.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
+        }
       }
-      lay = sheets[0].lay; // dočítání Claudem pracuje s první fotkou
-      // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
-      const pick = (k, ok) => (sheets.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || sheets[0].h[k] || '');
-      const longest = k => sheets.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
-      const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
-        date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
-      const plies = sheets.length > 1 ? Scoresheet.mergeSheets(sheets[0].plies, sheets[1].plies) : sheets[0].plies;
-      const box = $('photos'); box.textContent = '';
-      for (const k of sheets.keys()) {
-        const cv = await uprightPhoto(k), shot = document.createElement('div');
-        shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
-        const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.85); img.alt = k ? 'Partiář soupeře' : 'Partiář';
-        const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
-        shot.append(img, mark); box.append(shot);
-      }
-      review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
-      $('photosSummary').textContent = photos.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
-      $('result').hidden = false; $('pgnCard').hidden = false;
-      updatePgn();
+      await showReading(sheets, true);
       const st = review.getStats();
-      $('claudeBox').hidden = st.stopped < 0; $('claudeStatus').textContent = '';
-      $('feedbackBox').hidden = !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
-      status(st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
-      $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      status((sheets.length > photos.length ? 'Na fotce jsou partiáře obou hráčů, čtení se porovnala. ' : '') + (st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.'));
     } catch (e) {
       status(e.message, 'err');
     } finally {
@@ -361,6 +362,60 @@ footer { color: var(--muted); font-size: 12px; }
       $('cancelBtn').hidden = true;
       renderThumb();
     }
+  });
+  // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
+  // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
+  async function showReading(reads, google) {
+    lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
+    // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
+    const pick = (k, ok) => (reads.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || reads[0].h[k] || '');
+    const longest = k => reads.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
+    const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
+      date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
+    const plies = reads.length > 1 ? Scoresheet.mergeSheets(reads[0].plies, reads[1].plies) : reads[0].plies;
+    const box = $('photos'); box.textContent = '';
+    for (const k of sheets.keys()) {
+      const cv = await uprightPhoto(k), shot = document.createElement('div');
+      shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
+      const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.85); img.alt = k ? 'Partiář soupeře' : 'Partiář';
+      const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
+      shot.append(img, mark); box.append(shot);
+    }
+    review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
+    $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
+    $('photosCard').hidden = !sheets.length;
+    $('result').hidden = false; $('pgnCard').hidden = false;
+    updatePgn();
+    const st = review.getStats();
+    $('claudeBox').hidden = !google || st.stopped < 0; $('claudeStatus').textContent = '';
+    $('feedbackBox').hidden = !google || !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  /* ---------- Čtení vlastním modelem ---------- */
+  $('promptText').value = Transcript.PROMPT;
+  $('promptBtn').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(Transcript.PROMPT); ownStatus('Zadání zkopírováno.'); }
+    catch (e) { $('promptText').hidden = false; $('promptText').select(); ownStatus('Zkopíruj označený text ručně.'); }
+  });
+  function ownStatus(text, err) { $('ownStatus').textContent = text; $('ownStatus').className = 'status' + (err ? ' err' : ''); }
+  $('ownBtn').addEventListener('click', async () => {
+    const reads = [];
+    for (const id of ['own1', 'own2']) {
+      if (id === 'own2' && !$(id).value.trim()) continue;
+      const t = Transcript.parse($(id).value), end = {}, plies = Scoresheet.orderPlies(t.plies, null, end);
+      if (!plies.length) { ownStatus('V textu ' + (id === 'own2' ? 'partiáře soupeře ' : '') + 'nejsou žádné tahy. Vlož celou odpověď modelu, řádky mají tvar „1. e4 | e5“.', true); $(id).focus(); return; }
+      if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
+      reads.push({ plies, h: t.headers });
+    }
+    $('ownBtn').disabled = true;
+    try {
+      // Fotky už přečtené Googlem zůstanou i s polohou políček, jinak se ukážou bez zvýraznění
+      if (!sheets.length || !photos.length || !photos.every(p => sheets.some(s => s.preview === p.preview))) sheets = photos.map(p => ({ lay: {}, preview: p.preview }));
+      await showReading(reads, false);
+      ownStatus('Přepis načten: ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
+    } catch (e) { ownStatus(e.message, true); }
+    $('ownBtn').disabled = false;
   });
   /* ---------- Odeslání oprav se souhlasem (scripts/opravy-apps-script.gs) ---------- */
   // Adresa Apps Scriptu: příjem oprav a čtení fotek pro návštěvníky bez vlastního klíče
@@ -393,8 +448,10 @@ footer { color: var(--muted); font-size: 12px; }
     k = k || 0;
     const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = sheets[k].preview; });
     const W = img.naturalWidth, H = img.naturalHeight, q = sheets[k].lay.quarter || 0, cv = document.createElement('canvas');
-    cv.width = q % 2 ? H : W; cv.height = q % 2 ? W : H;
+    const full = q % 2 ? H : W, crop = sheets[k].lay.crop || { x0: 0 }; // crop: jeden ze dvou listů na společné fotce
+    cv.width = (crop.x1 || full) - crop.x0; cv.height = q % 2 ? W : H;
     const ctx = cv.getContext('2d');
+    ctx.translate(-crop.x0, 0);
     if (q === 1) { ctx.translate(0, W); ctx.rotate(-Math.PI / 2); }
     if (q === 2) { ctx.translate(W, H); ctx.rotate(Math.PI); }
     if (q === 3) { ctx.translate(H, 0); ctx.rotate(Math.PI / 2); }

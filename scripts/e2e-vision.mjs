@@ -80,5 +80,31 @@ await r.page.click('text=Partie skončila tímto tahem');
 await r.page.click('.ss-result button:has-text("1-0")');
 check((await r.page.inputValue('#pgnOut')).trim().endsWith('1-0'), 'výsledek 1-0 tlačítkem');
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
+
+// 3. Přepis vlastním modelem po čtení Googlem: fotka zůstane i se zvýrazněním, odeslání oprav OCR se skryje
+const p = r.page;
+await p.click('#ownBox summary');
+await p.click('#ownBtn');
+check(/nejsou žádné tahy/.test(await p.textContent('#ownStatus')), 'prázdný přepis se odmítne');
+const text = truth.reduce((s, m, i) => s + (i % 2 ? ' | ' : '\n' + (i / 2 + 1) + '. ') + m, 'Bílý: Test Hráč\nVýsledek: 1-0');
+await p.selectOption('#notation', 'english');
+await p.fill('#own1', text);
+await p.fill('#own2', text);
+await p.click('#ownBtn');
+await p.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ownStatus').textContent));
+const own = await p.inputValue('#pgnOut');
+check(sans(own).join(' ') === truth.join(' '), 'přepis od modelu dá celou partii');
+check(own.includes('[White "Test Hráč"]') && own.trim().endsWith('1-0'), 'hlavička a výsledek z přepisu');
+check(await p.locator('.shot').count() === 1 && await p.locator('.shot .mark').isVisible(), 'fotka se zvýrazněným políčkem zůstala');
+check(await p.isHidden('#feedbackBox') && await p.isHidden('#claudeBox'), 'odeslání oprav OCR a dočtení Claudem skryté');
+// Bez fotky i bez předchozího čtení
+await p.reload();
+await p.click('#ownBox summary');
+await p.selectOption('#notation', 'english');
+await p.fill('#own1', text);
+await p.click('#ownBtn');
+await p.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ownStatus').textContent));
+check(sans(await p.inputValue('#pgnOut')).length === truth.length && await p.isHidden('#photosCard'), 'přepis funguje i bez fotky');
+check(!r.errors.length, 'přepis bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
 await browser.close();
 server.close();

@@ -264,7 +264,7 @@
       const box = el('div', { class: 'ss-detail', 'aria-live': 'polite' });
       box.append(el('h4', { text: 'Tah ' + moveLabel(p) }));
       const w = p.written ? el('span', { class: 'ss-written', text: '„' + p.written + '“' }) : el('span', { text: 'nic (prázdné políčko)' });
-      const line = el('p', null, [p.ocr ? 'OCR přečetlo: ' : 'Na papíře: ', w]);
+      const line = el('p', null, [p.ocr ? 'Přečteno: ' : 'Na papíře: ', w]);
       if (p.also && p.also.length) line.append(', na partiáři soupeře: ', el('span', { class: 'ss-written', text: '„' + p.also[0] + '“' }));
       if (p.claude && Core.normalizeWritten(p.claude, 'english')[0] !== Core.normalizeWritten(p.san || '', 'english')[0]) line.append(', Claude četl ' + show(p.claude));
       box.append(line);

@@ -16,6 +16,12 @@ Novější samostatná verze jen s Claudem (jedna stránka bez sestavování, s 
 4. **Typické záměny OCR** (`web/scoresheet-core.js`): OCR čte například „g“ jako „9“, „b“ jako „6“, „J“ jako „√“, „d“ jako „α“. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami.
 5. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
 
+Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe (`layoutSheets` ji rozdělí, když je na obou listech stejná partie). Obě čtení se porovnají.
+
+### Čtení vlastním modelem
+
+Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u OCR. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 134 půltahů s Google Cloud Vision, 42 s Claude Haiku a 10 s Claude Sonnet. Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
+
 ### Statistika chyb OCR
 
 Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názvem (`partie.jpg` + `partie.pgn`) a spusť:
@@ -83,7 +89,7 @@ node scripts/e2e-mock.mjs
 
 - `npm test` – testy kontroly tahů (Node.js, bez internetu).
 - `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
-- `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script.
+- `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script, a přepisu od vlastního modelu.
 - `scripts/e2e-mock.mjs` – zkouška stránky s Claudem, odpověď API je napodobená.
 - `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
 
@@ -92,6 +98,7 @@ node scripts/e2e-mock.mjs
 | `web/scoresheet-core.js` | převod zápisu na legální tahy, typické záměny OCR, hledání nejlepší partie, PGN |
 | `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
 | `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
+| `web/transcript.js` | zadání pro vlastní model a čtení jeho odpovědi |
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |
 | `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
 | `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
