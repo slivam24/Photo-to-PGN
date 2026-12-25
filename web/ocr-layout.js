@@ -201,8 +201,45 @@
    * Hlavní funkce: z odpovědi Vision vytvoří půltahy { move_number, color, written, confidence }.
    * Vrací { plies, columns, headers, words }.
    */
-  function layout(response) {
-    const words = wordsFrom(response);
+  function layout(response) { return layoutWords(wordsFrom(response)); }
+
+  // Změřeno na 12 fotkách a 4 společných: táž partie aspoň 0,187, různé partie nejvýš 0,167 (166 dvojic)
+  const SAME_GAME = 0.177;
+  // Podobnost dvou čtení téhož zápisu: průměr přes políčka přečtená na obou listech (0–1)
+  function similarity(a, b) {
+    const other = new Map(b.map(p => [p.move_number + p.color, strip(p.written)]));
+    const s = a.filter(p => other.has(p.move_number + p.color)).map(p => {
+      const w = strip(p.written), t = other.get(p.move_number + p.color);
+      return 1 - lev(w, t) / Math.max(w.length, t.length, 1);
+    });
+    return s.length < 10 ? 0 : s.reduce((x, y) => x + y, 0) / s.length;
+  }
+
+  /**
+   * Partiáře obou hráčů vedle sebe na jedné fotce: vrátí [levý, pravý], každý jako layout() se souřadnicemi
+   * od svého levého okraje a s výřezem crop { x0, x1 } v narovnané fotce. Jinak [layout(response)].
+   * shortcut: listy pod sebou se nerozdělí (zůstane jeden jako dřív); doplnit, až je tak bude někdo fotit
+   */
+  function layoutSheets(response) {
+    const words = wordsFrom(response), one = layout(response);
+    const cols = findNumberColumns(numberTokens(words)), B = cols.length && cols[0].b;
+    const row = cols.filter(c => Math.abs(c.b / B - 1) < 0.25).sort((p, q) => p.x - q.x);
+    // Druhý list začíná tam, kde se čísla tahů zleva doprava přestanou zvyšovat
+    const k = row.findIndex((c, i) => i && c.from <= row[i - 1].from);
+    if (k < 0) return [one];
+    const c = assignColumns(row, findLabels(words))[k];
+    const x = Math.round(Math.min(c.x0, c.white - Math.abs(c.black - c.white) / 2) - c.b); // číslo tahu může být i uprostřed
+    const shift = o => Object.assign({}, o, { x0: o.x0 - x, x1: o.x1 - x, cx: o.cx - x });
+    const left = words.filter(w => w.cx < x), right = words.filter(w => w.cx >= x).map(w => Object.assign(shift(w), { symbols: w.symbols.map(shift) }));
+    left.quarter = right.quarter = words.quarter;
+    const a = layoutWords(left), b = layoutWords(right);
+    // Jiná partie nebo pokračovací list: nechat na arrangeSheets
+    if (a.error || b.error || similarity(a.plies, b.plies) < SAME_GAME) return [one];
+    a.crop = { x0: 0, x1: x }; b.crop = { x0: x };
+    return [a, b];
+  }
+
+  function layoutWords(words) {
     const allCols = assignColumns(arrangeSheets(findNumberColumns(numberTokens(words)), words), findLabels(words));
     const numCols = allCols.filter(c => !c.dropped);
     if (!numCols.length) return { plies: [], columns: [], headers: headerInfo(words, null), words, error: 'Na fotce se nepodařilo najít čísla tahů.' };
@@ -422,5 +459,5 @@
     return { fullTextAnnotation: { pages: [{ width: 0, height: 0, blocks: [{ paragraphs: [{ words }] }] }] } };
   }
 
-  return { wordsFrom, layout, labelKind, responseFromWords };
+  return { wordsFrom, layout, layoutSheets, labelKind, responseFromWords };
 });

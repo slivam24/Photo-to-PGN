@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { Chess } = require('chess.js');
 const S = require('../web/scoresheet-core.js');
 const L = require('../web/ocr-layout.js');
+const T = require('../web/transcript.js');
 
 // Morphy – vévoda Brunšvický a hrabě Isouard, Paříž 1858
 const OPERA = 'e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6 Qb3 Qe7 Nc3 c6 Bg5 b5 Nxb5 cxb5 Bxb5+ Nbd7 O-O-O Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7 Qb8+ Nxb8 Rd8#'.split(' ');
@@ -189,7 +190,7 @@ test('čas zapsaný u tahu do textu tahu nepatří, ani když s tahem splyne', (
   assert.deepEqual(l.plies.map(p => p.written), ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5']);
 });
 
-test('dva listy na fotce: pokračovací list se přečísluje, kopie se vynechá', () => {
+test('dva listy na fotce: pokračovací list se přečísluje, kopie se vynechá nebo rozdělí', () => {
   const sheet1 = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', '0-0', 'Se7', 'Ve1', 'b5', 'Sb3', 'd6', 'c3', '0-0', 'h3', 'Jb8', 'd4', 'Jbd7'];
   const read = (sheet2, lastFilled) => {
     const words = [];
@@ -205,10 +206,22 @@ test('dva listy na fotce: pokračovací list se přečísluje, kopie se vynechá
       }
     }
     const page = { width: 1400, height: 600, blocks: [{ paragraphs: [{ words: words.map(w => ({ boundingBox: w.boundingBox, symbols: w.symbols.map(s => ({ text: s.text, boundingBox: s.boundingBox })) })) }] }] };
-    return L.layout({ fullTextAnnotation: { pages: [page] } }).plies.map(p => p.written);
+    const response = { fullTextAnnotation: { pages: [page] } }, texts = l => l.plies.map(p => p.written);
+    return Object.assign(texts(L.layout(response)), { sheets: L.layoutSheets(response).map(texts), crop: L.layoutSheets(response)[0].crop });
   };
-  assert.deepEqual(read(['c4', 'c6'], true), sheet1.concat(['c4', 'c6']));
-  assert.deepEqual(read(sheet1.slice(0, 18), false), sheet1.slice(0, 18));
+  const same = (r, expected) => assert.deepEqual([...r], expected);
+  const game = sheet1.slice(0, 18);
+  same(read(['c4', 'c6'], true), sheet1.concat(['c4', 'c6']));
+  same(read(game, false), game);
+  // Partiáře obou hráčů: dvě čtení téže partie, i když mají oba vyplněný poslední řádek
+  const other = game.map((w, i) => (i === 4 ? 'Sb6' : w));
+  const r = read(other, false);
+  assert.deepEqual(r.sheets, [game, other]);
+  assert.ok(r.crop.x1 > 340 && r.crop.x1 < 760, 'hranice mezi listy');
+  assert.deepEqual(read(sheet1, true).sheets, [sheet1, sheet1]);
+  // Pokračovací list ani jiná partie se nerozdělí
+  assert.equal(read(['c4', 'c6'], true).sheets.length, 1);
+  assert.equal(read('d4 Jf6 c4 g6 Jc3 Sg7 e4 d6 f3 0-0 Se3 e5 d5 Jh5 Dd2 f5 0-0-0 Jd7'.split(' '), false).sheets.length, 1);
 });
 
 test('nejistý tah z OCR rozhodne pokračování partie a je označený k ověření', () => {
@@ -254,6 +267,16 @@ test('hlavička: datum s chybami OCR a výsledek zapsaný do políček tahů', (
     S.orderPlies(cells(game.concat(tail)), null, info);
     assert.equal(info.result, r, tail.join(' '));
   }
+});
+
+test('přepis vlastním modelem: tvar ze zadání i s ozdobami okolo', () => {
+  const t = T.parse('Tady je přepis:\n```\nBílý: Novák Jan?\nČerný: ???\nTurnaj:\nDatum: 2026.11.29\nVýsledek: 1-0\n1. e4 | e5\n2. Jf3?/Jf5 | ???\n**3.** Sb5 a6\n4. 0-0 |\n```');
+  assert.deepEqual(t.headers, { white: 'Novák Jan', black: '', event: '', date: '2026.11.29', result: '1-0' });
+  assert.deepEqual(t.plies.map(p => p.move_number + p.color + ' ' + p.written), ['1w e4', '1b e5', '2w Jf3', '3w Sb5', '3b a6', '4w 0-0']);
+  assert.deepEqual([t.plies[2].alternatives, t.plies[2].confidence, t.plies[0].confidence], [['Jf5'], 'low', 'high']);
+  assert.deepEqual(T.parse('Fotku nevidím.').plies, []);
+  const r = S.reconcile(S.orderPlies(T.parse(toCzech(OPERA.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), ''))).plies), { Chess, lang: 'czech' });
+  assert.deepEqual(r.plies.map(p => p.san), OPERA);
 });
 
 test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => {
