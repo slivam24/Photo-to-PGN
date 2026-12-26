@@ -299,21 +299,25 @@
 
   /**
    * Opíše jeden partiář klíčem autora přes Apps Script (scripts/opravy-apps-script.gs: zadání, model i denní limit jsou tam).
-   * opts: { url, image (JPEG base64), code (kód turnaje, nepovinný), signal }. Vrací text přepisu; chyba s fatal = true se bude opakovat u každé fotky.
+   * opts: { url, image (JPEG base64), code (kód turnaje, nepovinný), urgent, signal }. Vrací text přepisu.
+   * Chyba s fatal = true se bude opakovat u každé fotky; s limit = true jde pokračovat s urgent (askUrgent).
    */
   async function readShared(opts) {
     let json = null;
     try {
-      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify({ claude: opts.image, code: opts.code }), signal: opts.signal })).json();
+      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify({ claude: opts.image, code: opts.code, urgent: opts.urgent }), signal: opts.signal })).json();
     } catch (e) {
       throw new Error(e && e.name === 'AbortError' ? 'Čtení zrušeno.' : 'Server aplikace neodpověděl. Zkus to za chvíli znovu.');
     }
     if (json && json.text) return json.text;
     const err = (json && json.error) || {};
-    if (err.code === 'limit') throw Object.assign(new Error('Dnešní počet čtení přes Claude je vyčerpaný. Zkus to zítra' + (opts.code ? ', nebo vlož vlastní klíč.' : ', nebo použij čtení zdarma.')), { fatal: true });
+    if (err.code === 'limit' || err.code === 'stop') throw Object.assign(new Error('Dnešní počet čtení přes Claude je vyčerpaný. Zkus to zítra' + (opts.code ? ', nebo vlož vlastní klíč.' : ', nebo použij čtení zdarma.')), { fatal: true, limit: err.code === 'limit' });
     if (err.code === 'kod') throw Object.assign(new Error('Kód od autora neplatí. Zkontroluj ho.'), { fatal: true });
     throw new Error('Claude fotku nepřečetl: ' + (err.message || 'neznámá chyba'));
   }
+
+  /** Limit je vyčerpaný: potřebuje to uživatel opravdu? */
+  const askUrgent = () => confirm('Dnešní denní limit čtení přes Claude je naplněný. Každé další čtení platí autor aplikace ze svého.\n\nPokud to nutně potřebuješ, klepni na OK a čtení bude pokračovat. Jinak to prosím nech na zítra.');
 
   /** Přibližná cena v USD podle spotřeby; ceny za milion tokenů, výchozí Claude Opus 5.5. */
   function estimateCost(usage, inPrice = 4, outPrice = 20) {
@@ -322,5 +326,5 @@
     return (inTok * inPrice + (usage.output_tokens || 0) * outPrice) / 1e6;
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, estimateCost };
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, askUrgent, estimateCost };
 })(typeof self !== 'undefined' ? self : this);

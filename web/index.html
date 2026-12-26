@@ -118,7 +118,7 @@ footer { color: var(--muted); font-size: 12px; }
       <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
     </div>
     <p class="status" id="status" role="status"></p>
-    <p class="note">Čtení přes Claude platí autor aplikace, je ho proto jen 30 partiářů denně pro všechny dohromady. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
+    <p class="note">Čtení přes Claude platí autor aplikace, počítá proto s 30 partiáři denně pro všechny dohromady. Když je limit naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <details id="ownBox">
       <summary>Nečte to dobře? Přečti partiář vlastním modelem (ChatGPT, Claude, Gemini…)</summary>
       <div class="card" style="border:0;padding:8px 0 0">
@@ -387,13 +387,19 @@ footer { color: var(--muted); font-size: 12px; }
       }
     } catch (e) { status(e.message, 'err'); return; }
     const list = photos.flatMap(p => p.clean);
+    let urgent = false;
     controller = new AbortController();
     $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
     try {
       for (const [i, c] of list.entries()) {
         if (c.text) continue;
         status('Claude čte partiář' + (list.length > 1 ? ' ' + (i + 1) + ' z ' + list.length : '') + '… Může to trvat minutu i déle.', 'busy');
-        const text = await ScoresheetReader.readShared({ url: FEEDBACK_URL, image: c.image, signal: controller.signal });
+        const read = () => ScoresheetReader.readShared({ url: FEEDBACK_URL, image: c.image, urgent, signal: controller.signal });
+        const text = await read().catch(e => {
+          if (!e.limit || !ScoresheetReader.askUrgent()) throw e;
+          urgent = true;
+          return read();
+        });
         if (!Transcript.parse(text).plies.length) throw new Error('Claude na fotce nenašel žádné tahy.');
         c.text = text;
       }

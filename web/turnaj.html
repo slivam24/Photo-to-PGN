@@ -116,7 +116,7 @@ a { color: var(--accent); }
 
   <section class="card" aria-labelledby="hRead">
     <h2 id="hRead">3. Čtení</h2>
-    <label class="field">Kód od autora aplikace (nepovinné, čte se pak jeho klíčem, nejvýš 200 partiářů denně)
+    <label class="field">Kód od autora aplikace (nepovinné, čte se pak jeho klíčem, denní limit je 200 partiářů)
       <input type="text" id="code" autocomplete="off" spellcheck="false" placeholder="bez kódu se čte tvým klíčem">
     </label>
     <label class="field">Klíč k Claude API (začíná sk-ant)
@@ -345,7 +345,7 @@ a { color: var(--accent); }
     saveKey();
     controller = new AbortController(); updateRead();
     const queue = unread(), total = queue.length, signal = controller.signal;
-    let ok = 0, bad = 0, fatal = '';
+    let ok = 0, bad = 0, fatal = '', urgent = null; // null = na pokračování přes denní limit se ještě neptalo
     const progress = () => say('readStatus', 'Přečteno ' + ok + ' z ' + total + (bad ? ', nepovedlo se ' + bad : '') + '.' + (shared ? '' : ' Zatím ' + spent.toFixed(2) + ' USD.'));
     progress();
     await Promise.all(Array.from({ length: 4 }, async () => { // čtyři najednou, ať se nenarazí na limit API
@@ -353,13 +353,14 @@ a { color: var(--accent); }
         const { p, s, k } = job;
         try {
           const img = await ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
-          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, code: shared, signal }) }
+          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, code: shared, urgent: !!urgent, signal }) }
             : await ScoresheetReader.readSheet({ apiKey, image: img.data, prompt: Transcript.PROMPT, signal });
           spent += r.cost || 0; save('spent', spent);
           if (!Transcript.parse(r.text).plies.length) throw new Error('na fotce nejsou žádné tahy');
           s.text = r.text; s.error = ''; ok++;
         } catch (e) {
           if (signal.aborted) break;
+          if (e.limit && (urgent === null ? (urgent = ScoresheetReader.askUrgent()) : urgent)) { queue.unshift(job); continue; }
           s.error = e.message; bad++;
           if (e.fatal) { fatal = e.message; controller.abort(); }
         }

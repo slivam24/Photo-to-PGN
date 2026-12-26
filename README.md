@@ -75,7 +75,7 @@ Nastavení:
 2. V Apps Scriptu: Nastavení projektu → Vlastnosti skriptu → `VISION_KEY` = klíč.
 3. Nasaď novou verzi skriptu a potvrď oprávnění volat externí služby.
 
-Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), nejvýš 30 partiářů denně pro všechny (`CLAUDE_DAY_LIMIT`). Pořadatel turnaje, kterému autor dá kód (`TOURNAMENT_CODE`), má na stránce turnaje vlastní limit 200 denně (`TOURNAMENT_DAY_LIMIT`); smazáním vlastnosti kód přestane platit. Kód ať je dlouhý a náhodný. Jeden partiář stojí odhadem 0,55 Kč s DPH, jako druhá pojistka slouží měsíční strop na platform.claude.com. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
+Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), nejvýš 30 partiářů denně pro všechny (`CLAUDE_DAY_LIMIT`). Pořadatel turnaje, kterému autor dá kód (`TOURNAMENT_CODE`), má na stránce turnaje vlastní limit 200 denně (`TOURNAMENT_DAY_LIMIT`). Po naplnění limitu se stránka zeptá, jestli to uživatel nutně potřebuje, a pustí ho dál až do denního maxima (100, s kódem 400). Smazáním vlastnosti kód přestane platit. Kód ať je dlouhý a náhodný. Jeden partiář stojí odhadem 0,55 Kč s DPH, jako druhá pojistka slouží měsíční strop na platform.claude.com. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
 
 Stránka se nasazuje přes GitHub Actions (`.github/workflows/pages.yml`): Settings → Pages → Source: **GitHub Actions**.
 

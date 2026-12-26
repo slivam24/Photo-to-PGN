@@ -65,6 +65,11 @@ test('Apps Script: partiář přes Claude, pevné zadání a nejvýš 30 denně'
   for (let i = 1; i < 30; i++) assert.ok(JSON.parse(s.post({ claude: img })).text);
   assert.equal(JSON.parse(s.post({ claude: img })).error.code, 'limit');
   assert.equal(s.fetched.length, 30);
+  // nutně potřebuje: pokračuje, ale jen do denního maxima
+  assert.equal(JSON.parse(s.post({ claude: img, urgent: 'ano' })).error.code, 'limit');
+  for (let i = 30; i < 100; i++) assert.ok(JSON.parse(s.post({ claude: img, urgent: true })).text);
+  assert.equal(JSON.parse(s.post({ claude: img, urgent: true })).error.code, 'stop');
+  assert.equal(s.fetched.length, 100);
   // turnaj: vlastní limit jen s platným kódem
   const t = load({ CLAUDE_KEY: 'k', TOURNAMENT_CODE: 'kod-turnaje', CLAUDE_COUNT: '2026-12-17|30' }, answer('end_turn', '1. e4'));
   assert.equal(JSON.parse(t.post({ claude: img, code: 'jiny' })).error.code, 'kod');
@@ -72,6 +77,7 @@ test('Apps Script: partiář přes Claude, pevné zadání a nejvýš 30 denně'
   assert.equal(t.fetched.length, 0);
   for (let i = 0; i < 200; i++) assert.ok(JSON.parse(t.post({ claude: img, code: 'kod-turnaje' })).text);
   assert.equal(JSON.parse(t.post({ claude: img, code: 'kod-turnaje' })).error.code, 'limit');
+  assert.ok(JSON.parse(t.post({ claude: img, code: 'kod-turnaje', urgent: true })).text);
   // chyba služby neprozradí podrobnosti účtu, nedokončená odpověď se nevydává za celou
   assert.ok(!load({ CLAUDE_KEY: 'k' }, '{"error":{"message":"credit balance"}}', 400).post({ claude: img }).includes('credit'));
   assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, answer('max_tokens', '1. e4')).post({ claude: img })).error.code, 422);

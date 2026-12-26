@@ -29,7 +29,8 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, acceptDownloads: true });
 let page = await context.newPage();
 const errors = [];
-const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => d.accept()); };
+let refuse = false; const asked = [];
+const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => { asked.push(d.message()); return refuse ? d.dismiss() : d.accept(); }); };
 watch(page);
 // „Fotka“: barva pozadí každé části řekne, který partiář to je, červené pruhy jsou podpisy
 const photo = (colors, signs = true) => page.evaluate(([colors, signs]) => {
@@ -153,8 +154,8 @@ check(await stored() === 0, 'smazání turnaje smaže i fotky');
 const shared = []; let answer = '{"error":{"code":"kod"}}';
 await context.route('https://script.google.com/**', async route => {
   const b = JSON.parse(route.request().postData()), info = await at(b.claude);
-  shared.push({ info, keys: Object.keys(b).join(), code: b.code });
-  await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: answer || JSON.stringify({ text: ANSWERS[info.key] }) });
+  shared.push({ info, keys: Object.keys(b).join(), code: b.code, urgent: b.urgent });
+  await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: (answer !== 'limit' && answer) || (answer === 'limit' && !b.urgent && '{"error":{"code":"limit"}}') || JSON.stringify({ text: ANSWERS[info.key] }) });
 });
 await page.setViewportSize({ width: 1200, height: 900 });
 // turnaj s kódem od autora
@@ -168,14 +169,15 @@ await page.fill('#code', 'kod-turnaje');
 await page.click('#readBtn');
 await page.waitForSelector('#readStatus.err');
 check(/Kód od autora neplatí/.test(await page.textContent('#readStatus')), 'neplatný kód stránka oznámí');
-answer = '';
+answer = 'limit'; asked.length = 0; // limit naplněný, uživatel potvrdí, že to nutně potřebuje
 await page.click('#readBtn');
 await page.waitForSelector('#tipCard:not([hidden])');
+check(asked.length === 1 && /nutně potřebuješ/.test(asked[0]) && /Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'přes naplněný limit se zeptá jednou a dočte všechno');
 await settled();
 check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
 check(sent.length === direct && shared.every(s => s.code === 'kod-turnaje'), 's kódem se nečte přes vlastní klíč');
 await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
-shared.length = 0; answer = '{"error":{"code":"limit"}}';
+shared.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));
 await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
@@ -190,17 +192,22 @@ await drag(0.29, 0.68, 0.46, 0.78);
 await drag(0.79, 0.68, 0.96, 0.78);
 await page.click('#okBtn');
 await page.waitForSelector('#status.err');
-check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'vyčerpaný denní limit stránka vysvětlí');
-answer = '';
+check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'odmítnuté pokračování přes limit nic nečte');
+refuse = false;
+answer = '{"error":{"code":"stop"}}'; asked.length = 0;
+await page.click('#sharedBtn');
+await page.waitForFunction(() => /vyčerpaný/.test(document.querySelector('#status').textContent));
+check(!asked.length, 'po denním maximu se pokračování nenabízí');
+answer = 'limit';
 await page.click('#sharedBtn');
 await page.waitForSelector('#tipCard:not([hidden])');
-check(shared.length === 3 && shared.every(s => s.info.red === 0 && s.keys === 'claude'), 'přes server autora jde každý partiář zvlášť a bez podpisu');
+check(shared.length === 5 && shared.filter(s => s.urgent).length === 2 && shared.every(s => s.info.red === 0 && s.keys === 'claude,urgent'), 'přes server autora jde každý partiář zvlášť a bez podpisu');
 check((await page.inputValue('#pgnOut')).includes('Rd8# 1-0') && await page.locator('.shot').count() === 2, 'partie přečtená klíčem autora, obě fotky k porovnání');
 check(await page.evaluate(() => { const i = document.querySelector('#tipCard img'); return i.decode().then(() => i.naturalWidth > 0); }), 'QR kód se zobrazí');
 await page.locator('#tipCard').screenshot({ path: join(outDir, 'prispevek.png') });
 await page.click('#sharedBtn');
 await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent));
-check(shared.length === 3, 'přečtený partiář se neplatí znovu');
+check(shared.length === 5, 'přečtený partiář se neplatí znovu');
 await page.setViewportSize({ width: 390, height: 844 });
 check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hlavní stránka na telefonu nepřetéká');
 await page.screenshot({ path: join(outDir, 'hlavni-mobil.png'), fullPage: true });
