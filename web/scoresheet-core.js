@@ -247,17 +247,14 @@
    * Vstup: [{ move_number, color: 'w'|'b', written, san, alternatives, confidence }]
    */
   // info (nepovinné): sem se zapíše výsledek, pokud byl zapsaný do políček tahů za koncem partie
-  function orderPlies(plies, startFen, info) {
-    const firstBlack = startFen && startFen.split(' ')[1] === 'b';
-    const firstNum = startFen ? (parseInt(startFen.split(' ')[5], 10) || 1) : 1;
-    const idx = p => (p.move_number - firstNum) * 2 + (p.color === 'b' ? 1 : 0) - (firstBlack ? 1 : 0);
+  function orderPlies(plies, info) {
+    const idx = p => (p.move_number - 1) * 2 + (p.color === 'b' ? 1 : 0);
     const valid = (plies || []).filter(p => p && Number.isFinite(+p.move_number) && (p.written || p.san));
     valid.forEach(p => { p.move_number = +p.move_number; p.color = p.color === 'b' ? 'b' : 'w'; });
     const last = valid.reduce((mx, p) => Math.max(mx, idx(p)), -1);
     const out = [];
     for (let i = 0; i <= last; i++) {
-      const num = firstNum + Math.floor((i + (firstBlack ? 1 : 0)) / 2);
-      const color = (i + (firstBlack ? 1 : 0)) % 2 ? 'b' : 'w';
+      const num = Math.floor(i / 2) + 1, color = i % 2 ? 'b' : 'w';
       const p = valid.find(q => idx(q) === i);
       out.push(p ? Object.assign({}, p) : { move_number: num, color, written: '', san: '', alternatives: [], confidence: 'low', missing: true });
     }
@@ -291,8 +288,8 @@
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
       if (a[i] && q && (q.written || '').trim()) {
-        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, missing: false });
-        else p.also = [q.written];
+        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, missing: false });
+        else { p.also = [q.written]; p.unsure = p.unsure && q.unsure; } // jisté čtení na druhém listu stačí
         p.ocr = p.ocr || q.ocr;
       }
       out.push(p);
@@ -344,17 +341,15 @@
 
   /**
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
-   * options: { Chess, startFen, lang, forced: { [indexPůltahu]: 'SAN' }, beam }
+   * options: { Chess, lang, forced: { [indexPůltahu]: 'SAN' }, evals }
    * Vrací { plies: [...], stoppedAt, fen } — stoppedAt je index prvního půltahu, který nešel
    * přiřadit k žádnému legálnímu tahu (nebo -1, když prošla celá partie).
    */
   function reconcile(plies, options) {
     options = options || {};
     const ChessC = getChess(options);
-    const startFen = options.startFen || START_FEN;
     const forced = options.forced || {};
     const lang = options.lang && LANGS[options.lang] ? options.lang : null;
-    const width = options.beam || 10;
     const list = plies;
     const cands = list.map(p => cachedCandidates(p, lang));
     // prázdné políčko s nápovědou (text, který rozvržení nepovažovalo za tah): podobnost jen přidá váhu obvyklosti tahu
@@ -363,7 +358,7 @@
     const ocrList = list.some(p => p.ocr);
     const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
-    let beams = [{ fen: startFen, logp: 0, path: [] }];
+    let beams = [{ fen: START_FEN, logp: 0, path: [] }];
     let done = [];
     for (let i = 0; i < list.length; i++) {
       const next = [];
@@ -398,7 +393,7 @@
       next.sort((a, b) => b.logp - a.logp).forEach(n => { const k = n.fen.split(' ').slice(0, 4).join(' '); if (!seen.has(k)) seen.set(k, n); });
       // Varianty výrazně horší než nejlepší (víc než 10krát méně pravděpodobné) dál nesledovat
       const top = next[0].logp;
-      beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, width);
+      beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, 10);
     }
     done = done.concat(beams);
     const total = b => b.logp + (list.length - b.path.length) * stopLog;
@@ -406,7 +401,7 @@
     const best = done[0];
 
     // Výsledek po půltazích, s nabídkou dalších tahů pro opravu
-    const g = new ChessC(startFen);
+    const g = new ChessC();
     const out = [];
     let lastMove = null;
     for (let i = 0; i < list.length; i++) {
@@ -437,7 +432,8 @@
         else if (p.ocr) {
           const lc = engineLoss(options.evals, g.fen(), chosen.m), alt = second && second.s > 0.05 ? engineLoss(options.evals, g.fen(), second.m) : null;
           const engineSure = chosen.s >= 0.2 && margin >= 0.02 && lc != null && lc <= 30 && (!second || second.s <= 0.05 || (alt != null && alt - lc >= 200));
-          item.flagged = !item.forced && (chosen.s < 0.4 || margin < 0.3) && !engineSure;
+          // p.unsure: otazník od vlastního modelu (měřeno na 8 listech od Sonnetu: 14 z 27 špatných neoznačených tahů ho mělo)
+          item.flagged = !item.forced && (!!p.unsure || ((chosen.s < 0.4 || margin < 0.3) && !engineSure));
         }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
@@ -498,19 +494,12 @@
     let txt = Object.keys(h).map(k => '[' + k + ' "' + pgnEsc(h[k]) + '"]').join('\n') + '\n';
     if (headers.white_elo) txt += '[WhiteElo "' + pgnEsc(headers.white_elo) + '"]\n';
     if (headers.black_elo) txt += '[BlackElo "' + pgnEsc(headers.black_elo) + '"]\n';
-    const startFen = options && options.startFen;
-    if (startFen && startFen !== START_FEN) txt += '[SetUp "1"]\n[FEN "' + startFen + '"]\n';
     const comments = (options && options.comments) || {};
-    const firstBlack = startFen && startFen.split(' ')[1] === 'b';
-    let num = startFen ? (parseInt(startFen.split(' ')[5], 10) || 1) : 1;
     const parts = [];
     sans.forEach((san, i) => {
-      const black = (i + (firstBlack ? 1 : 0)) % 2 === 1;
-      if (!black) parts.push(num + '.');
-      else if (i === 0) parts.push(num + '...');
+      if (i % 2 === 0) parts.push(i / 2 + 1 + '.');
       parts.push(san);
       if (comments[i]) parts.push('{' + String(comments[i]).replace(/[{}]/g, '') + '}');
-      if (black) num++;
     });
     if (options && options.tail) parts.push('{' + String(options.tail).replace(/[{}]/g, '') + '}');
     parts.push(h.Result);
@@ -520,5 +509,5 @@
     return txt + '\n' + body + '\n';
   }
 
-  return { START_FEN, LANGS, normalizeWritten, moveKeys, distance, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants, OCR_BASE };
+  return { normalizeWritten, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants };
 });

@@ -66,7 +66,7 @@ Nastavení:
 
 Stránka se nasazuje přes GitHub Actions (`.github/workflows/pages.yml`): Settings → Pages → Source: **GitHub Actions**.
 
-Vlastní klíče návštěvníků zůstávají jen v jejich prohlížeči. Verzi s Claudem zatím používá [PGN editor](https://github.com/slivam24/pgn-editor) (menu **Partie z fotky partiáře**).
+Vlastní klíče návštěvníků zůstávají jen v jejich prohlížeči.
 
 ## Vývoj
 

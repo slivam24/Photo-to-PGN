@@ -264,7 +264,7 @@ test('hlavička: datum s chybami OCR a výsledek zapsaný do políček tahů', (
   const game = ['e4', 'e5', 'Jf3', 'Jc6'];
   for (const [tail, r] of [[['7/2'], '1/2-1/2'], [['0:1'], '0-1'], [['0', '1'], '0-1'], [['1°', '0'], '1-0'], [[], undefined]]) {
     const info = {};
-    S.orderPlies(cells(game.concat(tail)), null, info);
+    S.orderPlies(cells(game.concat(tail)), info);
     assert.equal(info.result, r, tail.join(' '));
   }
 });
@@ -275,6 +275,18 @@ test('přepis vlastním modelem: tvar ze zadání i s ozdobami okolo', () => {
   assert.deepEqual(t.plies.map(p => p.move_number + p.color + ' ' + p.written), ['1w e4', '1b e5', '2w Jf3', '3w Sb5', '3b a6', '4w 0-0']);
   assert.deepEqual([t.plies[2].alternatives, t.plies[2].confidence, t.plies[0].confidence], [['Jf5'], 'low', 'high']);
   assert.deepEqual(T.parse('Fotku nevidím.').plies, []);
+  // remíza zapsaná do políčka tahu
+  for (const cell of ['1/2-1/2 |', '1/2 | 1/2', '| 1/2 - 1/2']) {
+    const info = {};
+    assert.equal(S.orderPlies(T.parse('1. e4 | e5\n2. Jf3 | Jc6\n3. ' + cell).plies, info).length, 4);
+    assert.equal(info.result, '1/2-1/2');
+  }
+  // otazník modelu: tah k ověření, na dvou listech jen když si není jistý ani jeden
+  const flags = plies => S.reconcile(plies, { Chess, lang: 'czech' }).plies.map(p => p.flagged);
+  const a = S.orderPlies(T.parse('1. e4 | e5\n2. Jf3? | Jc6').plies), sure = S.orderPlies(T.parse('1. e4 | e5\n2. Jf3 | Jc6').plies);
+  assert.deepEqual(flags(a), [false, false, true, false]);
+  assert.deepEqual(flags(S.mergeSheets(a, sure)), [false, false, false, false]);
+  assert.deepEqual(flags(S.mergeSheets(a, a)), [false, false, true, false]);
   // časy z hodin u tahů
   assert.deepEqual(T.parse('1. d4 1:30 | Jf6 (1:29)\n2. c4? 0:05/c5 0:05 | 0-0 1:02:33\n3. e4 1:32 d6 1:31').plies.map(p => p.written), ['d4', 'Jf6', 'c4', '0-0', 'e4', 'd6']);
   const r = S.reconcile(S.orderPlies(T.parse(toCzech(OPERA.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), ''))).plies), { Chess, lang: 'czech' });

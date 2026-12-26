@@ -29,6 +29,8 @@ const server = createServer((req, res) => {
 const check = (cond, msg) => { if (!cond) { console.error('CHYBA: ' + msg); process.exitCode = 1; } else console.log('ok  ' + msg); };
 const browser = await chromium.launch();
 
+const sheetCount = body => (body.ocr || []).filter(t => t.length).length;
+let reply = null; // jiná odpověď Apps Scriptu než přečtená fotka
 // Přečte fotku na nové stránce; vrátí zachycený požadavek a PGN
 async function read(key) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
@@ -38,7 +40,7 @@ async function read(key) {
   let request = null;
   const answer = async route => {
     request = { url: route.request().url(), headers: route.request().headers(), body: JSON.parse(route.request().postData()) };
-    await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: vision });
+    await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: reply || vision });
   };
   await page.route('https://vision.googleapis.com/**', answer);
   await page.route('https://script.google.com/**', answer);
@@ -49,7 +51,7 @@ async function read(key) {
   await page.click('#readBtn');
   await page.waitForSelector('#result:not([hidden])', { timeout: 60000 });
   await page.waitForFunction(() => document.querySelector('#pgnOut').value.length > 0);
-  return { page, request, errors, pgn: await page.inputValue('#pgnOut') };
+  return { page, get request() { return request; }, errors, pgn: await page.inputValue('#pgnOut') };
 }
 
 // 1. Vlastní klíč: přímo Google Cloud Vision
@@ -73,13 +75,30 @@ check(r.request.url.startsWith('https://script.google.com/'), 'bez klíče jde f
 check(typeof r.request.body.vision === 'string' && r.request.body.vision.length > 100000 && !r.request.body.requests, 'Apps Script dostane jen fotku');
 check(sans(r.pgn).join(' ') === read1.join(' '), 'stejné tahy jako s vlastním klíčem');
 
-// Výsledek partie tlačítkem u posledního tahu
 // Výsledek partie tlačítkem: partii ukončit po 3. tahu černého, u posledního tahu se ukážou tlačítka
 await r.page.click('.ss-mv[aria-label^="3. černý"]');
 await r.page.click('text=Partie skončila tímto tahem');
 await r.page.click('.ss-result button:has-text("1-0")');
 check((await r.page.inputValue('#pgnOut')).trim().endsWith('1-0'), 'výsledek 1-0 tlačítkem');
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
+
+// Nepovedené další čtení nechá předchozí výsledek použitelný
+reply = '{"error":{"code":"limit"}}';
+await r.page.click('#readBtn');
+await r.page.waitForSelector('#status.err');
+await r.page.click('.ss-mv >> nth=0');
+check(await r.page.locator('.shot .mark').isVisible(), 'po nepovedeném čtení zůstane zvýraznění na fotce');
+// Odeslání oprav: úspěch jen když server odpoví ok
+await r.page.check('#feedbackConsent');
+reply = 'plno';
+await r.page.click('#feedbackBtn');
+await r.page.waitForFunction(() => document.querySelector('#feedbackStatus').textContent);
+check(/Neuloženo/.test(await r.page.textContent('#feedbackStatus')) && await r.page.isEnabled('#feedbackBtn'), 'neuložené opravy stránka přizná');
+reply = 'ok';
+await r.page.click('#feedbackBtn');
+await r.page.waitForFunction(() => /Odesláno/.test(document.querySelector('#feedbackStatus').textContent));
+check(sheetCount(r.request.body) === 1, 'opravy odešly i s přečtenou tabulkou');
+reply = null;
 
 // 3. Přepis vlastním modelem po čtení Googlem: fotka zůstane i se zvýrazněním, odeslání oprav OCR se skryje
 const p = r.page;
@@ -106,5 +125,24 @@ await p.click('#ownBtn');
 await p.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ownStatus').textContent));
 check(sans(await p.inputValue('#pgnOut')).length === truth.length && await p.isHidden('#photosCard'), 'přepis funguje i bez fotky');
 check(!r.errors.length, 'přepis bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
+// Psaní do hlavičky, zatímco motor na pozadí překresluje: kurzor zůstane a číslice nevybírají tahy
+await p.reload();
+await p.click('#ownBox summary');
+await p.selectOption('#notation', 'english');
+await p.fill('#own1', text);
+await p.click('#ownBtn');
+await p.waitForSelector('.ss-hint:has-text("motor prochází")');
+const event = p.locator('.ss-head input').nth(2);
+await event.focus();
+await p.evaluate(() => { document.querySelector('#review .ss').dataset.old = '1'; });
+let typed = '';
+for (let k = 0; k < 600 && (await p.locator('#review .ss[data-old]').count() || k % 10); k++) { await p.keyboard.type(String(k % 10)); typed += k % 10; await p.waitForTimeout(50); }
+await p.keyboard.type('9'); typed += '9';
+check(!await p.locator('#review .ss[data-old]').count(), 'motor během psaní překreslil kontrolu');
+check(await event.inputValue() === typed && !await p.locator('.ss-mv.ok').count(), 'psaní do hlavičky motor nepřeruší a nepotvrdí tahy');
+// Enter na rozbalovacím nadpisu ho rozbalí, tah nepotvrdí
+await p.focus('#ownBox summary');
+await p.keyboard.press('Enter');
+check(!await p.evaluate(() => document.querySelector('#ownBox').open) && !await p.locator('.ss-mv.ok').count(), 'Enter na nadpisu nepotvrdí tah');
 await browser.close();
 server.close();
