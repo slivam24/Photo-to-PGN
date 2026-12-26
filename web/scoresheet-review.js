@@ -326,7 +326,7 @@
       if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
       const n = +e.key;
       if (n >= 1 && n <= picks.length) { e.preventDefault(); pick(picks[n - 1]); }
-      else if (e.key === 'Enter' && res.plies[cur] && res.plies[cur].san && !(e.target && e.target.tagName === 'BUTTON')) { e.preventDefault(); pick(res.plies[cur].san); }
+      else if (e.key === 'Enter' && res.plies[cur] && res.plies[cur].san && !/^(BUTTON|SUMMARY|A)$/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); pick(res.plies[cur].san); }
       // šipky: ← → o půltah, ↑ ↓ o řádek partiáře (celý tah)
       else if (e.key in ARROWS && select(cur + ARROWS[e.key])) e.preventDefault();
     });
@@ -353,6 +353,9 @@
 
     function render() {
       if (options.onSelect) options.onSelect(cur >= 0 && res.plies[cur] ? res.plies[cur] : null);
+      // motor překresluje na pozadí: políčko hlavičky, do kterého se zrovna píše, si nechá kurzor (jinak by číslice vybíraly tahy)
+      const HEAD_INPUTS = '.ss-head input, .ss-head select', act = document.activeElement;
+      const typing = [...container.querySelectorAll(HEAD_INPUTS)].indexOf(act), caret = typing >= 0 && act.selectionStart;
       container.textContent = '';
       if (!res) return;
       const wrap = el('div', { class: 'ss' });
@@ -411,6 +414,11 @@
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
       ]));
       container.append(wrap);
+      if (typing >= 0) {
+        const f = container.querySelectorAll(HEAD_INPUTS)[typing];
+        f.focus({ preventScroll: true });
+        if (f.setSelectionRange) f.setSelectionRange(caret, caret);
+      }
     }
 
     function getSans() {

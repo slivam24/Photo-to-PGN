@@ -45,12 +45,14 @@ Pravidla:
       const m = line.match(/^\s*(\d{1,3})\s*\.\s*(.*)$/);
       if (!m) return;
       // model někdy opíše i čas z hodin: "d4 1:30"
-      const row = m[2].replace(/\s\(?\d{1,2}[:.]\d{2}(:\d{2})?\b\)?/g, '');
+      const row = m[2].replace(/\s\(?\d{1,2}[:.]\d{2}(:\d{2})?\b\)?/g, '')
+        // remíza v políčku tahu: lomítko jinak odděluje dvě možná čtení
+        .replace(/(^|[\s|])1\/2(\s*[-:]\s*1\/2)?(?=\s|\||$)/g, '$1½');
       // chat někdy svislítko vynechá
       (row.includes('|') ? row.split('|') : row.trim().split(/\s+/)).slice(0, 2).forEach((cell, k) => {
         const [written, ...alternatives] = cell.split('/').map(x => x.replace(/\?/g, '').trim()).filter(Boolean);
         // ocr: přepis cizího modelu má podobné chyby jako OCR (kontrola podle pravidel, motor, návrhy)
-        if (written) plies.push({ move_number: +m[1], color: k ? 'b' : 'w', written, san: '', alternatives, confidence: cell.includes('?') ? 'low' : 'high', ocr: true });
+        if (written) plies.push({ move_number: +m[1], color: k ? 'b' : 'w', written, san: '', alternatives, confidence: cell.includes('?') ? 'low' : 'high', unsure: cell.includes('?'), ocr: true });
       });
     });
     return { headers, plies };

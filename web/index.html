@@ -145,7 +145,7 @@ footer { color: var(--muted); font-size: 12px; }
           <label class="field">Klíč k Claude API (začíná sk-ant)
             <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
           </label>
-          <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči</label>
+          <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
           <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
           <div class="row"><button class="btn primary" type="button" id="claudeBtn">Dočíst Claudem</button></div>
           <p class="status" id="claudeStatus" role="status"></p>
@@ -172,6 +172,7 @@ footer { color: var(--muted); font-size: 12px; }
       <button class="btn primary" type="button" id="copyBtn">Kopírovat PGN</button>
       <button class="btn" type="button" id="downloadBtn">Stáhnout .pgn</button>
     </div>
+    <p class="status" id="pgnStatus" role="status"></p>
     <div id="feedbackBox" hidden>
       <h3 style="margin:8px 0 0;font-size:15px">Pomoz vylepšit čtení partiářů</h3>
       <p class="note">Po opravě tahů můžeš poslat, co aplikace přečetla v tabulce tahů (text a jeho polohu na listu, i podpis, pokud je v tabulce), jaké tahy to ve skutečnosti byly a výsledek. Z toho se dají aplikaci vyzkoušet zlepšení čtení. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace a použijí se jen k vylepšení rozpoznávání. Přečtený text a opravené tahy mohou být veřejně dostupné (nic z nich neprozradí, kdo je poslal), text s polohou na listu zůstane jen u autora.</p>
@@ -326,7 +327,7 @@ footer { color: var(--muted); font-size: 12px; }
     }); });
     if (best) review.selectMove(best.n, best.color);
   });
-  function updatePgn() { $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
+  function updatePgn() { $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
@@ -337,7 +338,7 @@ footer { color: var(--muted); font-size: 12px; }
     $('readBtn').disabled = true; $('cancelBtn').hidden = false;
     status('Rozpoznávám text…', 'busy');
     try {
-      sheets = [];
+      const read = []; // předchozí výsledek zůstane použitelný, dokud se nepovede celé nové čtení
       for (const [k, photo] of photos.entries()) {
         if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
         const response = await VisionOcr.annotate(photo.data, { apiKey, proxy: FEEDBACK_URL, signal: controller.signal });
@@ -345,13 +346,14 @@ footer { color: var(--muted); font-size: 12px; }
         for (const l of photos.length > 1 ? [OcrLayout.layout(response)] : OcrLayout.layoutSheets(response)) {
           if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
           const end = {};
-          const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), null, end);
+          const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), end);
           plies.forEach(p => { if (p.missing) p.hint = l.hints.get(p.move_number + p.color); });
           const h = l.headers || {};
           h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
-          sheets.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
+          read.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
         }
       }
+      sheets = read;
       await showReading(sheets, true);
       const st = review.getStats();
       status((sheets.length > photos.length ? 'Na fotce jsou partiáře obou hráčů, čtení se porovnala. ' : '') + (st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.'));
@@ -403,7 +405,7 @@ footer { color: var(--muted); font-size: 12px; }
     const reads = [];
     for (const id of ['own1', 'own2']) {
       if (id === 'own2' && !$(id).value.trim()) continue;
-      const t = Transcript.parse($(id).value), end = {}, plies = Scoresheet.orderPlies(t.plies, null, end);
+      const t = Transcript.parse($(id).value), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
       if (!plies.length) { ownStatus('V textu ' + (id === 'own2' ? 'partiáře soupeře ' : '') + 'nejsou žádné tahy. Vlož celou odpověď modelu, řádky mají tvar „1. e4 | e5“.', true); $(id).focus(); return; }
       if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
       reads.push({ plies, h: t.headers });
@@ -428,8 +430,13 @@ footer { color: var(--muted); font-size: 12px; }
     if (!plies.some(p => p[0])) { $('feedbackStatus').textContent = 'Není co odeslat: žádný tah nebyl přečtený z fotky.'; return; }
     feedbackSent = true; updateFeedbackBtn();
     try {
-      // Apps Script neposílá hlavičky CORS: odpověď nejde přečíst, odeslání se ale provede
-      await fetch(FEEDBACK_URL, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: $('notation').value, plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
+      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: $('notation').value, plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
+      const answer = await res.text(); // 'ok', 'plno' (denní limit) nebo 'chyba'
+      if (answer !== 'ok') {
+        feedbackSent = false; updateFeedbackBtn();
+        $('feedbackStatus').textContent = answer === 'plno' ? 'Neuloženo: dnešní limit oprav je vyčerpaný. Zkus to zítra.' : 'Neuloženo: server opravy nepřijal.';
+        return;
+      }
       $('feedbackStatus').textContent = 'Odesláno, díky! (' + plies.length + ' půltahů)';
     } catch (e) {
       feedbackSent = false; updateFeedbackBtn();
@@ -518,8 +525,8 @@ footer { color: var(--muted); font-size: 12px; }
   $('cancelBtn').addEventListener('click', () => { if (controller) controller.abort(); });
 
   $('copyBtn').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('pgnOut').value); status('PGN zkopírováno.'); }
-    catch (e) { $('pgnOut').select(); status('Zkopíruj označený text ručně.'); }
+    try { await navigator.clipboard.writeText($('pgnOut').value); $('pgnStatus').textContent = 'PGN zkopírováno.'; }
+    catch (e) { $('pgnOut').select(); $('pgnStatus').textContent = 'Zkopíruj označený text ručně.'; }
   });
   $('downloadBtn').addEventListener('click', () => {
     const h = review.getHeaders();

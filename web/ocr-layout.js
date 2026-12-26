@@ -71,9 +71,7 @@
       const dx = (v[1].x || 0) - (v[0].x || 0), dy = (v[1].y || 0) - (v[0].y || 0);
       votes[Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 0 : 2) : (dy >= 0 ? 1 : 3)]++;
     })));
-    const k = votes.indexOf(Math.max(...votes));
-    const W = page.width || 0, H = page.height || 0;
-    return k;
+    return votes.indexOf(Math.max(...votes));
   }
 
   /* ---------- Číselné sloupce: řádky tahů ---------- */
@@ -347,7 +345,7 @@
       c.syms.sort((p, q) => p.cx - q.cx);
       const text = c.syms.map(s => s.t).join('');
       const conf = Math.min(...c.syms.map(s => s.conf));
-      return { move_number: c.move_number, color: c.color, written: text, san: '', alternatives: [], ocr: true, ocrConfidence: Math.round(conf * 100) / 100,
+      return { move_number: c.move_number, color: c.color, written: text, san: '', alternatives: [], ocr: true,
         confidence: conf > 0.85 ? 'high' : conf > 0.6 ? 'medium' : 'low' };
     });
     // Text, který se za tah nepovažuje (bez a–h a 1–8, čas, vytištěné číslo), zůstane u prázdného políčka jako slabá nápověda:
