@@ -114,9 +114,11 @@ footer { color: var(--muted); font-size: 12px; }
     </label>
     <div class="row">
       <button class="btn primary" type="button" id="readBtn" disabled>Přečíst partiář</button>
+      <button class="btn" type="button" id="sharedBtn" disabled>Přečíst přes Claude (přesnější)</button>
       <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
     </div>
     <p class="status" id="status" role="status"></p>
+    <p class="note">Čtení přes Claude platí autor aplikace, je ho proto jen 30 partiářů denně pro všechny dohromady. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <details id="ownBox">
       <summary>Nečte to dobře? Přečti partiář vlastním modelem (ChatGPT, Claude, Gemini…)</summary>
       <div class="card" style="border:0;padding:8px 0 0">
@@ -182,7 +184,16 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
   </section>
 
-  <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision, kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
+  <section class="card" id="tipCard" aria-labelledby="hTip" hidden>
+    <h2 id="hTip">Dobrovolný příspěvek</h2>
+    <p style="margin:0">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
+    <div class="row" style="align-items:flex-start;gap:16px">
+      <img src="qr-prispevek.svg" alt="QR platba 10 Kč na účet 2405199619/5500" width="180" height="180" style="border-radius:8px">
+      <p class="note" style="flex:1 1 200px">QR kód načti v bankovní aplikaci. Předvyplněno je 10 Kč, částku si můžeš změnit.<br>Číslo účtu: <b style="user-select:all">2405199619/5500</b></p>
+    </div>
+  </section>
+
+  <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision a Claude, kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
 </main>
 
 <script src="chess.js"></script>
@@ -193,6 +204,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="engine.js"></script>
 <script src="scoresheet-review.js"></script>
 <script src="scoresheet-reader.js"></script>
+<script src="signatures.js"></script>
 <script>
 (function () {
   'use strict';
@@ -233,7 +245,7 @@ footer { color: var(--muted); font-size: 12px; }
     $('pickFile').textContent = photos.length ? 'Přidat partiář soupeře' : 'Vybrat fotku';
     $('takePhoto').textContent = photos.length ? 'Vyfotit partiář soupeře' : 'Vyfotit';
     $('pickFile').disabled = $('takePhoto').disabled = photos.length >= 2;
-    $('readBtn').disabled = !photos.length || !!controller;
+    $('readBtn').disabled = $('sharedBtn').disabled = !photos.length || !!controller;
   }
   async function setFile(f) {
     if (!f) return;
@@ -314,7 +326,7 @@ footer { color: var(--muted); font-size: 12px; }
     const apiKey = $('apiKey').value.trim(); // bez vlastního klíče čte Apps Script s klíčem aplikace a denním limitem
     saveKey();
     controller = new AbortController();
-    $('readBtn').disabled = true; $('cancelBtn').hidden = false;
+    $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
     status('Rozpoznávám text…', 'busy');
     try {
       const read = []; // předchozí výsledek zůstane použitelný, dokud se nepovede celé nové čtení
@@ -344,6 +356,66 @@ footer { color: var(--muted); font-size: 12px; }
       renderThumb();
     }
   });
+  /* ---------- Čtení přes Claude klíčem autora ---------- */
+  const blobOf = async url => (await fetch(url)).blob();
+  // Schová podpisy na fotce k; clean = [{ image (base64), preview, text }], jeden nebo dva partiáře. false = uživatel okno zavřel
+  function hideSignatures(k) {
+    const photo = photos[k];
+    return blobOf(photo.preview).then(blob => new Promise(resolve => {
+      $('editor').addEventListener('close', () => resolve(!!photo.clean), { once: true });
+      Signatures.edit({
+        blob, noTwo: photos.length > 1, okText: 'Hotovo, přečíst',
+        title: 'Schovat podpisy' + (photos.length > 1 ? (k ? ': partiář soupeře' : ': první partiář') : ''),
+        onOk: async ({ rot, masks, two, cut }) => {
+          const whole = await Signatures.toBlob(await Signatures.draw(blob, rot, masks, 4600)), clean = [];
+          for (const i of two ? [0, 1] : [0]) {
+            const f = await ScoresheetReader.prepareFile(new File([two ? await Signatures.half(whole, cut, i) : whole], 'partiar.jpg', { type: 'image/jpeg' }));
+            clean.push({ image: f.data, preview: f.preview, text: '' });
+          }
+          photo.clean = clean; Signatures.close();
+        },
+        onDrop: () => { photos.splice(k, 1); Signatures.close(); renderThumb(); }
+      });
+    }));
+  }
+  $('sharedBtn').addEventListener('click', async () => {
+    try {
+      // už přečtený partiář se neposílá znovu; dva listy na jedné fotce platí jen pro jedinou fotku
+      for (const k of photos.keys()) {
+        if (photos.length > 1 && photos[k].clean && photos[k].clean.length > 1) photos[k].clean = null;
+        if (!photos[k].clean && !await hideSignatures(k)) return;
+      }
+    } catch (e) { status(e.message, 'err'); return; }
+    const list = photos.flatMap(p => p.clean);
+    controller = new AbortController();
+    $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
+    try {
+      for (const [i, c] of list.entries()) {
+        if (c.text) continue;
+        status('Claude čte partiář' + (list.length > 1 ? ' ' + (i + 1) + ' z ' + list.length : '') + '… Může to trvat minutu i déle.', 'busy');
+        const text = await ScoresheetReader.readShared({ url: FEEDBACK_URL, image: c.image, signal: controller.signal });
+        if (!Transcript.parse(text).plies.length) throw new Error('Claude na fotce nenašel žádné tahy.');
+        c.text = text;
+      }
+      const reads = list.map(c => {
+        const t = Transcript.parse(c.text), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
+        plies.forEach(p => { p.trusted = true; });
+        if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
+        return { plies, h: t.headers };
+      });
+      sheets = list.map(c => ({ lay: {}, preview: c.preview }));
+      await showReading(reads, false);
+      $('tipCard').hidden = false;
+      status('Přečteno ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
+    } catch (e) {
+      status(e.message, 'err');
+    } finally {
+      controller = null;
+      $('cancelBtn').hidden = true;
+      renderThumb();
+    }
+  });
+
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
   // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
   async function showReading(reads, google) {
@@ -365,7 +437,7 @@ footer { color: var(--muted); font-size: 12px; }
     review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
-    $('result').hidden = false; $('pgnCard').hidden = false;
+    $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true;
     updatePgn();
     const st = review.getStats();
     $('claudeBox').hidden = !google || st.stopped < 0; $('claudeStatus').textContent = '';

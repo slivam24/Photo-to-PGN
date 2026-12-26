@@ -27,7 +27,7 @@ Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, po�
 `web/turnaj.html` doplní tahy do PGN s rozlosováním, které vygeneruje losovací program:
 
 1. **Fotky a podpisy:** podpisy se přikryjí už při focení, nebo se na stránce přetáhne obdélník přes každý z nich. Do té doby se fotka nikam neukládá ani neposílá. Zakrytí se do fotky zapíše natrvalo a původní soubor se zahodí. Fotka se dvěma partiáři vedle sebe se rozřízne.
-2. **Čtení:** každý partiář čte Claude Sonnet zvlášť (klíč pořadatele, odhadem 0,02 USD za partiář).
+2. **Čtení:** každý partiář čte Claude Sonnet zvlášť (klíč pořadatele nebo kód od autora, odhadem 0,02 USD za partiář bez daně).
 3. **Přiřazení** (`web/tournament.js`): podle dvojice jmen, a když nestačí, podle shody tahů s jiným partiářem. Na 8 partiářích přečtených Sonnetem se mezi 13 partiemi přiřadily správně všechny. Nejistý partiář čeká na výběr.
 4. **Kontrola a PGN:** stejná kontrola tahů jako u jedné partie. Hlavičky z rozlosování zůstanou, doplní se tahy, výsledek a počet půltahů.
 
@@ -75,6 +75,8 @@ Nastavení:
 2. V Apps Scriptu: Nastavení projektu → Vlastnosti skriptu → `VISION_KEY` = klíč.
 3. Nasaď novou verzi skriptu a potvrď oprávnění volat externí služby.
 
+Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), nejvýš 30 partiářů denně pro všechny (`CLAUDE_DAY_LIMIT`). Pořadatel turnaje, kterému autor dá kód (`TOURNAMENT_CODE`), má na stránce turnaje vlastní limit 200 denně (`TOURNAMENT_DAY_LIMIT`); smazáním vlastnosti kód přestane platit. Kód ať je dlouhý a náhodný. Jeden partiář stojí odhadem 0,55 Kč s DPH, jako druhá pojistka slouží měsíční strop na platform.claude.com. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
+
 Stránka se nasazuje přes GitHub Actions (`.github/workflows/pages.yml`): Settings → Pages → Source: **GitHub Actions**.
 
 Vlastní klíče návštěvníků zůstávají jen v jejich prohlížeči.
@@ -111,6 +113,7 @@ node scripts/e2e-mock.mjs
 | `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
 | `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
 | `web/tournament.js` | turnaj: přiřazení partiářů k partiím, doplnění tahů do PGN |
+| `web/signatures.js` | schování podpisů na fotce, rozdělení dvou partiářů |
 | `web/engine.js` | šachový motor Stockfish ve workeru |
 | `web/transcript.js` | zadání pro vlastní model a čtení jeho odpovědi |
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |

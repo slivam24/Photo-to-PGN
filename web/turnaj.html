@@ -80,15 +80,6 @@ a { color: var(--accent); }
 .games .warn { color: var(--warn); }
 .photos img { cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
 #review .ss-head label:not(:last-child) { display: none; } /* hráči a turnaj jsou z rozlosování, mění se jen výsledek */
-dialog { color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; width: min(1100px, 100vw - 16px); max-width: none; max-height: calc(100dvh - 16px); }
-dialog::backdrop { background: rgba(0,0,0,.6); }
-dialog form { display: grid; gap: 10px; }
-dialog h2 { margin: 0; font-size: 17px; }
-.stage { justify-self: center; position: relative; line-height: 0; touch-action: none; cursor: crosshair; user-select: none; }
-.stage canvas { max-width: 100%; max-height: calc(100dvh - 270px); min-height: 160px; }
-.stage .mask { position: absolute; background: #777; border: 1px solid #fff; }
-.stage .cut { position: absolute; top: 0; bottom: 0; border-left: 3px dashed var(--accent); pointer-events: none; }
-input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
 @media (max-width: 560px) { .loose { grid-template-columns: 1fr; } .games .rnd { display: none; } }
 </style>
 </head>
@@ -125,6 +116,9 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
 
   <section class="card" aria-labelledby="hRead">
     <h2 id="hRead">3. Čtení</h2>
+    <label class="field">Kód od autora aplikace (nepovinné, čte se pak jeho klíčem, nejvýš 200 partiářů denně)
+      <input type="text" id="code" autocomplete="off" spellcheck="false" placeholder="bez kódu se čte tvým klíčem">
+    </label>
     <label class="field">Klíč k Claude API (začíná sk-ant)
       <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     </label>
@@ -137,7 +131,7 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
       <button class="btn" type="button" id="stopBtn" hidden>Zastavit</button>
     </div>
     <p class="status" id="readStatus" role="status"></p>
-    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Fotky jdou z prohlížeče přímo do Claude API, čte je Claude Sonnet. Jeden partiář stojí odhadem 0,02 USD.</p>
+    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a jeden partiář stojí odhadem 0,02 USD bez daně. S kódem jdou přes server autora (Google Apps Script), který je neukládá.</p>
   </section>
 
   <section class="card" id="looseCard" aria-labelledby="hLoose" hidden>
@@ -171,26 +165,17 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
     </details>
   </div>
 
+  <section class="card" id="tipCard" aria-labelledby="hTip" hidden>
+    <h2 id="hTip">Dobrovolný příspěvek</h2>
+    <p style="margin:0">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
+    <div class="row" style="align-items:flex-start;gap:16px">
+      <img src="qr-prispevek.svg" alt="QR platba 10 Kč na účet 2405199619/5500" width="180" height="180" style="border-radius:8px">
+      <p class="note" style="flex:1 1 200px">QR kód načti v bankovní aplikaci. Předvyplněno je 10 Kč, částku si můžeš změnit.<br>Číslo účtu: <b style="user-select:all">2405199619/5500</b></p>
+    </div>
+  </section>
+
   <footer>Photo-to-PGN · čtení přes Claude API (Anthropic), kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
 </main>
-
-<dialog id="editor" aria-labelledby="hEditor">
-  <form method="dialog">
-    <h2 id="hEditor"></h2>
-    <p class="note">Přetáhni obdélník přes každý podpis. Klepnutím na obdélník ho zrušíš.</p>
-    <div class="stage" id="stage"></div>
-    <div class="row">
-      <button class="btn" type="button" id="rotBtn">Otočit</button>
-      <label class="check"><input type="checkbox" id="two"> Dva partiáře vedle sebe</label>
-      <input type="range" id="cut" min="20" max="80" step="0.5" aria-label="Kde je předěl mezi partiáři">
-    </div>
-    <div class="row">
-      <button class="btn primary" type="button" id="okBtn"></button>
-      <button class="btn" type="button" id="dropBtn">Odebrat fotku</button>
-      <button class="btn" type="submit">Zavřít</button>
-    </div>
-  </form>
-</dialog>
 
 <script src="chess.js"></script>
 <script src="anthropic-sdk.js"></script>
@@ -199,6 +184,7 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
 <script src="tournament.js"></script>
 <script src="engine.js"></script>
 <script src="scoresheet-reader.js"></script>
+<script src="signatures.js"></script>
 <script src="scoresheet-review.js"></script>
 <script>
 (function () {
@@ -256,21 +242,7 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
   });
 
   /* ---------- 2. Fotky a podpisy ---------- */
-  // Nakreslí fotku otočenou o rot čtvrtotáček a s obdélníky masks { x, y, w, h } (0–1) přes podpisy
-  async function draw(blob, rot, masks, maxEdge) {
-    const url = URL.createObjectURL(blob);
-    try {
-      const img = new Image(); img.src = url;
-      await img.decode().catch(() => { throw new Error('obrázek nejde otevřít'); });
-      const k = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight)), w = img.naturalWidth * k, h = img.naturalHeight * k;
-      const c = el('canvas', { width: Math.round(rot % 2 ? h : w), height: Math.round(rot % 2 ? w : h) }), x = c.getContext('2d');
-      x.translate(c.width / 2, c.height / 2); x.rotate(rot * Math.PI / 2); x.drawImage(img, -w / 2, -h / 2, w, h); x.resetTransform();
-      x.fillStyle = '#777';
-      masks.forEach(m => x.fillRect(Math.floor(m.x * c.width), Math.floor(m.y * c.height), Math.ceil(m.w * c.width) + 1, Math.ceil(m.h * c.height) + 1));
-      return c;
-    } finally { URL.revokeObjectURL(url); }
-  }
-  const toBlob = c => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('fotku nejde uložit'))), 'image/jpeg', 0.92));
+  const { draw, toBlob } = Signatures;
   // Zakrytí podpisů natrvalo: původní soubor se zahodí (i s údaji z fotoaparátu)
   async function bake(p, rot, masks) {
     const c = await draw(p.blob, rot, masks, 4600);
@@ -320,76 +292,30 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
     say('photoStatus', bad ? bad + ' fotek nejde otevřít, odeber je.' : '', bad); renderPhotos();
   };
 
-  let ed = null; // { p, rot, masks, canvas }
-  async function edit(i) {
+  function edit(i) {
     const p = photos[i];
-    if (!p) { $('editor').close(); return; }
-    ed = { p, rot: 0, masks: [] };
-    $('hEditor').textContent = 'Schovat podpisy: ' + p.name + ' (' + (i + 1) + ' z ' + photos.length + ')';
-    $('two').checked = p.two; $('cut').value = p.cut * 100;
-    $('okBtn').textContent = waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo';
-    $('stage').replaceChildren();
-    if (!$('editor').open) $('editor').showModal();
-    await drawStage();
-  }
-  async function drawStage() {
-    const e = ed;
-    $('okBtn').disabled = true;
-    try { e.canvas = await draw(e.p.blob, e.rot, [], 1600); }
-    catch (err) { if (e === ed) $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
-    if (e !== ed) return;
-    $('okBtn').disabled = false;
-    drawMasks();
-  }
-  function drawMasks() {
-    $('cut').hidden = !$('two').checked;
-    const pct = v => v * 100 + '%';
-    const kids = ed.masks.map((m, i) => {
-      const d = el('div', { className: 'mask', title: 'Zrušit' });
-      Object.assign(d.style, { left: pct(m.x), top: pct(m.y), width: pct(m.w), height: pct(m.h) });
-      d.dataset.i = i;
-      return d;
-    });
-    if ($('two').checked) { const c = el('div', { className: 'cut' }); c.style.left = $('cut').value + '%'; kids.push(c); }
-    $('stage').replaceChildren(ed.canvas, ...kids);
-  }
-  $('two').onchange = $('cut').oninput = drawMasks;
-  $('rotBtn').onclick = () => { ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
-  $('stage').addEventListener('pointerdown', e => {
-    if (!ed || !ed.canvas || e.button) return;
-    e.preventDefault();
-    const r = ed.canvas.getBoundingClientRect(), hit = e.target.dataset.i;
-    const at = q => [Math.min(1, Math.max(0, (q.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (q.clientY - r.top) / r.height))];
-    const [x0, y0] = at(e), m = { x: x0, y: y0, w: 0, h: 0 }, masks = ed.masks;
-    $('stage').setPointerCapture(e.pointerId);
-    const move = q => { const [x, y] = at(q); Object.assign(m, { x: Math.min(x, x0), y: Math.min(y, y0), w: Math.abs(x - x0), h: Math.abs(y - y0) }); if (!masks.includes(m)) masks.push(m); drawMasks(); };
-    const up = () => {
-      $('stage').removeEventListener('pointermove', move); $('stage').removeEventListener('pointerup', up); $('stage').removeEventListener('pointercancel', up);
-      if (m.w * r.width < 6 || m.h * r.height < 6) { // jen klepnutí
-        if (masks.includes(m)) masks.splice(masks.indexOf(m), 1);
-        if (hit != null) masks.splice(+hit, 1);
+    if (!p) { Signatures.close(); return; }
+    Signatures.edit({
+      blob: p.blob, two: p.two, cut: p.cut,
+      title: 'Schovat podpisy: ' + p.name + ' (' + (i + 1) + ' z ' + photos.length + ')',
+      okText: waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo',
+      onOk: async ({ rot, masks, two, cut }) => {
+        const other = two !== p.two || (two && cut !== p.cut) || rot;
+        if (other && p.sheets.some(s => s.text) && !confirm('Fotka už je přečtená. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return false;
+        if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); }
+        try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
+        renderPhotos();
+        if (other) matchAll();
+        edit(photos.findIndex(q => !q.ready));
+        return true;
+      },
+      onDrop: () => {
+        if (p.sheets.some(s => s.text) && !confirm('Odebrat fotku i s přečtenými tahy?')) return;
+        photos = photos.filter(q => q !== p); store(s => { s.delete('f' + p.id); return s.delete('p' + p.id); });
+        Signatures.close(); renderPhotos(); matchAll();
       }
-      drawMasks();
-    };
-    $('stage').addEventListener('pointermove', move); $('stage').addEventListener('pointerup', up); $('stage').addEventListener('pointercancel', up);
-  });
-  $('okBtn').onclick = async () => {
-    const { p, rot, masks } = ed, two = $('two').checked, cut = $('cut').value / 100;
-    const other = two !== p.two || (two && cut !== p.cut) || rot;
-    if (other && p.sheets.some(s => s.text) && !confirm('Fotka už je přečtená. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return;
-    $('okBtn').disabled = true;
-    if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); }
-    try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
-    renderPhotos();
-    if (other) matchAll();
-    edit(photos.findIndex(q => !q.ready));
-  };
-  $('dropBtn').onclick = () => {
-    const { p } = ed;
-    if (p.sheets.some(s => s.text) && !confirm('Odebrat fotku i s přečtenými tahy?')) return;
-    photos = photos.filter(q => q !== p); store(s => { s.delete('f' + p.id); return s.delete('p' + p.id); });
-    $('editor').close(); renderPhotos(); matchAll();
-  };
+    });
+  }
 
   /* ---------- 3. Čtení ---------- */
   const KEY = 'photo-to-pgn-key';
@@ -399,37 +325,36 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
   }
   $('apiKey').addEventListener('change', saveKey); $('rememberKey').addEventListener('change', saveKey);
 
+  // Apps Script autora (scripts/opravy-apps-script.gs), stejná adresa jako FEEDBACK_URL ve web/index.html
+  const SHARED_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
+  const code = () => $('code').value.trim();
+  $('code').addEventListener('change', () => { save('code', code()); updateRead(); });
   let controller = null;
   const unread = () => photos.filter(p => p.ready).flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => !x.s.text);
   function updateRead() {
     const n = unread().length;
     $('readBtn').disabled = !n || !games.length || !!controller;
-    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + ', asi ' + (n * 0.022).toFixed(2) + ' USD)' : '');
+    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (code() ? ', klíčem autora)' : ', asi ' + (n * 0.022).toFixed(2) + ' USD bez daně)') : '');
     $('stopBtn').hidden = !controller;
   }
   // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
-  async function sheetBlob(p, k) {
-    if (!p.two) return p.blob;
-    const c = await draw(p.blob, 0, [], 1e6), x = Math.round(c.width * p.cut), w = k ? c.width - x : x;
-    const out = el('canvas', { width: w, height: c.height });
-    out.getContext('2d').drawImage(c, k ? -x : 0, 0);
-    return toBlob(out);
-  }
+  const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
   $('readBtn').onclick = async () => {
-    const apiKey = $('apiKey').value.trim();
-    if (!apiKey) { say('readStatus', 'Nejdřív vlož klíč k Claude API.', true); $('apiKey').focus(); return; }
+    const apiKey = $('apiKey').value.trim(), shared = code();
+    if (!apiKey && !shared) { say('readStatus', 'Nejdřív vlož klíč k Claude API nebo kód od autora.', true); $('apiKey').focus(); return; }
     saveKey();
     controller = new AbortController(); updateRead();
     const queue = unread(), total = queue.length, signal = controller.signal;
     let ok = 0, bad = 0, fatal = '';
-    const progress = () => say('readStatus', 'Přečteno ' + ok + ' z ' + total + (bad ? ', nepovedlo se ' + bad : '') + '. Zatím ' + spent.toFixed(2) + ' USD.');
+    const progress = () => say('readStatus', 'Přečteno ' + ok + ' z ' + total + (bad ? ', nepovedlo se ' + bad : '') + '.' + (shared ? '' : ' Zatím ' + spent.toFixed(2) + ' USD.'));
     progress();
     await Promise.all(Array.from({ length: 4 }, async () => { // čtyři najednou, ať se nenarazí na limit API
       for (let job; !signal.aborted && (job = queue.shift());) {
         const { p, s, k } = job;
         try {
           const img = await ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
-          const r = await ScoresheetReader.readSheet({ apiKey, image: img.data, prompt: Transcript.PROMPT, signal });
+          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, code: shared, signal }) }
+            : await ScoresheetReader.readSheet({ apiKey, image: img.data, prompt: Transcript.PROMPT, signal });
           spent += r.cost || 0; save('spent', spent);
           if (!Transcript.parse(r.text).plies.length) throw new Error('na fotce nejsou žádné tahy');
           s.text = r.text; s.error = ''; ok++;
@@ -443,7 +368,8 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
       }
     }));
     controller = null; renderPhotos();
-    say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '. Celkem ' + spent.toFixed(2) + ' USD.', fatal || bad);
+    say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
+    $('tipCard').hidden = !shared || !ok;
   };
   $('stopBtn').onclick = () => controller && controller.abort();
 
@@ -621,6 +547,7 @@ input[type=range] { width: min(320px, 100%); accent-color: var(--accent); }
       const v = values[i];
       if (k === 'pgn') return;
       if (k === 'spent') spent = v;
+      else if (k === 'code') $('code').value = v;
       else if (k === 'notation') $('notation').value = v;
       else if (k[0] === 'p') photos.push(Object.assign(v, { blob: values[keys.indexOf('f' + v.id)] }));
       else if (k[0] === 'g') { done[k.slice(1)] = v.done; if (v.state) saved[k.slice(1)] = v.state; }

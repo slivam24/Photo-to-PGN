@@ -297,6 +297,24 @@
     return { text: message.content.filter(b => b.type === 'text').map(b => b.text).join(''), cost: estimateCost(message.usage, 2, 10) };
   }
 
+  /**
+   * Opíše jeden partiář klíčem autora přes Apps Script (scripts/opravy-apps-script.gs: zadání, model i denní limit jsou tam).
+   * opts: { url, image (JPEG base64), code (kód turnaje, nepovinný), signal }. Vrací text přepisu; chyba s fatal = true se bude opakovat u každé fotky.
+   */
+  async function readShared(opts) {
+    let json = null;
+    try {
+      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify({ claude: opts.image, code: opts.code }), signal: opts.signal })).json();
+    } catch (e) {
+      throw new Error(e && e.name === 'AbortError' ? 'Čtení zrušeno.' : 'Server aplikace neodpověděl. Zkus to za chvíli znovu.');
+    }
+    if (json && json.text) return json.text;
+    const err = (json && json.error) || {};
+    if (err.code === 'limit') throw Object.assign(new Error('Dnešní počet čtení přes Claude je vyčerpaný. Zkus to zítra' + (opts.code ? ', nebo vlož vlastní klíč.' : ', nebo použij čtení zdarma.')), { fatal: true });
+    if (err.code === 'kod') throw Object.assign(new Error('Kód od autora neplatí. Zkontroluj ho.'), { fatal: true });
+    throw new Error('Claude fotku nepřečetl: ' + (err.message || 'neznámá chyba'));
+  }
+
   /** Přibližná cena v USD podle spotřeby; ceny za milion tokenů, výchozí Claude Opus 5.5. */
   function estimateCost(usage, inPrice = 4, outPrice = 20) {
     if (!usage) return null;
@@ -304,5 +322,5 @@
     return (inTok * inPrice + (usage.output_tokens || 0) * outPrice) / 1e6;
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, estimateCost };
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, estimateCost };
 })(typeof self !== 'undefined' ? self : this);

@@ -1,4 +1,4 @@
-// Zkouška stránky turnaje (web/turnaj.html) v prohlížeči: umělé fotky, odpověď Claude API je napodobená.
+// Zkouška stránky turnaje (web/turnaj.html) a čtení přes Claude klíčem autora na hlavní stránce v prohlížeči: umělé fotky, odpověď Claude API je napodobená.
 // Hlavně hlídá, že se podpis nikdy neodešle ani neuloží.
 // Spuštění: node scripts/e2e-turnaj.mjs [složka pro snímky]
 import { createRequire } from 'node:module';
@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const outDir = process.argv[2] || 'scripts/out';
 mkdirSync(outDir, { recursive: true });
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
 const server = createServer((req, res) => {
   const p = join('web', decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (!existsSync(p)) { res.writeHead(404); res.end(); return; }
@@ -148,6 +148,62 @@ await page.click('#editor button[type=submit]');
 await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('#pgnInfo').textContent);
 check(await stored() === 0, 'smazání turnaje smaže i fotky');
+
+// Čtení přes Claude klíčem autora (Apps Script)
+const shared = []; let answer = '{"error":{"code":"kod"}}';
+await context.route('https://script.google.com/**', async route => {
+  const b = JSON.parse(route.request().postData()), info = await at(b.claude);
+  shared.push({ info, keys: Object.keys(b).join(), code: b.code });
+  await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: answer || JSON.stringify({ text: ANSWERS[info.key] }) });
+});
+await page.setViewportSize({ width: 1200, height: 900 });
+// turnaj s kódem od autora
+const direct = sent.length;
+await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
+await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
+await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false)]);
+await page.click('#coveredBtn');
+await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+await page.fill('#code', 'kod-turnaje');
+await page.click('#readBtn');
+await page.waitForSelector('#readStatus.err');
+check(/Kód od autora neplatí/.test(await page.textContent('#readStatus')), 'neplatný kód stránka oznámí');
+answer = '';
+await page.click('#readBtn');
+await page.waitForSelector('#tipCard:not([hidden])');
+await settled();
+check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
+check(sent.length === direct && shared.every(s => s.code === 'kod-turnaje'), 's kódem se nečte přes vlastní klíč');
+await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
+shared.length = 0; answer = '{"error":{"code":"limit"}}';
+// hlavní stránka, společná fotka dvou partiářů
+await page.goto(url.replace('turnaj.html', 'index.html'));
+await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
+await page.click('#sharedBtn:not([disabled])');
+await page.waitForSelector('#okBtn:not([disabled])');
+await page.click('#editor button[type=submit]');
+check(!shared.length && await page.isEnabled('#sharedBtn'), 'zavřené okno podpisů nic neodešle');
+await page.click('#sharedBtn');
+await page.waitForSelector('#okBtn:not([disabled])');
+await page.check('#two');
+await drag(0.29, 0.68, 0.46, 0.78);
+await drag(0.79, 0.68, 0.96, 0.78);
+await page.click('#okBtn');
+await page.waitForSelector('#status.err');
+check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'vyčerpaný denní limit stránka vysvětlí');
+answer = '';
+await page.click('#sharedBtn');
+await page.waitForSelector('#tipCard:not([hidden])');
+check(shared.length === 3 && shared.every(s => s.info.red === 0 && s.keys === 'claude'), 'přes server autora jde každý partiář zvlášť a bez podpisu');
+check((await page.inputValue('#pgnOut')).includes('Rd8# 1-0') && await page.locator('.shot').count() === 2, 'partie přečtená klíčem autora, obě fotky k porovnání');
+check(await page.evaluate(() => { const i = document.querySelector('#tipCard img'); return i.decode().then(() => i.naturalWidth > 0); }), 'QR kód se zobrazí');
+await page.locator('#tipCard').screenshot({ path: join(outDir, 'prispevek.png') });
+await page.click('#sharedBtn');
+await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent));
+check(shared.length === 3, 'přečtený partiář se neplatí znovu');
+await page.setViewportSize({ width: 390, height: 844 });
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hlavní stránka na telefonu nepřetéká');
+await page.screenshot({ path: join(outDir, 'hlavni-mobil.png'), fullPage: true });
 check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
 server.close();
