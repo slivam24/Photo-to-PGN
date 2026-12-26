@@ -22,16 +22,13 @@
  *
  * Čtení partiáře přes Claude ({ claude: JPEG v base64 }): platí autor, klíč je ve vlastnosti skriptu CLAUDE_KEY.
  * Zadání, model i délka odpovědi jsou napevno tady, aby adresa nešla použít na nic jiného. Denní limit CLAUDE_DAY_LIMIT;
- * pořadatel turnaje s kódem ({ code }, vlastnost skriptu TOURNAMENT_CODE, smazáním přestane platit) má vlastní limit TOURNAMENT_DAY_LIMIT;
- * po vyčerpání jde pokračovat, když uživatel potvrdí, že to nutně potřebuje ({ urgent: true }), nejvýš do *_DAY_MAX;
+ * po vyčerpání jde pokračovat, když uživatel potvrdí, že to nutně potřebuje ({ urgent: true }), nejvýš do CLAUDE_DAY_MAX;
  * druhou pojistkou je měsíční strop na platform.claude.com (Spend limits). Fotka se neukládá.
  */
 
 const VISION_DAY_LIMIT = 100;
-const CLAUDE_DAY_LIMIT = 30; // jeden partiář asi 0,55 Kč s DPH
-const CLAUDE_DAY_MAX = 100;
-const TOURNAMENT_DAY_LIMIT = 200;
-const TOURNAMENT_DAY_MAX = 400;
+const CLAUDE_DAY_LIMIT = 200; // jeden partiář asi 0,55 Kč s DPH
+const CLAUDE_DAY_MAX = 400;
 const FEEDBACK_DAY_LIMIT = 200; // oprav denně, ať adresu nejde zaplavit
 const RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
 const LANGS = ['czech', 'english', 'german', 'slovak', 'polish', 'hungarian', 'french', 'spanish', 'italian', 'dutch', 'unknown', ''];
@@ -40,7 +37,7 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d && typeof d.vision === 'string') return vision(d.vision);
-    if (d && typeof d.claude === 'string') return claude(d.claude, d.code, d.urgent === true);
+    if (d && typeof d.claude === 'string') return claude(d.claude, d.urgent === true);
     // Kontrola tvaru: cokoli jiného se zahodí (adresa je veřejná)
     if (!d || (d.v !== 1 && d.v !== 2) || LANGS.indexOf(d.lang) < 0 || !Array.isArray(d.plies) || d.plies.length < 1 || d.plies.length > 400) return out('chyba');
     const ok = d.plies.every(p => Array.isArray(p) && p.length === 3 && typeof p[0] === 'string' && p[0].length <= 24 &&
@@ -123,21 +120,18 @@ Pravidla:
 - Škrtnutý tah vynech a použij opravu.
 - Údaj v hlavičce, který na listu není, nech prázdný.`;
 
-// Opíše jeden partiář přes Claude, nejvýš CLAUDE_DAY_LIMIT denně (s kódem turnaje TOURNAMENT_DAY_LIMIT). Vrací { text }, nebo { error: { code, message } }; 
+// Opíše jeden partiář přes Claude, nejvýš CLAUDE_DAY_LIMIT denně. Vrací { text }, nebo { error: { code, message } };
 // code 'limit' = vyčerpáno, ale s urgent jde pokračovat; 'stop' = vyčerpané i maximum.
-function claude(image, code, urgent) {
+function claude(image, urgent) {
   const fail = (code, message) => json({ error: { code, message } });
   // jen JPEG (base64 začíná /9j/), nejvýš asi 5 MB
   if (image.length < 100 || image.length > 7e6 || !/^\/9j\/[A-Za-z0-9+/=]+$/.test(image.slice(0, 1000))) return fail(400, 'Neplatná fotka.');
   const key = PropertiesService.getScriptProperties().getProperty('CLAUDE_KEY');
   if (!key) return fail(500, 'Čtení přes Claude není zapnuté.');
-  const valid = PropertiesService.getScriptProperties().getProperty('TOURNAMENT_CODE');
-  if (code && (!valid || code !== valid)) return fail('kod', 'Kód turnaje neplatí.');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const ok = code ? countToday('TOURNAMENT_COUNT', urgent ? TOURNAMENT_DAY_MAX : TOURNAMENT_DAY_LIMIT) : countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT);
-    if (!ok) return fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.');
+    if (!countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT)) return fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.');
   } finally {
     lock.releaseLock();
   }

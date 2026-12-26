@@ -116,10 +116,8 @@ a { color: var(--accent); }
 
   <section class="card" aria-labelledby="hRead">
     <h2 id="hRead">3. Čtení</h2>
-    <label class="field">Kód od autora aplikace (nepovinné, čte se pak jeho klíčem, denní limit je 200 partiářů)
-      <input type="text" id="code" autocomplete="off" spellcheck="false" placeholder="bez kódu se čte tvým klíčem">
-    </label>
-    <label class="field">Klíč k Claude API (začíná sk-ant)
+    <p style="margin:0"><b>Čtení platí autor aplikace.</b> Jeden partiář ho stojí asi půl koruny, turnaj se 100 partiemi po dvou partiářích asi 110 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
+    <label class="field">Vlastní klíč k Claude API (nepovinné, začíná sk-ant, platíš pak ty)
       <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     </label>
     <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
@@ -131,7 +129,7 @@ a { color: var(--accent); }
       <button class="btn" type="button" id="stopBtn" hidden>Zastavit</button>
     </div>
     <p class="status" id="readStatus" role="status"></p>
-    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a jeden partiář stojí odhadem 0,02 USD bez daně. S kódem jdou přes server autora (Google Apps Script), který je neukládá.</p>
+    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a jeden partiář stojí odhadem 0,02 USD bez daně. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
   </section>
 
   <section class="card" id="looseCard" aria-labelledby="hLoose" hidden>
@@ -167,7 +165,7 @@ a { color: var(--accent); }
 
   <section class="card" id="tipCard" aria-labelledby="hTip" hidden>
     <h2 id="hTip">Dobrovolný příspěvek</h2>
-    <p style="margin:0">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
+    <p style="margin:0" id="tipText">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
     <div class="row" style="align-items:flex-start;gap:16px">
       <img src="qr-prispevek.svg" alt="QR platba 10 Kč na účet 2405199619/5500" width="180" height="180" style="border-radius:8px">
       <p class="note" style="flex:1 1 200px">QR kód načti v bankovní aplikaci. Předvyplněno je 10 Kč, částku si můžeš změnit.<br>Číslo účtu: <b style="user-select:all">2405199619/5500</b></p>
@@ -327,21 +325,20 @@ a { color: var(--accent); }
 
   // Apps Script autora (scripts/opravy-apps-script.gs), stejná adresa jako FEEDBACK_URL ve web/index.html
   const SHARED_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
-  const code = () => $('code').value.trim();
-  $('code').addEventListener('change', () => { save('code', code()); updateRead(); });
-  let controller = null;
+  const ownKey = () => $('apiKey').value.trim(); // bez vlastního klíče se čte klíčem autora
+  $('apiKey').addEventListener('input', () => updateRead());
+  let controller = null, sharedCount = 0;
   const unread = () => photos.filter(p => p.ready).flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => !x.s.text);
   function updateRead() {
     const n = unread().length;
     $('readBtn').disabled = !n || !games.length || !!controller;
-    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (code() ? ', klíčem autora)' : ', asi ' + (n * 0.022).toFixed(2) + ' USD bez daně)') : '');
+    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownKey() ? ', asi ' + (n * 0.022).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(n * 0.55) + ' Kč)') : '');
     $('stopBtn').hidden = !controller;
   }
   // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
   const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
   $('readBtn').onclick = async () => {
-    const apiKey = $('apiKey').value.trim(), shared = code();
-    if (!apiKey && !shared) { say('readStatus', 'Nejdřív vlož klíč k Claude API nebo kód od autora.', true); $('apiKey').focus(); return; }
+    const apiKey = ownKey(), shared = !apiKey;
     saveKey();
     controller = new AbortController(); updateRead();
     const queue = unread(), total = queue.length, signal = controller.signal;
@@ -353,7 +350,7 @@ a { color: var(--accent); }
         const { p, s, k } = job;
         try {
           const img = await ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
-          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, code: shared, urgent: !!urgent, signal }) }
+          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, urgent: !!urgent, signal }) }
             : await ScoresheetReader.readSheet({ apiKey, image: img.data, prompt: Transcript.PROMPT, signal });
           spent += r.cost || 0; save('spent', spent);
           if (!Transcript.parse(r.text).plies.length) throw new Error('na fotce nejsou žádné tahy');
@@ -370,7 +367,7 @@ a { color: var(--accent); }
     }));
     controller = null; renderPhotos();
     say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
-    $('tipCard').hidden = !shared || !ok;
+    if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečteno ' + sharedCount + ' partiářů, autora to stálo asi ' + Math.ceil(sharedCount * 0.55) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
   };
   $('stopBtn').onclick = () => controller && controller.abort();
 
@@ -548,7 +545,6 @@ a { color: var(--accent); }
       const v = values[i];
       if (k === 'pgn') return;
       if (k === 'spent') spent = v;
-      else if (k === 'code') $('code').value = v;
       else if (k === 'notation') $('notation').value = v;
       else if (k[0] === 'p') photos.push(Object.assign(v, { blob: values[keys.indexOf('f' + v.id)] }));
       else if (k[0] === 'g') { done[k.slice(1)] = v.done; if (v.state) saved[k.slice(1)] = v.state; }

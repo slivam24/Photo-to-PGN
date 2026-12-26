@@ -151,31 +151,31 @@ await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && 
 check(await stored() === 0, 'smazání turnaje smaže i fotky');
 
 // Čtení přes Claude klíčem autora (Apps Script)
-const shared = []; let answer = '{"error":{"code":"kod"}}';
+const shared = []; let answer = '{"error":{"code":"stop"}}';
 await context.route('https://script.google.com/**', async route => {
   const b = JSON.parse(route.request().postData()), info = await at(b.claude);
-  shared.push({ info, keys: Object.keys(b).join(), code: b.code, urgent: b.urgent });
+  shared.push({ info, keys: Object.keys(b).join(), urgent: b.urgent });
   await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: (answer !== 'limit' && answer) || (answer === 'limit' && !b.urgent && '{"error":{"code":"limit"}}') || JSON.stringify({ text: ANSWERS[info.key] }) });
 });
 await page.setViewportSize({ width: 1200, height: 900 });
-// turnaj s kódem od autora
+// turnaj bez vlastního klíče
 const direct = sent.length;
 await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
 await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
 await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false)]);
 await page.click('#coveredBtn');
 await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
-await page.fill('#code', 'kod-turnaje');
+check(/\(2, autora to bude stát asi 2 Kč\)/.test(await page.textContent('#readBtn')), 'tlačítko ukáže cenu');
 await page.click('#readBtn');
 await page.waitForSelector('#readStatus.err');
-check(/Kód od autora neplatí/.test(await page.textContent('#readStatus')), 'neplatný kód stránka oznámí');
+check(/vyčerpaný/.test(await page.textContent('#readStatus')), 'vyčerpané denní maximum turnaj oznámí');
 answer = 'limit'; asked.length = 0; // limit naplněný, uživatel potvrdí, že to nutně potřebuje
 await page.click('#readBtn');
 await page.waitForSelector('#tipCard:not([hidden])');
 check(asked.length === 1 && /nutně potřebuješ/.test(asked[0]) && /Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'přes naplněný limit se zeptá jednou a dočte všechno');
 await settled();
 check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
-check(sent.length === direct && shared.every(s => s.code === 'kod-turnaje'), 's kódem se nečte přes vlastní klíč');
+check(sent.length === direct && /Přečteno 2 partiářů, autora to stálo asi 2 Kč/.test(await page.textContent('#tipText')), 'bez klíče platí autor a stránka ukáže kolik');
 await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
 shared.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů

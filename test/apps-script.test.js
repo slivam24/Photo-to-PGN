@@ -52,7 +52,7 @@ test('Apps Script: čtení fotky s klíčem aplikace, nejvýš 100 denně', () =
   assert.equal(JSON.parse(s.post({ vision: '<script>' })).error.code, 400);
 });
 
-test('Apps Script: partiář přes Claude, pevné zadání a nejvýš 30 denně', () => {
+test('Apps Script: partiář přes Claude, pevné zadání, 200 denně a s potvrzením 400', () => {
   const img = '/9j/' + 'A'.repeat(200), answer = (stop, text) => JSON.stringify({ stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] });
   assert.equal(JSON.parse(load().post({ claude: img })).error.code, 500); // bez CLAUDE_KEY
   const s = load({ CLAUDE_KEY: 'test-klic' }, answer('end_turn', '1. e4 | e5'));
@@ -62,22 +62,14 @@ test('Apps Script: partiář přes Claude, pevné zadání a nejvýš 30 denně'
   assert.equal(sent.messages[0].content[1].text, require('../web/transcript.js').PROMPT); // zadání z webu nejde podstrčit a je stejné jako v aplikaci
   assert.equal(sent.model, 'claude-sonnet-5-6');
   assert.equal(s.fetched[0].o.headers['x-api-key'], 'test-klic');
-  for (let i = 1; i < 30; i++) assert.ok(JSON.parse(s.post({ claude: img })).text);
+  for (let i = 1; i < 200; i++) assert.ok(JSON.parse(s.post({ claude: img })).text);
   assert.equal(JSON.parse(s.post({ claude: img })).error.code, 'limit');
-  assert.equal(s.fetched.length, 30);
+  assert.equal(s.fetched.length, 200);
   // nutně potřebuje: pokračuje, ale jen do denního maxima
   assert.equal(JSON.parse(s.post({ claude: img, urgent: 'ano' })).error.code, 'limit');
-  for (let i = 30; i < 100; i++) assert.ok(JSON.parse(s.post({ claude: img, urgent: true })).text);
+  for (let i = 200; i < 400; i++) assert.ok(JSON.parse(s.post({ claude: img, urgent: true })).text);
   assert.equal(JSON.parse(s.post({ claude: img, urgent: true })).error.code, 'stop');
-  assert.equal(s.fetched.length, 100);
-  // turnaj: vlastní limit jen s platným kódem
-  const t = load({ CLAUDE_KEY: 'k', TOURNAMENT_CODE: 'kod-turnaje', CLAUDE_COUNT: '2026-12-17|30' }, answer('end_turn', '1. e4'));
-  assert.equal(JSON.parse(t.post({ claude: img, code: 'jiny' })).error.code, 'kod');
-  assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }).post({ claude: img, code: 'null' })).error.code, 'kod');
-  assert.equal(t.fetched.length, 0);
-  for (let i = 0; i < 200; i++) assert.ok(JSON.parse(t.post({ claude: img, code: 'kod-turnaje' })).text);
-  assert.equal(JSON.parse(t.post({ claude: img, code: 'kod-turnaje' })).error.code, 'limit');
-  assert.ok(JSON.parse(t.post({ claude: img, code: 'kod-turnaje', urgent: true })).text);
+  assert.equal(s.fetched.length, 400);
   // chyba služby neprozradí podrobnosti účtu, nedokončená odpověď se nevydává za celou
   assert.ok(!load({ CLAUDE_KEY: 'k' }, '{"error":{"message":"credit balance"}}', 400).post({ claude: img }).includes('credit'));
   assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, answer('max_tokens', '1. e4')).post({ claude: img })).error.code, 422);
