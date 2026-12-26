@@ -175,7 +175,7 @@ await page.waitForSelector('#tipCard:not([hidden])');
 check(asked.length === 1 && /nutně potřebuješ/.test(asked[0]) && /Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'přes naplněný limit se zeptá jednou a dočte všechno');
 await settled();
 check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
-check(sent.length === direct && /Přečteno 2 partiářů, autora to stálo asi 2 Kč/.test(await page.textContent('#tipText')), 'bez klíče platí autor a stránka ukáže kolik');
+check(sent.length === direct && /Přečtené partiáře: 2\. Autora to stálo asi 2 Kč/.test(await page.textContent('#tipText')), 'bez klíče platí autor a stránka ukáže kolik');
 await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
 shared.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů

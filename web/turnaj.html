@@ -367,7 +367,7 @@ a { color: var(--accent); }
     }));
     controller = null; renderPhotos();
     say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
-    if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečteno ' + sharedCount + ' partiářů, autora to stálo asi ' + Math.ceil(sharedCount * 0.55) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
+    if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedCount * 0.55) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
   };
   $('stopBtn').onclick = () => controller && controller.abort();
 
