@@ -397,3 +397,13 @@ test('turnaj: tahy se doplní, hlavička a ostatní partie zůstanou', () => {
   g[0].result = '0-1';
   assert.ok(Tour.build(g, { 0: { sans: ['e4'], result: '' } }).includes('1. e4 0-1'));
 });
+
+test('turnaj bez rozlosování: partiáře téže partie k sobě, ostatní zvlášť', () => {
+  const read = (photo, moves, game = null) => Object.assign(sheetRead('', '', moves), { photo, game });
+  const other = OPERA.map(m => m + 'x'), opening = OPERA.map((m, i) => (i < OPERA.length / 2 ? m : 'y' + m));
+  assert.deepEqual(Tour.group([read(1, OPERA), read(2, other), read(3, OPERA)], 0), [0, 1, 0]);
+  assert.deepEqual(Tour.group([read(1, OPERA), read(2, opening)], 0), [0, 1]); // jen stejné zahájení
+  assert.deepEqual(Tour.group([read(1, OPERA.slice(0, 8)), read(1, OPERA.slice(0, 8)), read(2, OPERA.slice(0, 8))], 0), [0, 0, 1]); // krátká partie: rozhodne fotka
+  assert.deepEqual(Tour.group([read(1, OPERA), read(1, other)], 0), [0, 1]); // na fotce dvě různé partie
+  assert.deepEqual(Tour.group([read(1, OPERA, 4), read(1, OPERA, 4), read(1, OPERA), read(2, OPERA, -1)], 7), [4, 4, 7, -1]); // třetí se nepřidá, ruční volba platí
+});

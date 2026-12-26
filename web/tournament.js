@@ -63,12 +63,13 @@
     return 0.75 * main + 0.25 * Math.max(...r.map(x => (x.length === 1 && x === first[0][0] ? 1 : like(x, first[0]))));
   }
 
-  /** Podíl stejně zapsaných tahů ve dvou čteních; null, když jich je na srovnání málo. */
-  function agreement(a, b) {
-    const x = cells(a), y = cells(b);
-    let n = 0, same = 0;
-    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] && y[i]) { n++; if (x[i] === y[i]) same++; }
-    return n < 20 ? null : same / n;
+  /** Podíl stejně zapsaných tahů ve dvou čteních (late: jen v druhé půlce); null, když jich je na srovnání málo. */
+  function agreement(a, b, late) {
+    const x = cells(a), y = cells(b), same = [];
+    for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] && y[i]) same.push(x[i] === y[i]);
+    if (same.length < 20) return null;
+    const part = late ? same.slice(same.length >> 1) : same;
+    return part.filter(Boolean).length / part.length;
   }
   // Změřeno na 8 partiářích: tatáž partie aspoň 0,60 (Sonnet), různé partie nejvýš 0,10
   const SAME_GAME = 0.4;
@@ -100,6 +101,24 @@
     return out;
   }
 
+  const different = (a, b) => { const s = agreement(a, b); return s !== null && s < 0.2; };
+
+  /**
+   * Bez rozlosování: partiáře téže partie k sobě, ostatní dostanou novou partii (čísla od next). reads jako u assign, navíc photo.
+   * Partiáře z různých fotek spojí jen shoda i v druhé půlce tahů: stejné zahájení mívají i různé partie.
+   */
+  function group(reads, next) {
+    const out = reads.map(r => (r.game == null ? null : r.game));
+    reads.forEach((r, i) => {
+      if (out[i] != null) return;
+      const free = j => out[j] != null && out[j] >= 0 && out.filter(x => x === out[j]).length < SHEETS_PER_GAME;
+      let j = reads.findIndex((q, k) => free(k) && agreement(r.plies, q.plies) >= SAME_GAME && agreement(r.plies, q.plies, true) >= SAME_GAME);
+      if (j < 0) j = reads.findIndex((q, k) => free(k) && q.photo === r.photo && !different(r.plies, q.plies));
+      out[i] = j < 0 ? next++ : out[j];
+    });
+    return out;
+  }
+
   /* ---------- Doplnění PGN ---------- */
 
   /**
@@ -118,5 +137,5 @@
     return games.map((g, i) => (done[i] && done[i].sans.length ? fill(g, done[i]) : g.raw)).join('\n\n') + '\n';
   }
 
-  return { decode, parse, agreement, assign, build, SHEETS_PER_GAME };
+  return { decode, parse, different, assign, group, build, SHEETS_PER_GAME };
 });
