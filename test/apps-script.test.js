@@ -6,7 +6,7 @@ const path = require('path');
 
 const src = fs.readFileSync(path.join(__dirname, '../scripts/opravy-apps-script.gs'), 'utf8');
 
-function load(props) {
+function load(props, reply = '{"responses":[{"fullTextAnnotation":{}}]}', code = 200) {
   const rows = [], fetched = [];
   const store = Object.assign({}, props);
   const g = {
@@ -15,7 +15,8 @@ function load(props) {
     ContentService: { createTextOutput: t => ({ text: t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => store[k] || null, setProperty: (k, v) => { store[k] = v; } }) },
     Utilities: { formatDate: () => '2026-12-17' },
-    UrlFetchApp: { fetch: (url, o) => { fetched.push({ url, o }); return { getResponseCode: () => 200, getContentText: () => '{"responses":[{"fullTextAnnotation":{}}]}' }; } }
+    console: { error() {} },
+    UrlFetchApp: { fetch: (url, o) => { fetched.push({ url, o }); return { getResponseCode: () => code, getContentText: () => reply }; } }
   };
   const doPost = new Function(...Object.keys(g), src + '\nreturn doPost;')(...Object.values(g));
   const post = d => doPost({ postData: { contents: JSON.stringify(d) } }).text;
@@ -49,4 +50,28 @@ test('Apps Script: čtení fotky s klíčem aplikace, nejvýš 100 denně', () =
   assert.equal(s.fetched[0].o.headers['X-Goog-Api-Key'], 'test-klic');
   assert.equal(JSON.parse(s.fetched[0].o.payload).requests[0].image.content, img);
   assert.equal(JSON.parse(s.post({ vision: '<script>' })).error.code, 400);
+});
+
+test('Apps Script: partiář přes Claude, pevné zadání, 200 denně a s potvrzením 400', () => {
+  const img = '/9j/' + 'A'.repeat(200), answer = (stop, text) => JSON.stringify({ stop_reason: stop, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text }] });
+  assert.equal(JSON.parse(load().post({ claude: img })).error.code, 500); // bez CLAUDE_KEY
+  const s = load({ CLAUDE_KEY: 'test-klic' }, answer('end_turn', '1. e4 | e5'));
+  assert.equal(JSON.parse(s.post({ claude: 'A'.repeat(200) })).error.code, 400); // není JPEG
+  assert.deepEqual(JSON.parse(s.post({ claude: img, prompt: 'něco jiného', model: 'x' })), { text: '1. e4 | e5' });
+  const sent = JSON.parse(s.fetched[0].o.payload);
+  assert.equal(sent.messages[0].content[1].text, require('../web/transcript.js').PROMPT); // zadání z webu nejde podstrčit a je stejné jako v aplikaci
+  assert.equal(sent.model, 'claude-sonnet-5-6');
+  assert.equal(s.fetched[0].o.headers['x-api-key'], 'test-klic');
+  for (let i = 1; i < 200; i++) assert.ok(JSON.parse(s.post({ claude: img })).text);
+  assert.equal(JSON.parse(s.post({ claude: img })).error.code, 'limit');
+  assert.equal(s.fetched.length, 200);
+  // nutně potřebuje: pokračuje, ale jen do denního maxima
+  assert.equal(JSON.parse(s.post({ claude: img, urgent: 'ano' })).error.code, 'limit');
+  for (let i = 200; i < 400; i++) assert.ok(JSON.parse(s.post({ claude: img, urgent: true })).text);
+  assert.equal(JSON.parse(s.post({ claude: img, urgent: true })).error.code, 'stop');
+  assert.equal(s.fetched.length, 400);
+  // chyba služby neprozradí podrobnosti účtu, nedokončená odpověď se nevydává za celou
+  assert.ok(!load({ CLAUDE_KEY: 'k' }, '{"error":{"message":"credit balance"}}', 400).post({ claude: img }).includes('credit'));
+  assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, answer('max_tokens', '1. e4')).post({ claude: img })).error.code, 422);
+  assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, '<html>').post({ claude: img })).error.code, 504);
 });

@@ -288,7 +288,7 @@
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
       if (a[i] && q && (q.written || '').trim()) {
-        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, missing: false });
+        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
         else { p.also = [q.written]; p.unsure = p.unsure && q.unsure; } // jisté čtení na druhém listu stačí
         p.ocr = p.ocr || q.ocr;
       }
@@ -309,6 +309,8 @@
   // Váha šachové pravděpodobnosti proti přečtenému textu (vyšší přebije i jasně přečtený tah) a skóre
   // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie). Nápověda u prázdného políčka
   // násobí obvyklost tahu (HINT_FLOOR + podobnost textu): na 13 partiích o 14 % méně ručních oprav (0,3 dalo o 1 % horší).
+  // Přepis od Sonnetu (trusted) je spolehlivější než OCR, obvyklost tahu má poloviční váhu: 4 partie po dvou listech 7 oprav místo 10
+  const TRUSTED = 0.5;
   const PRIOR_A = 0.3, BLANK_SCORE = 0.3, HINT_FLOOR = 0.1;
 
   // Jak obvyklý je tah v partii (poměr četnosti u zahraných tahů proti všem legálním, z ručně psaných partií).
@@ -373,7 +375,7 @@
         if (!forced[i] || !scored.length) {
           let all = scoreMoves(moves, cands[i]);
           const last = b.path.length ? b.path[b.path.length - 1].m : null;
-          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(humanPrior(x.m, last, i), PRIOR_A) * enginePrior(options.evals, b.fen, x.m) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
+          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(Math.pow(humanPrior(x.m, last, i), PRIOR_A) * enginePrior(options.evals, b.fen, x.m), list[i].trusted ? TRUSTED : 1) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
           scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
           // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
           if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
@@ -494,6 +496,11 @@
     let txt = Object.keys(h).map(k => '[' + k + ' "' + pgnEsc(h[k]) + '"]').join('\n') + '\n';
     if (headers.white_elo) txt += '[WhiteElo "' + pgnEsc(headers.white_elo) + '"]\n';
     if (headers.black_elo) txt += '[BlackElo "' + pgnEsc(headers.black_elo) + '"]\n';
+    return txt + '\n' + movetext(sans, h.Result, options) + '\n';
+  }
+
+  /** Tahy s čísly, komentáři a výsledkem, zalomené na 79 znaků. options: { comments: { půltah: text }, tail } */
+  function movetext(sans, result, options) {
     const comments = (options && options.comments) || {};
     const parts = [];
     sans.forEach((san, i) => {
@@ -502,12 +509,11 @@
       if (comments[i]) parts.push('{' + String(comments[i]).replace(/[{}]/g, '') + '}');
     });
     if (options && options.tail) parts.push('{' + String(options.tail).replace(/[{}]/g, '') + '}');
-    parts.push(h.Result);
+    parts.push(result);
     let line = '', body = '';
     parts.forEach(p => { if (line && line.length + 1 + p.length > 79) { body += line + '\n'; line = p; } else line = line ? line + ' ' + p : p; });
-    body += line;
-    return txt + '\n' + body + '\n';
+    return body + line;
   }
 
-  return { normalizeWritten, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, normResult, normDate, ocrVariants };
+  return { normalizeWritten, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

@@ -1,0 +1,558 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Turnaj: partiáře do PGN</title>
+<meta name="description" content="Hromadný přepis partiářů z turnaje: fotky se přiřadí k partiím z rozlosování a tahy se doplní do PGN.">
+<style>
+:root {
+  --bg: #f3f5f2; --surface: #ffffff; --fg: #1d2420; --muted: #5d6a62; --line: #d5ddd7;
+  --accent: #2f6b4f; --accent-fg: #ffffff; --accent-soft: #e2efe7; --warn: #a8461f;
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
+    --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
+  --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; } /* .card a .result mají display: grid, který by hidden přebil */
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-ui); }
+main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+header h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
+header p { margin: 4px 0 0; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.card h2 { margin: 0; font-size: 17px; }
+.note { margin: 0; font-size: 13px; color: var(--muted); }
+.note a { color: var(--accent); }
+label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input[type=password], input[type=text], textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0; }
+textarea { font-family: var(--font-mono); font-size: 13px; min-height: 180px; resize: vertical; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn { font: inherit; font-weight: 500; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 14px; cursor: pointer; min-height: 42px; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; max-width: 280px; }
+.status { margin: 0; font-size: 14px; min-height: 1.4em; }
+.status.err { color: var(--warn); }
+.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; margin-right: 6px; }
+@media (prefers-reduced-motion: no-preference) { .spin { animation: spin 1s linear infinite; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.result { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.photos { display: grid; gap: 8px; align-content: start; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+.photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+@media (min-width: 900px) {
+  .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+}
+details.photos-card summary { cursor: pointer; font-weight: 600; }
+footer { color: var(--muted); font-size: 12px; }
+a { color: var(--accent); }
+.photo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; max-height: 420px; overflow: auto; }
+.photo-list:empty { display: none; }
+.ph { font: inherit; font-size: 12px; text-align: left; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ph.wait { border-color: var(--warn); }
+.ph img, .ph .none { width: 100%; height: 96px; object-fit: contain; border-radius: 4px; background: var(--surface); }
+.ph .none { display: grid; place-items: center; color: var(--muted); text-align: center; }
+.ph b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph small { color: var(--muted); font-size: 12px; } .ph .err { color: var(--warn); }
+.loose { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: start; border-top: 1px solid var(--line); padding-top: 12px; }
+.loose img { width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+.loose div { display: grid; gap: 8px; } .loose select { max-width: 100%; width: 100%; }
+.games { width: 100%; border-collapse: collapse; font-size: 14px; }
+.games th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; }
+.games th, .games td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.games td:last-child { text-align: right; padding-right: 0; }
+.games tr.cur td { background: var(--accent-soft); }
+.games .warn { color: var(--warn); }
+.photos img { cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
+#review .ss-head label:not(:last-child) { display: none; } /* hráči a turnaj jsou z rozlosování, mění se jen výsledek */
+@media (max-width: 560px) { .loose { grid-template-columns: 1fr; } .games .rnd { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Turnaj: partiáře do PGN</h1>
+    <p>Vlož PGN s rozlosováním a fotky partiářů. Claude je opíše, aplikace je přiřadí k partiím, tahy ověří podle pravidel a doplní do PGN. Jednu partii přepíšeš na <a href="index.html">hlavní stránce</a>.</p>
+  </header>
+
+  <section class="card" aria-labelledby="hPgnIn">
+    <h2 id="hPgnIn">1. Rozlosování</h2>
+    <div class="row">
+      <button class="btn" type="button" id="pickPgn">Vybrat PGN</button>
+      <input type="file" id="pgnInput" accept=".pgn,text/plain" hidden>
+      <span id="pgnInfo"></span>
+    </div>
+    <p class="note">PGN s partiemi bez tahů, jaké vygeneruje losovací program. Podle jmen v něm se partiáře přiřadí.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hPhotos">
+    <h2 id="hPhotos">2. Fotky partiářů</h2>
+    <p class="note"><b>Foť bez podpisů:</b> přikryj je papírkem, ale poslední tah a výsledek nech vidět. Nejlépe oba partiáře jedné partie vedle sebe, každý celý, rovně a ostře. Kde se podpis přece dostal na fotku, schovej ho tady. Fotka se neuloží ani neodešle, dokud ji neprojdeš.</p>
+    <label class="check"><input type="checkbox" id="twoAll"> Na každé fotce jsou dva partiáře vedle sebe</label>
+    <div class="row">
+      <button class="btn" type="button" id="pickPhotos">Přidat fotky</button>
+      <input type="file" id="photoInput" accept="image/*" multiple hidden>
+      <button class="btn primary" type="button" id="hideBtn" hidden></button>
+      <button class="btn" type="button" id="coveredBtn" hidden>Podpisy jsou zakryté na všech</button>
+    </div>
+    <p class="status" id="photoStatus" role="status"></p>
+    <div class="photo-list" id="photoList"></div>
+  </section>
+
+  <section class="card" aria-labelledby="hRead">
+    <h2 id="hRead">3. Čtení</h2>
+    <p style="margin:0"><b>Čtení platí autor aplikace.</b> Jeden partiář ho stojí asi půl koruny, turnaj se 100 partiemi po dvou partiářích asi 110 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
+    <label class="field">Vlastní klíč k Claude API (nepovinné, začíná sk-ant, platíš pak ty)
+      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+    </label>
+    <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
+    <label class="field">Notace na partiářích
+      <select id="notation"><option value="czech">česká, slovenská (K D V S J)</option><option value="unknown">poznat samo</option><option value="english">anglická (K Q R B N)</option><option value="german">německá (K D T L S)</option><option value="polish">polská (K H W G S)</option></select>
+    </label>
+    <div class="row">
+      <button class="btn primary" type="button" id="readBtn" disabled>Přečíst partiáře</button>
+      <button class="btn" type="button" id="stopBtn" hidden>Zastavit</button>
+    </div>
+    <p class="status" id="readStatus" role="status"></p>
+    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a jeden partiář stojí odhadem 0,02 USD bez daně. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
+  </section>
+
+  <section class="card" id="looseCard" aria-labelledby="hLoose" hidden>
+    <h2 id="hLoose">Nepřiřazené partiáře</h2>
+    <p class="note">Jména ani tahy neukázaly na jedinou partii. Vyber ji podle fotky.</p>
+    <div id="loose" style="display:grid;gap:12px"></div>
+  </section>
+
+  <section class="card" id="gamesCard" aria-labelledby="hGames" hidden>
+    <h2 id="hGames">4. Partie</h2>
+    <p class="status" id="gamesInfo"></p>
+    <label class="check"><input type="checkbox" id="onlyTodo"> Jen partie, na kterých je co dělat</label>
+    <table class="games"><thead><tr><th class="rnd">Kolo</th><th>Partie</th><th>Stav</th><th></th></tr></thead><tbody id="games"></tbody></table>
+    <label class="check"><input type="checkbox" id="markUncertain" checked> Označit nejisté tahy komentářem v PGN</label>
+    <div class="row">
+      <button class="btn primary" type="button" id="downloadBtn">Stáhnout PGN s tahy</button>
+      <button class="btn" type="button" id="clearBtn">Smazat turnaj z prohlížeče</button>
+    </div>
+    <p class="note">Rozdělaná práce se ukládá v tomto prohlížeči, i fotky (už se schovanými podpisy). Až budeš hotov(a), smaž ji.</p>
+  </section>
+
+  <div class="result" id="result" hidden>
+    <section class="card" aria-labelledby="hReview">
+      <h2 id="hReview">Kontrola tahů</h2>
+      <div id="review"></div>
+      <div class="row"><button class="btn primary" type="button" id="nextBtn">Další partie k ověření</button></div>
+    </section>
+    <details class="card photos-card" open>
+      <summary>Fotky pro porovnání (klepnutím zvětšíš)</summary>
+      <div class="photos" id="photos"></div>
+    </details>
+  </div>
+
+  <section class="card" id="tipCard" aria-labelledby="hTip" hidden>
+    <h2 id="hTip">Dobrovolný příspěvek</h2>
+    <p style="margin:0" id="tipText">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
+    <div class="row" style="align-items:flex-start;gap:16px">
+      <img src="qr-prispevek.svg" alt="QR platba 10 Kč na účet 2405199619/5500" width="180" height="180" style="border-radius:8px">
+      <p class="note" style="flex:1 1 200px">QR kód načti v bankovní aplikaci. Předvyplněno je 10 Kč, částku si můžeš změnit.<br>Číslo účtu: <b style="user-select:all">2405199619/5500</b></p>
+    </div>
+  </section>
+
+  <footer>Photo-to-PGN · čtení přes Claude API (Anthropic), kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
+</main>
+
+<script src="chess.js"></script>
+<script src="anthropic-sdk.js"></script>
+<script src="scoresheet-core.js"></script>
+<script src="transcript.js"></script>
+<script src="tournament.js"></script>
+<script src="engine.js"></script>
+<script src="scoresheet-reader.js"></script>
+<script src="signatures.js"></script>
+<script src="scoresheet-review.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const say = (id, text, err) => { $(id).textContent = text || ''; $(id).className = 'status' + (err ? ' err' : ''); };
+
+  let games = [], pgnName = 'turnaj.pgn', spent = 0;
+  // photos: { id, name, blob, thumb, two, cut (0–1), ready, sheets: [{ text, game (null | index | -1 nepoužít), error }] }
+  // blob je do projití (ready) původní soubor jen v paměti; potom fotka se zakrytými podpisy, ta se ukládá a odesílá
+  let photos = [];
+  const saved = {}; // ruční práce na partii { index: stav kontroly tahů }
+  let done = [];    // výsledek partie { n (počet partiářů), sans, comments, tail, result, unsure, stopped, clash, other }, null bez partiáře, undefined čeká na výpočet
+
+  /* ---------- Uložení v prohlížeči ---------- */
+  const db = new Promise(resolve => {
+    const r = indexedDB.open('photo-to-pgn-turnaj', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => resolve(null); // bez úložiště jede dál, jen se práce neuloží
+  });
+  async function store(fn, mode) {
+    const d = await db;
+    if (!d) return undefined;
+    return new Promise((resolve, reject) => {
+      const t = d.transaction('kv', mode || 'readwrite'), r = fn(t.objectStore('kv'));
+      if (t.commit) t.commit(); // nečekat, až na zápis přijde řada za výpočtem partií
+      t.oncomplete = () => resolve(r && r.result);
+      t.onerror = t.onabort = () => reject(t.error);
+    }).catch(e => { if (mode !== 'readonly') say('gamesInfo', 'Pozor, práci se nepodařilo uložit do prohlížeče (' + (e && e.name) + '). Stránku nezavírej a stáhni PGN.', true); });
+  }
+  const save = (key, value) => store(s => s.put(value, key));
+  // Obrázek má vlastní klíč f<id> a zapisuje se jen po úpravě: přepisovat ho při každé změně přiřazení by velký turnaj položilo
+  const savePhotos = (list, image) => store(s => list.filter(p => p.ready).forEach(p => { if (image) s.put(p.blob, 'f' + p.id); s.put(Object.assign({}, p, { blob: null }), 'p' + p.id); }));
+  const savePhoto = (p, image) => savePhotos([p], image);
+
+  /* ---------- 1. Rozlosování ---------- */
+  function setPgn(text, name) {
+    games = Tournament.parse(text); pgnName = name; done = [];
+    $('pgnInfo').textContent = games.length ? name + ': ' + games.length + ' partií' : 'V souboru nejsou žádné partie.';
+  }
+  $('pickPgn').onclick = () => $('pgnInput').click();
+  $('pgnInput').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (photos.some(p => p.sheets.some(s => s.text)) && !confirm('Nahradit rozlosování? Přečtené partiáře se přiřadí znovu a ruční opravy tahů se zahodí.')) return;
+    const text = Tournament.decode(new Uint8Array(await f.arrayBuffer()));
+    setPgn(text, f.name);
+    Object.keys(saved).forEach(k => delete saved[k]);
+    store(s => s.delete(IDBKeyRange.bound('g', 'g:'))); // klíče g0–g999
+    photos.forEach(p => p.sheets.forEach(s => { s.game = null; })); savePhotos(photos);
+    closeGame(); save('pgn', { text, name: f.name });
+    matchAll();
+  });
+
+  /* ---------- 2. Fotky a podpisy ---------- */
+  const { draw, toBlob } = Signatures;
+  // Zakrytí podpisů natrvalo: původní soubor se zahodí (i s údaji z fotoaparátu)
+  async function bake(p, rot, masks) {
+    const c = await draw(p.blob, rot, masks, 4600);
+    p.blob = await toBlob(c);
+    const t = el('canvas', { width: Math.round(200 * Math.min(1, c.width / c.height)), height: Math.round(200 * Math.min(1, c.height / c.width)) });
+    t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+    p.thumb = t.toDataURL('image/jpeg', 0.7);
+    p.ready = true;
+    return savePhoto(p, true);
+  }
+  const newSheets = two => Array.from({ length: two ? 2 : 1 }, () => ({ text: '', game: null, error: '' }));
+  const waiting = () => photos.filter(p => !p.ready);
+
+  function renderPhotos() {
+    const w = waiting().length;
+    $('hideBtn').hidden = $('coveredBtn').hidden = !w;
+    $('hideBtn').textContent = 'Schovat podpisy (zbývá ' + w + ')';
+    $('photoList').replaceChildren(...photos.map((p, i) => {
+      const read = p.sheets.filter(s => s.text).length, err = p.sheets.find(s => s.error);
+      const state = !p.ready ? 'podpisy neprojité' : err ? err.error : read ? 'přečteno' : 'připraveno';
+      return el('button', { type: 'button', className: 'ph' + (p.ready ? '' : ' wait'), title: p.name, onclick: () => edit(i) },
+        p.thumb ? el('img', { src: p.thumb, alt: '' }) : el('span', { className: 'none', textContent: 'schovat podpisy' }),
+        el('b', { textContent: p.name }), el('small', { className: err ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
+    }));
+    updateRead();
+  }
+  $('pickPhotos').onclick = () => $('photoInput').click();
+  $('photoInput').addEventListener('change', e => {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ať prohlížeč rozdělaný turnaj sám nesmaže
+    let id = Math.max(0, ...photos.map(p => p.id));
+    for (const f of e.target.files) photos.push({ id: ++id, name: f.name, blob: f, two: $('twoAll').checked, cut: 0.5, ready: false, sheets: newSheets($('twoAll').checked) });
+    e.target.value = '';
+    say('photoStatus'); renderPhotos();
+  });
+  $('twoAll').addEventListener('change', e => { waiting().forEach(p => { p.two = e.target.checked; p.sheets = newSheets(p.two); }); renderPhotos(); });
+  $('hideBtn').onclick = () => edit(photos.findIndex(p => !p.ready));
+  $('coveredBtn').onclick = async () => {
+    const list = waiting();
+    if (!confirm('Opravdu není na žádné ze zbývajících fotek (' + list.length + ') vidět podpis? Odešlou se tak, jak jsou.')) return;
+    $('coveredBtn').disabled = $('hideBtn').disabled = true;
+    let bad = 0;
+    for (const [i, p] of list.entries()) {
+      say('photoStatus', 'Připravuji fotku ' + (i + 1) + ' z ' + list.length + '…');
+      try { await bake(p, 0, []); } catch (e) { bad++; }
+    }
+    $('coveredBtn').disabled = $('hideBtn').disabled = false;
+    say('photoStatus', bad ? bad + ' fotek nejde otevřít, odeber je.' : '', bad); renderPhotos();
+  };
+
+  function edit(i) {
+    const p = photos[i];
+    if (!p) { Signatures.close(); return; }
+    Signatures.edit({
+      blob: p.blob, two: p.two, cut: p.cut,
+      title: 'Schovat podpisy: ' + p.name + ' (' + (i + 1) + ' z ' + photos.length + ')',
+      okText: waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo',
+      onOk: async ({ rot, masks, two, cut }) => {
+        const other = two !== p.two || (two && cut !== p.cut) || rot;
+        if (other && p.sheets.some(s => s.text) && !confirm('Fotka už je přečtená. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return false;
+        if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); }
+        try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
+        renderPhotos();
+        if (other) matchAll();
+        edit(photos.findIndex(q => !q.ready));
+        return true;
+      },
+      onDrop: () => {
+        if (p.sheets.some(s => s.text) && !confirm('Odebrat fotku i s přečtenými tahy?')) return;
+        photos = photos.filter(q => q !== p); store(s => { s.delete('f' + p.id); return s.delete('p' + p.id); });
+        Signatures.close(); renderPhotos(); matchAll();
+      }
+    });
+  }
+
+  /* ---------- 3. Čtení ---------- */
+  const KEY = 'photo-to-pgn-key';
+  try { const k = localStorage.getItem(KEY); if (k) { $('apiKey').value = k; $('rememberKey').checked = true; } } catch (e) { /* bez úložiště */ }
+  function saveKey() {
+    try { if ($('rememberKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY, $('apiKey').value.trim()); else localStorage.removeItem(KEY); } catch (e) { /* bez úložiště */ }
+  }
+  $('apiKey').addEventListener('change', saveKey); $('rememberKey').addEventListener('change', saveKey);
+
+  // Apps Script autora (scripts/opravy-apps-script.gs), stejná adresa jako FEEDBACK_URL ve web/index.html
+  const SHARED_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
+  const ownKey = () => $('apiKey').value.trim(); // bez vlastního klíče se čte klíčem autora
+  $('apiKey').addEventListener('input', () => updateRead());
+  let controller = null, sharedCount = 0;
+  const unread = () => photos.filter(p => p.ready).flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => !x.s.text);
+  function updateRead() {
+    const n = unread().length;
+    $('readBtn').disabled = !n || !games.length || !!controller;
+    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownKey() ? ', asi ' + (n * 0.022).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(n * 0.55) + ' Kč)') : '');
+    $('stopBtn').hidden = !controller;
+  }
+  // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
+  const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
+  $('readBtn').onclick = async () => {
+    const apiKey = ownKey(), shared = !apiKey;
+    saveKey();
+    controller = new AbortController(); updateRead();
+    const queue = unread(), total = queue.length, signal = controller.signal;
+    let ok = 0, bad = 0, fatal = '', urgent = null; // null = na pokračování přes denní limit se ještě neptalo
+    const progress = () => say('readStatus', 'Přečteno ' + ok + ' z ' + total + (bad ? ', nepovedlo se ' + bad : '') + '.' + (shared ? '' : ' Zatím ' + spent.toFixed(2) + ' USD.'));
+    progress();
+    await Promise.all(Array.from({ length: 4 }, async () => { // čtyři najednou, ať se nenarazí na limit API
+      for (let job; !signal.aborted && (job = queue.shift());) {
+        const { p, s, k } = job;
+        try {
+          const img = await ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
+          const r = shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: img.data, urgent: !!urgent, signal }) }
+            : await ScoresheetReader.readSheet({ apiKey, image: img.data, prompt: Transcript.PROMPT, signal });
+          spent += r.cost || 0; save('spent', spent);
+          if (!Transcript.parse(r.text).plies.length) throw new Error('na fotce nejsou žádné tahy');
+          s.text = r.text; s.error = ''; ok++;
+        } catch (e) {
+          if (signal.aborted) break;
+          if (e.limit && (urgent === null ? (urgent = ScoresheetReader.askUrgent()) : urgent)) { queue.unshift(job); continue; }
+          s.error = e.message; bad++;
+          if (e.fatal) { fatal = e.message; controller.abort(); }
+        }
+        if (photos.includes(p) && p.sheets.includes(s)) { savePhoto(p); renderPhotos(); if (s.text) matchAll(); }
+        progress();
+      }
+    }));
+    controller = null; renderPhotos();
+    say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
+    if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedCount * 0.55) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
+  };
+  $('stopBtn').onclick = () => controller && controller.abort();
+
+  /* ---------- 4. Přiřazení a partie ---------- */
+  const allReads = () => photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text);
+  function readOf(s) { // přepis -> půltahy a hlavička
+    const t = Transcript.parse(s.text), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
+    plies.forEach(p => { p.trusted = true; });
+    if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
+    return { headers: t.headers, plies, game: s.game };
+  }
+  const sheetsOf = g => allReads().filter(x => x.s.game === g);
+  function gameData(g) {
+    const r = sheetsOf(g).map(x => readOf(x.s)), a = r[0], b = r[1], official = games[g].result;
+    const results = r.map(x => Scoresheet.normResult(x.headers.result)).filter(v => v !== '*');
+    return { headers: { white: games[g].white, black: games[g].black, round: games[g].round, result: official !== '*' ? official : results[0] || '' },
+      notation: $('notation').value, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies) : a.plies, notes: '', n: r.length,
+      clash: !!b && Tournament.agreement(a.plies, b.plies) !== null && Tournament.agreement(a.plies, b.plies) < 0.2,
+      other: results.find(v => v !== (official !== '*' ? official : results[0])) || '' };
+  }
+  // Výsledek z kontroly tahů (ruční opravy i motor), jinak jen podle pravidel
+  const hidden = ScoresheetReview.create(document.createElement('div'), {});
+  // Uloží výsledek partie; state jen když na ní někdo pracoval
+  function remember(g, rev, d, state) {
+    const st = rev.getStats();
+    done[g] = { n: d.n, sans: rev.getSans(), comments: rev.getComments(), tail: rev.getRest(), result: rev.getHeaders().result, unsure: st.flagged, stopped: st.stopped, clash: d.clash, other: state ? '' : d.other };
+    if (state) saved[g] = state;
+    save('g' + g, { state, done: done[g] });
+  }
+  // Partii přibyl nebo ubyl partiář: spočítat znovu; ruční opravy zůstanou a použijí se na nové čtení
+  function forget(g) {
+    done[g] = undefined;
+    save('g' + g, { state: saved[g] });
+    if (g === open) openGame(g);
+  }
+  // Jedna partie se počítá desetiny sekundy: po jedné na pozadí, ať stránka nezamrzne
+  let computing = false;
+  async function compute() {
+    if (computing) return;
+    computing = true;
+    for (let g; (g = games.findIndex((_, i) => done[i] === undefined)) >= 0;) {
+      if (sheetsOf(g).length) { const d = gameData(g); hidden.load(d, saved[g]); remember(g, hidden, d, saved[g]); } else done[g] = null;
+      if (rows[g] && rows[g].isConnected) { const tr = row(g); rows[g].replaceWith(tr); rows[g] = tr; }
+      renderInfo();
+      await new Promise(ok => setTimeout(ok));
+    }
+    computing = false; renderGames();
+  }
+  function matchAll() {
+    if (games.length) {
+      const list = allReads(), n = games.map(() => 0), moved = new Set();
+      Tournament.assign(games, list.map(x => readOf(x.s))).forEach((g, i) => { if (g !== list[i].s.game) { list[i].s.game = g; moved.add(list[i].p); } if (g >= 0) n[g]++; });
+      if (moved.size) savePhotos([...moved]);
+      n.forEach((k, g) => { if (!k) { done[g] = null; if (g === open) closeGame(); } else if (done[g] === null || (done[g] && done[g].n !== k)) forget(g); });
+      compute();
+    }
+    renderGames();
+  }
+  const label = g => games[g].white + ' – ' + games[g].black;
+  function state(g) {
+    const d = done[g];
+    if (d === undefined) return ['počítám…', false, false];
+    if (!d) return ['chybí partiář', false, false];
+    if (d.clash) return ['partiáře se neshodují, zkontroluj přiřazení', true, true];
+    if (d.other) return ['výsledek nesedí (' + d.result + ' × ' + d.other + ')', true, true]; // dokud partii někdo neotevře a neopraví
+    if (!d.sans.length) return ['nepřečteno, oprav 1. tah', true, true];
+    if (d.stopped >= 0) return ['zastaveno u ' + (Math.floor(d.stopped / 2) + 1) + '. tahu', true, true];
+    if (d.unsure) return ['k ověření ' + d.unsure, true, true];
+    return ['bez nejistot, ' + d.sans.length + ' půltahů' + (d.n < 2 ? ', jen 1 partiář' : '') + (d.result === '*' && games[g].result === '*' ? ', chybí výsledek' : ''), d.result === '*' && games[g].result === '*', false];
+  }
+  function renderInfo() {
+    const st = games.map((_, g) => state(g)), wait = games.filter((_, g) => done[g] === undefined).length, have = games.filter((_, g) => done[g] !== null).length;
+    say('gamesInfo', 'Partiář má ' + have + ' z ' + games.length + ' partií, z toho k ověření ' + st.filter(s => s[1]).length + (wait ? ', počítá se ještě ' + wait : '') + '.');
+    $('downloadBtn').disabled = !!wait;
+  }
+  let rows = []; // řádek tabulky podle partie; při výpočtu se mění jen ten hotový, ať klepnutí nemine tlačítko
+  function row(i) {
+    const st = state(i);
+    return el('tr', { className: i === open ? 'cur' : '' }, el('td', { className: 'rnd', textContent: games[i].round }), el('td', { textContent: label(i) }),
+      el('td', { className: st[2] ? 'warn' : '', textContent: st[0] }),
+      el('td', {}, done[i] ? el('button', { type: 'button', className: 'btn', textContent: 'Otevřít', ariaLabel: 'Otevřít ' + label(i), onclick: () => openGame(i, true) }) : ''));
+  }
+  function renderGames() {
+    $('gamesCard').hidden = !games.length;
+    renderInfo();
+    rows = games.map((_, i) => (!$('onlyTodo').checked || state(i)[1] ? row(i) : null));
+    $('games').replaceChildren(...rows.filter(Boolean));
+    renderLoose();
+    updateRead();
+  }
+  $('onlyTodo').onchange = renderGames;
+
+  const urls = []; // obrázky otevřené partie a nepřiřazených partiářů
+  async function sheetImg(x, group) {
+    const url = URL.createObjectURL(await sheetBlob(x.p, x.k));
+    urls.push({ group, url });
+    return el('img', { src: url, alt: 'Partiář z fotky ' + x.p.name });
+  }
+  const freeUrls = group => urls.filter(u => u.group === group).forEach(u => { URL.revokeObjectURL(u.url); urls.splice(urls.indexOf(u), 1); });
+  function gameSelect(x) {
+    const n = {};
+    allReads().forEach(y => { n[y.s.game] = (n[y.s.game] || 0) + 1; });
+    const s = el('select', { ariaLabel: 'Partie k fotce ' + x.p.name }, x.s.game == null ? el('option', { value: '', textContent: 'Vyber partii…' }) : '', el('option', { value: '-1', textContent: 'Nepoužít' }));
+    games.forEach((g, i) => { if (i === x.s.game || (n[i] || 0) < Tournament.SHEETS_PER_GAME) s.append(el('option', { value: i, textContent: g.round + '  ' + label(i) })); });
+    s.value = x.s.game == null ? '' : x.s.game;
+    s.onchange = () => {
+      const old = x.s.game;
+      x.s.game = s.value === '' ? null : +s.value; savePhoto(x.p);
+      // přesunutý partiář: opravy tahů v původní partii patřily k němu
+      if (old != null && old >= 0) { delete saved[old]; if (sheetsOf(old).length) forget(old); }
+      if (x.s.game != null && x.s.game >= 0) forget(x.s.game);
+      matchAll();
+    };
+    return s;
+  }
+  let looseKey = '';
+  async function renderLoose() {
+    const list = games.length ? allReads().filter(x => x.s.game == null) : [];
+    $('looseCard').hidden = !list.length;
+    const key = list.map(x => x.p.id + '.' + x.k).join() + '|' + allReads().map(x => x.s.game).join();
+    if (key === looseKey) return;
+    looseKey = key; freeUrls('loose');
+    const rows = await Promise.all(list.slice(0, 20).map(async x => {
+      const h = readOf(x.s).headers;
+      return el('div', { className: 'loose' }, await sheetImg(x, 'loose'), el('div', {}, el('span', { textContent: x.p.name + ' – přečteno: ' + (h.white || '?') + ' – ' + (h.black || '?') }), gameSelect(x)));
+    }));
+    if (key === looseKey) $('loose').replaceChildren(...rows, list.length > 20 ? 'a dalších ' + (list.length - 20) : '');
+  }
+
+  let open = -1, openData = null;
+  const review = ScoresheetReview.create($('review'), { czech: true, engine: ChessEngine, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); renderGames(); } } });
+  function closeGame() { open = -1; $('result').hidden = true; }
+  async function openGame(g, scroll) {
+    open = g;
+    const d = gameData(g);
+    openData = d;
+    review.load(d, saved[g]);
+    $('hReview').textContent = 'Kontrola tahů: ' + (games[g].round ? games[g].round + ' ' : '') + label(g);
+    $('result').hidden = false;
+    renderGames();
+    if (scroll) $('result').scrollIntoView({ block: 'start' });
+    freeUrls('open');
+    const kids = [];
+    for (const x of sheetsOf(g)) {
+      const img = await sheetImg(x, 'open'); img.onclick = () => img.classList.toggle('big');
+      kids.push(img, el('label', { className: 'field' }, 'Patří k partii', gameSelect(x)));
+    }
+    if (open === g) $('photos').replaceChildren(...kids);
+  }
+  $('nextBtn').onclick = () => {
+    for (let k = 1; k <= games.length; k++) { const g = (open + k) % games.length; if (state(g)[1] && g !== open) { openGame(g, true); return; } }
+    $('gamesCard').scrollIntoView({ block: 'start' });
+  };
+  $('notation').addEventListener('change', () => { save('notation', $('notation').value); done.forEach((d, g) => { if (d) forget(g); }); matchAll(); });
+
+  $('downloadBtn').onclick = () => {
+    const out = done.map(d => (d ? Object.assign({}, d, $('markUncertain').checked ? {} : { comments: null }) : null));
+    const a = el('a', { href: URL.createObjectURL(new Blob([Tournament.build(games, out)], { type: 'application/x-chess-pgn' })), download: pgnName.replace(/\.pgn$/i, '') + '-s-tahy.pgn' });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  $('clearBtn').onclick = async () => {
+    if (!confirm('Smazat z prohlížeče rozlosování, fotky, přečtené tahy i opravy? Vrátit to nejde. PGN si nejdřív stáhni.')) return;
+    if (controller) controller.abort();
+    await store(s => s.clear()); location.reload();
+  };
+  // Neprojité fotky se neukládají (jsou na nich podpisy), zavřením stránky zmizí
+  addEventListener('beforeunload', e => { if (controller || waiting().length) e.preventDefault(); });
+
+  /* ---------- Obnovení rozdělané práce ---------- */
+  (async () => {
+    const keys = await store(s => s.getAllKeys(), 'readonly') || [], values = await store(s => s.getAll(), 'readonly') || [];
+    if (keys.includes('pgn')) { const v = values[keys.indexOf('pgn')]; setPgn(v.text, v.name); }
+    keys.forEach((k, i) => {
+      const v = values[i];
+      if (k === 'pgn') return;
+      if (k === 'spent') spent = v;
+      else if (k === 'notation') $('notation').value = v;
+      else if (k[0] === 'p') photos.push(Object.assign(v, { blob: values[keys.indexOf('f' + v.id)] }));
+      else if (k[0] === 'g') { done[k.slice(1)] = v.done; if (v.state) saved[k.slice(1)] = v.state; }
+    });
+    photos.sort((a, b) => a.id - b.id);
+    renderPhotos(); matchAll();
+  })();
+})();
+</script>
+</body>
+</html>

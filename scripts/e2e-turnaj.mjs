@@ -1,0 +1,216 @@
+// Zkouška stránky turnaje (web/turnaj.html) a čtení přes Claude klíčem autora na hlavní stránce v prohlížeči: umělé fotky, odpověď Claude API je napodobená.
+// Hlavně hlídá, že se podpis nikdy neodešle ani neuloží.
+// Spuštění: node scripts/e2e-turnaj.mjs [složka pro snímky]
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { join, extname } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const outDir = process.argv[2] || 'scripts/out';
+mkdirSync(outDir, { recursive: true });
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml' };
+const server = createServer((req, res) => {
+  const p = join('web', decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  if (!existsSync(p)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'content-type': TYPES[extname(p)] || 'application/octet-stream' });
+  res.end(readFileSync(p));
+}).listen(0);
+const check = (cond, msg) => { if (!cond) { console.error('CHYBA: ' + msg); process.exitCode = 1; } else console.log('ok  ' + msg); };
+
+const OPERA = 'e4 e5 Jf3 d6 d4 Sg4 dxe5 Sxf3 Dxf3 dxe5 Sc4 Jf6 Db3 De7 Jc3 c6 Sg5 b5 Jxb5 cxb5 Sxb5+ Jbd7 0-0-0 Vd8 Vxd7 Vxd7 Vd1 De6 Sxd7+ Jxd7 Db8+ Jxb8 Vd8#'.split(' ');
+const SPANISH = 'e4 e5 Jf3 Jc6 Sb5 a6 Sa4 Jf6 0-0 Se7 Ve1 b5 Sb3 d6 c3 0-0 h3 Jb8 d4 Jbd7'.split(' ');
+const reply = (w, b, moves, result) => '```\nBílý: ' + w + '\nČerný: ' + b + '\nTurnaj:\nDatum:\nVýsledek: ' + result + moves.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), '') + '\n```';
+const PGN = [['Máslo, Daniel', 'Jansa, Vlastimil'], ['Řeháček, Jan', 'Novák, David'], ['Wichs, Jakub', 'Přibyl, Jakub']]
+  .map(([w, b], i) => `[Event "Rapid"]\r\n[Site ""]\r\n[Date "2026.??.??"]\r\n[Round "1.${i + 1}"]\r\n[White "${w}"]\r\n[Black "${b}"]\r\n[Result "*"]\r\n[WhiteFideId "57${i}"]\r\n[ECO "A00"]\r\n[PlyCount "0"]\r\n\r\n*\r\n`).join('\r\n');
+
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, acceptDownloads: true });
+let page = await context.newPage();
+const errors = [];
+let refuse = false; const asked = [];
+const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => { asked.push(d.message()); return refuse ? d.dismiss() : d.accept(); }); };
+watch(page);
+// „Fotka“: barva pozadí každé části řekne, který partiář to je, červené pruhy jsou podpisy
+const photo = (colors, signs = true) => page.evaluate(([colors, signs]) => {
+  const c = document.createElement('canvas'); c.width = 800 * colors.length; c.height = 1000;
+  const x = c.getContext('2d');
+  colors.forEach((f, i) => { x.fillStyle = f; x.fillRect(800 * i, 0, 800, 1000); if (signs) { x.fillStyle = '#f00'; x.fillRect(800 * i + 500, 700, 200, 60); } });
+  return c.toDataURL('image/png').split(',')[1];
+}, [colors, signs]);
+const at = async b64 => page.evaluate(async b => { // barva v levém horním rohu a počet červených bodů
+  const i = new Image(); i.src = 'data:image/jpeg;base64,' + b; await i.decode();
+  const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d'); x.drawImage(i, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data; let red = 0;
+  for (let k = 0; k < d.length; k += 4) if (d[k] > 180 && d[k + 1] < 90 && d[k + 2] < 90) red++;
+  return { red, w: c.width, h: c.height, key: [d[40 * 4], d[40 * 4 + 1], d[40 * 4 + 2]].map(v => (v > 220 ? 'f' : '8')).join('') };
+}, b64);
+// podle barvy pozadí: co „Claude“ přečte
+const ANSWERS = { fff: reply('Maslo D.', 'JANSA', OPERA, '1-0'), f8f: reply('xx', 'Jansa', OPERA, '1-0'), '8ff': reply('Řeháček', 'Novák', SPANISH, '1/2-1/2'), ff8: reply('???', '???', SPANISH.slice(0, 6), '') };
+const sent = []; let broken = false;
+await context.route('https://api.anthropic.com/**', async route => {
+  const b = JSON.parse(route.request().postData()), img = b.messages[0].content.find(c => c.type === 'image'), info = await at(img.source.data);
+  if (broken) { await route.fulfill({ status: 401, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: '{"type":"error","error":{"type":"authentication_error","message":"x"}}' }); return; }
+  sent.push({ info, model: b.model });
+  const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify(Object.assign({ type }, data))}\n\n`;
+  await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' }, body:
+    ev('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: b.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 5000, output_tokens: 1 } } }) +
+    ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) + ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: ANSWERS[info.key] || '' } }) + ev('content_block_stop', { index: 0 }) +
+    ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1000 } }) + ev('message_stop', {}) });
+});
+
+const url = `http://localhost:${server.address().port}/turnaj.html`;
+await page.goto(url);
+await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
+await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
+const file = async (name, colors, signs) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await photo(colors, signs), 'base64') });
+await page.setInputFiles('#photoInput', [await file('stul-1.png', ['#ffffff', '#ff80ff']), await file('stul-2.png', ['#80ffff']), await file('stul-3.png', ['#ffff80'], false)]);
+check(await page.isDisabled('#readBtn'), 'neprojité fotky nejdou odeslat');
+const stored = () => page.evaluate(() => new Promise(ok => { const r = indexedDB.open('photo-to-pgn-turnaj'); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result.filter(k => (k[0] === 'p' && k !== 'pgn') || k[0] === 'f').length); }; }; }));
+check(await stored() === 0, 'neprojité fotky se neukládají');
+
+// Schování podpisů: táhnout obdélník přes podpis
+const drag = async (x0, y0, x1, y1) => {
+  const b = await page.locator('#stage canvas').boundingBox();
+  await page.mouse.move(b.x + b.width * x0, b.y + b.height * y0); await page.mouse.down();
+  await page.mouse.move(b.x + b.width * (x0 + x1) / 2, b.y + b.height * (y0 + y1) / 2); await page.mouse.move(b.x + b.width * x1, b.y + b.height * y1); await page.mouse.up();
+};
+await page.click('#hideBtn');
+await page.waitForSelector('#okBtn:not([disabled])');
+await page.check('#two');
+await drag(0.29, 0.68, 0.46, 0.78);
+await drag(0.79, 0.68, 0.96, 0.78);
+await drag(0.1, 0.1, 0.2, 0.2);
+await page.locator('.mask').nth(2).click();
+check(await page.locator('.mask').count() === 2, 'klepnutím se obdélník zruší');
+await page.screenshot({ path: join(outDir, 'turnaj-podpisy.png') });
+await page.click('#okBtn');
+await page.waitForFunction(() => /stul-2/.test(document.querySelector('#hEditor').textContent) && !document.querySelector('#okBtn').disabled);
+await page.click('#rotBtn'); await page.waitForSelector('#okBtn:not([disabled])'); // podpis po otočení doprava: x = 1 − y
+await drag(0.22, 0.60, 0.32, 0.90);
+await page.click('#okBtn');
+await page.waitForFunction(() => /stul-3/.test(document.querySelector('#hEditor').textContent) && !document.querySelector('#okBtn').disabled);
+await page.click('#editor button[type=submit]');
+await page.click('#coveredBtn');
+await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+check(await stored() === 6, 'projité fotky se uloží');
+
+// Čtení: špatný klíč nechá fotky k dalšímu pokusu
+await page.fill('#apiKey', 'sk-ant-test');
+broken = true;
+await page.click('#readBtn');
+await page.waitForSelector('#readStatus.err');
+broken = false;
+check(/\(4,/.test(await page.textContent('#readBtn')), 'po chybě zůstanou všechny partiáře k přečtení');
+await page.click('#readBtn');
+await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+check(sent.length === 4 && sent.every(s => s.model === 'claude-sonnet-5-6'), 'každý partiář zvlášť v jednom dotazu');
+check(sent.every(s => s.info.red === 0), 'žádný podpis se neodeslal');
+check(sent.filter(s => s.info.w === 800 && s.info.h === 1000).length === 3 && sent.some(s => s.info.w === 1000 && s.info.h === 800), 'společná fotka rozříznutá, otočená otočená');
+
+// Přiřazení: oba listy 1. partie, 2. partie podle jmen, třetí čeká na člověka
+const settled = () => page.waitForFunction(() => document.querySelector('#gamesInfo').textContent && !/počítá/.test(document.querySelector('#gamesInfo').textContent));
+await settled();
+const rows = () => page.$$eval('#games tr', t => t.map(r => r.children[2].textContent));
+check((await rows())[0].startsWith('bez nejistot, 33') && !(await rows())[1].startsWith('chybí') && (await rows())[2] === 'chybí partiář', 'partiáře přiřazené: ' + (await rows()).join(' | '));
+await page.waitForSelector('.loose img');
+check(await page.locator('.loose').count() === 1, 'nejistý partiář čeká na výběr');
+await page.screenshot({ path: join(outDir, 'turnaj.png'), fullPage: true });
+await page.selectOption('.loose select', '2');
+await page.waitForFunction(() => document.querySelector('#looseCard').hidden);
+await settled();
+check((await rows())[2] !== 'chybí partiář', 'ručně vybraná partie');
+
+// Kontrola tahů: opravit výsledek a potvrdit tah; po znovunačtení stránky práce zůstane
+await page.click('#games tr:nth-child(3) button');
+await page.waitForSelector('#photos img');
+await page.locator('#review .ss-head select').selectOption('0-1');
+await page.click('.ss-mv[aria-label^="3. černý"]');
+await page.click('text=Tah je správně');
+await page.waitForTimeout(3000); // motor dopočítá a uloží
+await page.screenshot({ path: join(outDir, 'turnaj-kontrola.png'), fullPage: true });
+await page.close();
+page = await context.newPage(); watch(page);
+await page.goto(url);
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3);
+await settled();
+const [d] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
+const pgn = readFileSync(await d.path(), 'utf8');
+check(d.suggestedFilename() === 'rapid-s-tahy.pgn' && (pgn.match(/\[Event /g) || []).length === 3, 'po znovunačtení se stáhne celý turnaj');
+check(pgn.includes('Rd8# 1-0') && pgn.includes('[White "Máslo, Daniel"]') && pgn.includes('[WhiteFideId "570"]'), '1. partie s tahy a původní hlavičkou');
+check(/\[Round "1\.2"\][^]*?\[Result "1\/2-1\/2"\][^]*?\[Round "1\.3"\][^]*?\[Result "0-1"\][^]*3\. Bb5 a6[^]*0-1\s*$/.test(pgn), 'výsledky z partiáře i z ruční opravy');
+await page.setViewportSize({ width: 390, height: 844 });
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'na telefonu nic nepřetéká do strany');
+await page.screenshot({ path: join(outDir, 'turnaj-mobil.png'), fullPage: true });
+await page.click('.ph >> nth=0'); await page.waitForSelector('#okBtn:not([disabled])');
+await page.screenshot({ path: join(outDir, 'turnaj-mobil-podpisy.png') });
+await page.click('#editor button[type=submit]');
+await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('#pgnInfo').textContent);
+check(await stored() === 0, 'smazání turnaje smaže i fotky');
+
+// Čtení přes Claude klíčem autora (Apps Script)
+const shared = []; let answer = '{"error":{"code":"stop"}}';
+await context.route('https://script.google.com/**', async route => {
+  const b = JSON.parse(route.request().postData()), info = await at(b.claude);
+  shared.push({ info, keys: Object.keys(b).join(), urgent: b.urgent });
+  await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: (answer !== 'limit' && answer) || (answer === 'limit' && !b.urgent && '{"error":{"code":"limit"}}') || JSON.stringify({ text: ANSWERS[info.key] }) });
+});
+await page.setViewportSize({ width: 1200, height: 900 });
+// turnaj bez vlastního klíče
+const direct = sent.length;
+await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
+await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
+await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false)]);
+await page.click('#coveredBtn');
+await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+check(/\(2, autora to bude stát asi 2 Kč\)/.test(await page.textContent('#readBtn')), 'tlačítko ukáže cenu');
+await page.click('#readBtn');
+await page.waitForSelector('#readStatus.err');
+check(/vyčerpaný/.test(await page.textContent('#readStatus')), 'vyčerpané denní maximum turnaj oznámí');
+answer = 'limit'; asked.length = 0; // limit naplněný, uživatel potvrdí, že to nutně potřebuje
+await page.click('#readBtn');
+await page.waitForSelector('#tipCard:not([hidden])');
+check(asked.length === 1 && /nutně potřebuješ/.test(asked[0]) && /Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'přes naplněný limit se zeptá jednou a dočte všechno');
+await settled();
+check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
+check(sent.length === direct && /Přečtené partiáře: 2\. Autora to stálo asi 2 Kč/.test(await page.textContent('#tipText')), 'bez klíče platí autor a stránka ukáže kolik');
+await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
+shared.length = 0; answer = 'limit'; refuse = true;
+// hlavní stránka, společná fotka dvou partiářů
+await page.goto(url.replace('turnaj.html', 'index.html'));
+await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
+await page.click('#sharedBtn:not([disabled])');
+await page.waitForSelector('#okBtn:not([disabled])');
+await page.click('#editor button[type=submit]');
+check(!shared.length && await page.isEnabled('#sharedBtn'), 'zavřené okno podpisů nic neodešle');
+await page.click('#sharedBtn');
+await page.waitForSelector('#okBtn:not([disabled])');
+await page.check('#two');
+await drag(0.29, 0.68, 0.46, 0.78);
+await drag(0.79, 0.68, 0.96, 0.78);
+await page.click('#okBtn');
+await page.waitForSelector('#status.err');
+check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'odmítnuté pokračování přes limit nic nečte');
+refuse = false;
+answer = '{"error":{"code":"stop"}}'; asked.length = 0;
+await page.click('#sharedBtn');
+await page.waitForFunction(() => /vyčerpaný/.test(document.querySelector('#status').textContent));
+check(!asked.length, 'po denním maximu se pokračování nenabízí');
+answer = 'limit';
+await page.click('#sharedBtn');
+await page.waitForSelector('#tipCard:not([hidden])');
+check(shared.length === 5 && shared.filter(s => s.urgent).length === 2 && shared.every(s => s.info.red === 0 && s.keys === 'claude,urgent'), 'přes server autora jde každý partiář zvlášť a bez podpisu');
+check((await page.inputValue('#pgnOut')).includes('Rd8# 1-0') && await page.locator('.shot').count() === 2, 'partie přečtená klíčem autora, obě fotky k porovnání');
+check(await page.evaluate(() => { const i = document.querySelector('#tipCard img'); return i.decode().then(() => i.naturalWidth > 0); }), 'QR kód se zobrazí');
+await page.locator('#tipCard').screenshot({ path: join(outDir, 'prispevek.png') });
+await page.click('#sharedBtn');
+await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent));
+check(shared.length === 5, 'přečtený partiář se neplatí znovu');
+await page.setViewportSize({ width: 390, height: 844 });
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hlavní stránka na telefonu nepřetéká');
+await page.screenshot({ path: join(outDir, 'hlavni-mobil.png'), fullPage: true });
+check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.join(' | ') : ''));
+await browser.close();
+server.close();
