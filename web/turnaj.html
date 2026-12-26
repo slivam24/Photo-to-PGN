@@ -142,6 +142,18 @@ a { color: var(--accent); }
     <h2 id="hGames">4. Partie</h2>
     <p class="status" id="gamesInfo"></p>
     <label class="check"><input type="checkbox" id="onlyTodo"> Jen partie, na kterých je co dělat</label>
+    <details id="fillBox" hidden>
+      <summary>Vyplnit turnaj, datum a kolo hromadně</summary>
+      <form id="fillForm" style="display:grid;gap:12px;margin-top:12px">
+        <label class="field">Turnaj <input type="text" id="fillEvent" autocomplete="off"></label>
+        <label class="field">Datum <input type="text" id="fillDate" autocomplete="off" placeholder="5. 1. 2027"></label>
+        <label class="field">Kolo <input type="text" id="fillRound" autocomplete="off"></label>
+        <label class="check"><input type="checkbox" id="fillNew" checked> Jen partie, které ještě nemají kolo</label>
+        <div class="row"><button class="btn" type="submit">Vyplnit u partií</button></div>
+        <p class="status" id="fillStatus" role="status"></p>
+        <p class="note">Přepíše i to, co se přečetlo z partiáře. Prázdné políčko nic nezmění. Víc kol: vyplň první kolo, přidej a přečti fotky dalšího kola a vyplň znovu.</p>
+      </form>
+    </details>
     <table class="games"><thead><tr><th class="rnd">Kolo</th><th>Partie</th><th>Stav</th><th></th></tr></thead><tbody id="games"></tbody></table>
     <label class="check"><input type="checkbox" id="markUncertain" checked> Označit nejisté tahy komentářem v PGN</label>
     <div class="row">
@@ -200,6 +212,7 @@ a { color: var(--accent); }
   // blob je do projití (ready) původní soubor jen v paměti; potom fotka se zakrytými podpisy, ta se ukládá a odesílá
   let photos = [];
   const saved = {}; // ruční práce na partii { index: stav kontroly tahů }
+  const filled = {}; // hromadně vyplněná hlavička { index: { event, date, round } }
   let done = [];    // výsledek partie { n (počet partiářů), sans, comments, tail, result, headers, unsure, stopped, clash, other }, null bez partiáře, undefined čeká na výpočet
 
   /* ---------- Uložení v prohlížeči ---------- */
@@ -237,7 +250,7 @@ a { color: var(--accent); }
     if (!Tournament.parse(text).length) { alert('V souboru ' + f.name + ' nejsou žádné partie.'); return; }
     if (photos.some(p => p.sheets.some(s => s.text)) && !confirm('Použít tohle rozlosování? Přečtené partiáře se přiřadí znovu a ruční opravy tahů i hlaviček se zahodí.')) return;
     setPgn(text, f.name);
-    Object.keys(saved).forEach(k => delete saved[k]);
+    [saved, filled].forEach(o => Object.keys(o).forEach(k => delete o[k]));
     store(s => s.delete(IDBKeyRange.bound('g', 'g:'))); // klíče g0–g999
     photos.forEach(p => p.sheets.forEach(s => { s.game = null; })); savePhotos(photos);
     closeGame(); save('pgn', { text, name: f.name });
@@ -392,6 +405,7 @@ a { color: var(--accent); }
     const longest = k => r.map(x => x.headers[k] || '').sort((p, q) => q.length - p.length)[0];
     const head = own ? { white: longest('white'), black: longest('black'), event: longest('event'), date: r.map(x => x.headers.date || '').sort((p, q) => (Scoresheet.normDate(p) === '????.??.??') - (Scoresheet.normDate(q) === '????.??.??'))[0] }
       : { white: games[g].white, black: games[g].black, round: games[g].round };
+    Object.assign(head, filled[g]);
     return { headers: Object.assign(head, { result: official !== '*' ? official : results[0] || '' }),
       notation: $('notation').value, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies) : a.plies, notes: '', n: r.length,
       clash: !!b && Tournament.different(a.plies, b.plies),
@@ -404,12 +418,13 @@ a { color: var(--accent); }
     const st = rev.getStats();
     done[g] = { n: d.n, sans: rev.getSans(), comments: rev.getComments(), tail: rev.getRest(), result: rev.getHeaders().result, headers: rev.getHeaders(), unsure: st.flagged, stopped: st.stopped, clash: d.clash, other: state ? '' : d.other };
     if (state) saved[g] = state;
-    save('g' + g, { state, done: done[g] });
+    saveGame(g);
   }
+  const saveGame = g => save('g' + g, { state: saved[g], done: done[g], filled: filled[g] });
   // Partii přibyl nebo ubyl partiář: spočítat znovu; ruční opravy zůstanou a použijí se na nové čtení
   function forget(g) {
     done[g] = undefined;
-    save('g' + g, { state: saved[g] });
+    saveGame(g);
     if (g === open) openGame(g);
   }
   // Jedna partie se počítá desetiny sekundy: po jedné na pozadí, ať stránka nezamrzne
@@ -433,7 +448,7 @@ a { color: var(--accent); }
       const n = games.map(() => 0), moved = new Set();
       found.forEach((g, i) => { if (g !== list[i].s.game) { list[i].s.game = g; moved.add(list[i].p); } if (g >= 0) n[g]++; });
       if (moved.size) savePhotos([...moved]);
-      n.forEach((k, g) => { if (!k) { if (own && done[g] !== null) { delete saved[g]; store(s => s.delete('g' + g)); } done[g] = null; if (g === open) closeGame(); } else if (done[g] === null || (done[g] && done[g].n !== k)) forget(g); });
+      n.forEach((k, g) => { if (!k) { if (own && done[g] !== null) { delete saved[g]; delete filled[g]; store(s => s.delete('g' + g)); } done[g] = null; if (g === open) closeGame(); } else if (done[g] === null || (done[g] && done[g].n !== k)) forget(g); });
       compute();
     }
     renderGames();
@@ -468,6 +483,7 @@ a { color: var(--accent); }
   }
   function renderGames() {
     $('gamesCard').hidden = !shown().length;
+    $('fillBox').hidden = !own;
     renderInfo();
     rows = games.map((_, i) => (!$('onlyTodo').checked || state(i)[1] ? row(i) : null));
     $('games').replaceChildren(...shown().map(i => rows[i]).filter(Boolean));
@@ -475,6 +491,22 @@ a { color: var(--accent); }
     updateRead();
   }
   $('onlyTodo').onchange = renderGames;
+  $('fillForm').onsubmit = e => {
+    e.preventDefault();
+    const v = { event: $('fillEvent').value.trim(), date: $('fillDate').value.trim(), round: $('fillRound').value.trim() };
+    if (v.date && (v.date = Scoresheet.normDate(v.date)) === '????.??.??') { say('fillStatus', 'Datu nerozumím, napiš ho třeba 5. 1. 2027.', true); return; }
+    Object.keys(v).forEach(k => { if (!v[k]) delete v[k]; });
+    if (!Object.keys(v).length) { say('fillStatus', 'Vyplň aspoň jedno políčko.', true); return; }
+    const list = shown().filter(g => !$('fillNew').checked || !(head(g).round || (filled[g] && filled[g].round)));
+    list.forEach(g => {
+      filled[g] = Object.assign({}, filled[g], v);
+      [saved[g], done[g]].forEach(x => { if (x && x.headers) Object.assign(x.headers, v); });
+      saveGame(g);
+    });
+    say('fillStatus', list.length ? 'Vyplněno, počet partií: ' + list.length + '.' : 'Všechny partie už kolo mají. Pokud je chceš přepsat, zruš zaškrtnutí.', !list.length);
+    renderGames();
+    if (list.includes(open)) openGame(open);
+  };
 
   const urls = []; // obrázky otevřené partie a nepřiřazených partiářů
   async function sheetImg(x, group) {
@@ -572,7 +604,7 @@ a { color: var(--accent); }
       if (k === 'spent') spent = v;
       else if (k === 'notation') $('notation').value = v;
       else if (k[0] === 'p') photos.push(Object.assign(v, { blob: values[keys.indexOf('f' + v.id)] }));
-      else if (k[0] === 'g') { done[k.slice(1)] = v.done; if (v.state) saved[k.slice(1)] = v.state; }
+      else if (k[0] === 'g') { done[k.slice(1)] = v.done; if (v.state) saved[k.slice(1)] = v.state; if (v.filled) filled[k.slice(1)] = v.filled; }
     });
     photos.sort((a, b) => a.id - b.id);
     renderPhotos(); matchAll();
