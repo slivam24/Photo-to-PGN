@@ -163,14 +163,19 @@
       return -1;
     }
 
-    function load(readData) {
+    // saved (nepovinné): dřívější ruční práce z getState()
+    function load(readData, saved) {
       data = readData;
       headers = Object.assign({ white: '', black: '', event: '', site: '', date: '', round: '', result: '' }, data.headers || {});
       headers.result = Core.normResult(headers.result);
       headers.date = Core.normDate(headers.date) === '????.??.??' ? (headers.date || '') : Core.normDate(headers.date);
       plies = Core.orderPlies(data.plies || []);
       tail = null;
-      forced = {};
+      forced = saved ? Object.assign({}, saved.forced) : {};
+      if (saved) {
+        headers.result = saved.result;
+        if (saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
+      }
       recompute();
       cur = res.stoppedAt >= 0 ? res.stoppedAt : firstProblem(-1);
       render();
@@ -277,7 +282,7 @@
       if (!p.san) box.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
       else if (forced[cur]) box.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
       else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
-      else if (checkAll) box.append(el('p', { text: 'Porovnej tah se zvýrazněným políčkem na fotce a potvrď ho.' }));
+      else if (checkAll) box.append(el('p', { text: 'Porovnej tah s fotkou a potvrď ho.' }));
       if (analysing) box.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
 
       // Potvrzení hned pod přečteným textem: na telefonu je vidět spolu s výřezem fotky, bez posouvání pod šachovnici
@@ -433,6 +438,7 @@
       res.plies.forEach((p, i) => { if (p.san && p.flagged && !forced[i]) c[i] = 'nejisté čtení: ' + (p.written || '?'); });
       return c;
     }
+    function getState() { return { forced: Object.assign({}, forced), result: headers.result, end: tail ? plies.length : null }; }
     function getHeaders() { return Object.assign({}, headers); }
     // Zbytek zápisu, který se nepodařilo převést na tahy, jako text k ručnímu doplnění
     function getRest() {
@@ -456,7 +462,7 @@
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, render, selectMove, applyReadings, getFeedback, getSans, getHeaders, getPgn, getComments, getRest, getStats, setCzech };
+    return { load, render, selectMove, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getRest, getStats, setCzech };
   }
 
   root.ScoresheetReview = { create };

@@ -273,12 +273,36 @@
     return { plies: (data && data.plies) || [], usage: message.usage };
   }
 
-  /** Přibližná cena v USD podle spotřeby (Claude Opus 5.5: 4 $ / 20 $ za milion tokenů). */
-  function estimateCost(usage) {
-    if (!usage) return null;
-    const inTok = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) * 1.25 + (usage.cache_read_input_tokens || 0) * 0.1;
-    return (inTok * 4 + (usage.output_tokens || 0) * 20) / 1e6;
+  // Turnaj: jeden partiář na jeden dotaz (dva listy v jednom dotazu model opisuje jeden podle druhého)
+  const SHEET_MODEL = 'claude-sonnet-5-6';
+  /**
+   * Opíše jeden partiář. opts: { apiKey, image (JPEG base64), prompt, signal }
+   * Vrací { text, cost (USD) }. Chyba s fatal = true se bude opakovat u každé fotky (klíč, kredit).
+   */
+  async function readSheet(opts) {
+    const S = sdk();
+    const client = new S.Anthropic({ apiKey: opts.apiKey, dangerouslyAllowBrowser: true, maxRetries: 4 });
+    let message;
+    try {
+      message = await client.beta.messages.stream({
+        model: SHEET_MODEL, max_tokens: 32000,
+        betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+        output_config: { effort: 'medium' },
+        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: opts.image } }, { type: 'text', text: opts.prompt }] }]
+      }, { signal: opts.signal }).finalMessage();
+    } catch (err) {
+      throw Object.assign(new Error(friendlyError(err)), { fatal: err.status === 401 || err.status === 403 || /credit balance/i.test(err.message) });
+    }
+    if (message.stop_reason !== 'end_turn') throw new Error(message.stop_reason === 'refusal' ? 'Claude odmítl fotku zpracovat.' : 'Odpověď se nedokončila.');
+    return { text: message.content.filter(b => b.type === 'text').map(b => b.text).join(''), cost: estimateCost(message.usage, 2, 10) };
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, estimateCost };
+  /** Přibližná cena v USD podle spotřeby; ceny za milion tokenů, výchozí Claude Opus 5.5. */
+  function estimateCost(usage, inPrice = 4, outPrice = 20) {
+    if (!usage) return null;
+    const inTok = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) * 1.25 + (usage.cache_read_input_tokens || 0) * 0.1;
+    return (inTok * inPrice + (usage.output_tokens || 0) * outPrice) / 1e6;
+  }
+
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, estimateCost };
 })(typeof self !== 'undefined' ? self : this);

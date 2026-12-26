@@ -81,7 +81,7 @@ footer { color: var(--muted); font-size: 12px; }
 <main>
   <header>
     <h1>Partiář do PGN</h1>
-    <p>Vyfoť zapsaný partiář. Google Cloud Vision z něj přečte text, aplikace ho přiřadí k tahům a ověří podle pravidel. Co nejde přečíst, doplníš ručně.</p>
+    <p>Vyfoť zapsaný partiář. Google Cloud Vision z něj přečte text, aplikace ho přiřadí k tahům a ověří podle pravidel. Co nejde přečíst, doplníš ručně. Pořádáš turnaj? <a href="turnaj.html" style="color:var(--accent)">Hromadné zadání partiářů</a></p>
   </header>
 
   <section class="card" aria-labelledby="hKey">
@@ -190,6 +190,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="ocr-layout.js"></script>
 <script src="transcript.js"></script>
 <script src="vision-ocr.js"></script>
+<script src="engine.js"></script>
 <script src="scoresheet-review.js"></script>
 <script src="scoresheet-reader.js"></script>
 <script>
@@ -243,29 +244,7 @@ footer { color: var(--muted); font-size: 12px; }
   $('pickFile').onclick = () => $('fileInput').click();
   ['cameraInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => { setFile(e.target.files[0]); e.target.value = ''; }));
 
-  // Šachový motor Stockfish (lite, jedno vlákno) ve workeru: ohodnotí všechny tahy v pozici na hloubku 6
-  let sf = null;
-  function engine(fens) {
-    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return Promise.reject(new Error('bez motoru'));
-    if (!sf) { sf = new Worker('stockfish-19-lite-single.js'); sf.postMessage('uci'); sf.postMessage('setoption name MultiPV value 250'); }
-    return new Promise((resolve, reject) => {
-      const out = {}; let i = 0, moves = {};
-      // motor, který se nenačte nebo neodpovídá, se vypne (aplikace jede dál bez něj)
-      let timer;
-      const fail = e => { clearTimeout(timer); if (sf) sf.terminate(); sf = null; reject(e); };
-      const wait = () => { clearTimeout(timer); timer = setTimeout(() => fail(new Error('motor neodpovídá')), 30000); };
-      // ucinewgame: bez vyčištění paměti motoru závisí ohodnocení na pozicích rozebraných předtím (stejná partie by dala jiné návrhy)
-      const go = () => { wait(); sf.postMessage('ucinewgame'); sf.postMessage('position fen ' + fens[i]); sf.postMessage('go depth 6'); };
-      sf.onerror = fail;
-      sf.onmessage = e => {
-        const line = String(e.data), m = line.match(/^info depth 6 .*multipv \d+ score (cp|mate) (-?\d+) .* pv (\S+)/);
-        if (m) moves[m[3]] = m[1] === 'cp' ? +m[2] : (+m[2] > 0 ? 10000 : -10000);
-        if (/^bestmove/.test(line)) { out[Scoresheet.fenKey(fens[i])] = moves; moves = {}; if (++i < fens.length) go(); else { clearTimeout(timer); resolve(out); } }
-      };
-      go();
-    });
-  }
-  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn, onSelect: showCell, engine });
+  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
   let shownCell = null;
   function showCell(p) {

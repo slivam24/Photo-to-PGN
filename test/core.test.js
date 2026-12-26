@@ -287,6 +287,9 @@ test('přepis vlastním modelem: tvar ze zadání i s ozdobami okolo', () => {
   assert.deepEqual(flags(a), [false, false, true, false]);
   assert.deepEqual(flags(S.mergeSheets(a, sure)), [false, false, false, false]);
   assert.deepEqual(flags(S.mergeSheets(a, a)), [false, false, true, false]);
+  // přepis od Sonnetu: přesně přečtený tah nepřebije obvyklejší (OCR čte a6 často z d6)
+  const ruy = S.orderPlies(T.parse('1. e4 | e5\n2. Jf3 | Jc6\n3. Sb5 | a6').plies).map(p => Object.assign(p, { trusted: true }));
+  assert.equal(S.reconcile(ruy, { Chess, lang: 'czech' }).plies[5].san, 'a6');
   // časy z hodin u tahů
   assert.deepEqual(T.parse('1. d4 1:30 | Jf6 (1:29)\n2. c4? 0:05/c5 0:05 | 0-0 1:02:33\n3. e4 1:32 d6 1:31').plies.map(p => p.written), ['d4', 'Jf6', 'c4', '0-0', 'e4', 'd6']);
   const r = S.reconcile(S.orderPlies(T.parse(toCzech(OPERA.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), ''))).plies), { Chess, lang: 'czech' });
@@ -347,4 +350,50 @@ test('nápověda u prázdného políčka: zahozený text („565“ = Sb5) posun
   const hinted = S.reconcile(plies, { Chess, lang: 'czech' }).plies[4];
   assert.equal(hinted.san, 'Bb5', base.san + ' -> ' + hinted.san);
   assert.ok(hinted.ranked.indexOf('Bb5') < base.ranked.indexOf('Bb5'));
+});
+
+/* ---------- Turnaj ---------- */
+const Tour = require('../web/tournament.js');
+const DRAW = [['Máslo, Daniel', 'Jansa, Vlastimil'], ['Wichs, Jakub', 'Řeháček, Oldřich'], ['Tureček, Václav', 'Řeháček, Jan'], ['Řeháček, Jan   ml.', 'Novák, David'], ['Bartos, Jan', 'Kubat, Miroslav']]
+  .map(([w, b], i) => `[Event "Rapid "]\r\n[Site ""]\r\n[Round "1.${i + 1}"]\r\n[White "${w}"]\r\n[Black "${b}"]\r\n[Result "*"]\r\n[WhiteFideId "57${i}"]\r\n[ECO "A00"]\r\n[PlyCount "0"]\r\n\r\n*\r\n`).join('\r\n');
+// čtení partiáře: tahy první nebo jiné partie
+const sheetRead = (white, black, moves = OPERA) => ({ headers: { white, black }, plies: moves.map(w => ({ written: w })), game: null });
+
+test('turnaj: rozlosování z losovacího programu, i ve Windows-1250', () => {
+  const g = Tour.parse(DRAW);
+  assert.equal(g.length, 5);
+  assert.deepEqual([g[3].white, g[3].black, g[3].round, g[3].result], ['Řeháček, Jan   ml.', 'Novák, David', '1.4', '*']);
+  assert.equal(Tour.decode(new Uint8Array([0xD8, 0x65, 0x68, 0xE1, 0xE8])), 'Řeháč');
+  assert.equal(Tour.decode(new TextEncoder().encode('Řeháč')), 'Řeháč');
+});
+
+test('turnaj: partiář se přiřadí podle dvojice jmen, nejistý zůstane na člověku', () => {
+  const g = Tour.parse(DRAW), other = OPERA.map(m => m + 'x'), third = OPERA.map(m => 'y' + m);
+  const one = (w, b, m) => Tour.assign(g, [sheetRead(w, b, m)])[0];
+  assert.equal(one('Řeháček Jan', 'Novák'), 3); // dva Janové Řeháčkové: rozhodne soupeř
+  assert.equal(one('Tureček', 'Řeháček Jan'), 2);
+  assert.equal(one('MASLO', 'JANZA V.'), 0);
+  assert.equal(one('DAMPE', 'KODÁT'), null);
+  assert.equal(one('', ''), null);
+  // nečitelná jména: stejné tahy jako jiný partiář téže partie
+  assert.deepEqual(Tour.assign(g, [sheetRead('DAMPE', 'KODÁT'), sheetRead('Máslo', 'Jansa', other), sheetRead('Bartoš Jan', 'Kubát? Miroslav')]), [4, 0, 4]);
+  // na každém listu je čitelné jen jedno jméno
+  assert.deepEqual(Tour.assign(g, [sheetRead('Wichs', 'xx'), sheetRead('qq', 'Řeháček O')]), [1, 1]);
+  // třetí partiář k partii se sám nepřidá, ruční volba platí
+  assert.deepEqual(Tour.assign(g, [sheetRead('Máslo', 'Jansa'), sheetRead('Máslo', 'Jansa'), sheetRead('Máslo', 'Jansa')]), [0, 0, null]);
+  assert.deepEqual(Tour.assign(g, [Object.assign(sheetRead('Máslo', 'Jansa', third), { game: 1 })]), [1]);
+  assert.deepEqual(Tour.assign(g, [Object.assign(sheetRead('Máslo', 'Jansa'), { game: -1 }), sheetRead('?', '?')]), [-1, null]);
+});
+
+test('turnaj: tahy se doplní, hlavička a ostatní partie zůstanou', () => {
+  const g = Tour.parse(DRAW);
+  const out = Tour.parse(Tour.build(g, { 1: { sans: ['e4', 'e5', 'Nf3'], comments: { 2: 'nejisté čtení: 7f3' }, tail: 'dál {ne}', result: '1:0' } }));
+  assert.equal(out.length, 5);
+  [0, 2, 3, 4].forEach(i => assert.equal(out[i].raw, g[i].raw));
+  assert.ok(out[1].raw.includes('[White "Wichs, Jakub"]') && out[1].raw.includes('[WhiteFideId "571"]') && out[1].raw.includes('[PlyCount "3"]') && !out[1].raw.includes('ECO'));
+  assert.ok(out[1].raw.endsWith('\n\n1. e4 e5 2. Nf3 {nejisté čtení: 7f3} {dál ne} 1-0'));
+  assert.equal(out[1].result, '1-0');
+  // nepřečtený výsledek nepřepíše ten z PGN
+  g[0].result = '0-1';
+  assert.ok(Tour.build(g, { 0: { sans: ['e4'], result: '' } }).includes('1. e4 0-1'));
 });

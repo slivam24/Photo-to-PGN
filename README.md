@@ -22,6 +22,17 @@ Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedn
 
 Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u OCR. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 134 půltahů s Google Cloud Vision, 42 s Claude Haiku a 10 s Claude Sonnet. Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
 
+### Turnaj: hromadné zadání
+
+`web/turnaj.html` doplní tahy do PGN s rozlosováním, které vygeneruje losovací program:
+
+1. **Fotky a podpisy:** podpisy se přikryjí už při focení, nebo se na stránce přetáhne obdélník přes každý z nich. Do té doby se fotka nikam neukládá ani neposílá. Zakrytí se do fotky zapíše natrvalo a původní soubor se zahodí. Fotka se dvěma partiáři vedle sebe se rozřízne.
+2. **Čtení:** každý partiář čte Claude Sonnet zvlášť (klíč pořadatele, odhadem 0,02 USD za partiář).
+3. **Přiřazení** (`web/tournament.js`): podle dvojice jmen, a když nestačí, podle shody tahů s jiným partiářem. Na 8 partiářích přečtených Sonnetem se mezi 13 partiemi přiřadily správně všechny. Nejistý partiář čeká na výběr.
+4. **Kontrola a PGN:** stejná kontrola tahů jako u jedné partie. Hlavičky z rozlosování zůstanou, doplní se tahy, výsledek a počet půltahů.
+
+Rozdělaná práce je v prohlížeči (IndexedDB), po turnaji ji smaž tlačítkem na stránce.
+
 ### Statistika chyb OCR
 
 Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názvem (`partie.jpg` + `partie.pgn`) a spusť:
@@ -91,6 +102,7 @@ node scripts/e2e-mock.mjs
 - `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
 - `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script, a přepisu od vlastního modelu.
 - `scripts/e2e-mock.mjs` – zkouška stránky s Claudem, odpověď API je napodobená.
+- `scripts/e2e-turnaj.mjs` – zkouška stránky turnaje s umělými fotkami a napodobenou odpovědí API; hlídá hlavně, že se podpis neodešle ani neuloží.
 - `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
 
 | Soubor | K čemu je |
@@ -98,12 +110,14 @@ node scripts/e2e-mock.mjs
 | `web/scoresheet-core.js` | převod zápisu na legální tahy, typické záměny OCR, hledání nejlepší partie, PGN |
 | `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
 | `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
+| `web/tournament.js` | turnaj: přiřazení partiářů k partiím, doplnění tahů do PGN |
+| `web/engine.js` | šachový motor Stockfish ve workeru |
 | `web/transcript.js` | zadání pro vlastní model a čtení jeho odpovědi |
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |
 | `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
 | `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
 | `web/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
-| `web/` | stránky (`index.html` Google Cloud Vision, `claude.html` Claude API) |
+| `web/` | stránky (`index.html` Google Cloud Vision, `turnaj.html` hromadné zadání, `claude.html` Claude API) |
 | `test/` | testy |
 
 ## Licence
