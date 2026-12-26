@@ -204,6 +204,24 @@ await page.waitForFunction(() => document.querySelectorAll('#games tr').length =
 await settled();
 const own = readFileSync(await (await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]))[0].path(), 'utf8');
 check((own.match(/\[Event /g) || []).length === 3 && /\[Event "Rapid \\"A\\""\]\n\[Site "\?"\]\n\[Date "2027\.01\.05"\]\n\[Round "3"\]\n\[White "Dvořák, Petr"\]\n\[Black "Malý, Jan"\][^]*3\. Bb5 a6/.test(own) && own.includes('Rd8# 1-0'), 'PGN s ruční hlavičkou i po znovunačtení');
+// hromadné vyplnění: jen partie bez kola, ruční úpravy zůstanou
+const fill = async (event, date, round) => { for (const [k, v] of [['Event', event], ['Date', date], ['Round', round]]) await page.fill('#fill' + k, v); await page.click('#fillForm button'); };
+const heads = async () => { const t = readFileSync(await (await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]))[0].path(), 'utf8'); return t.split(/\n(?=\[Event )/).map(g => ['Event', 'Date', 'Round', 'White'].map(k => g.match(new RegExp('\\[' + k + ' "(.*)"\\]'))[1]).join(';')); };
+await page.click('#fillBox summary');
+await fill('', '45. 1.', ''); check(/nerozumím/.test(await page.textContent('#fillStatus')), 'nesmyslné datum se odmítne');
+await page.click('#games tr:nth-child(2) button');
+await fill('Open', '6.1.2027', '1');
+check(/partií: 2/.test(await page.textContent('#fillStatus')) && await page.locator('#review .ss-head label', { hasText: 'Turnaj' }).locator('input').inputValue() === 'Open', 'hromadně se vyplní i otevřená partie');
+await page.locator('#fillBox').screenshot({ path: join(outDir, 'turnaj-hromadne.png') });
+await page.setViewportSize({ width: 390, height: 844 });
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hromadné vyplnění na telefonu nepřetéká');
+await page.setViewportSize({ width: 1200, height: 900 });
+check((await heads()).join('|') === 'Open;2027.01.06;1;Maslo D.|Open;2027.01.06;1;Řeháček|Rapid \\"A\\";2027.01.05;3;Dvořák, Petr', 'partie s kolem zůstala: ' + (await heads()).join('|'));
+await fill('X', '', ''); check(/už kolo mají/.test(await page.textContent('#fillStatus')), 'bez partií k vyplnění to řekne');
+await page.uncheck('#fillNew'); await fill('Vánoční', '', '');
+await page.waitForTimeout(500); await page.reload();
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3); await settled();
+check((await heads()).join('|') === 'Vánoční;2027.01.06;1;Maslo D.|Vánoční;2027.01.06;1;Řeháček|Vánoční;2027.01.05;3;Dvořák, Petr', 'přepsání všech přežije znovunačtení');
 await page.click('#games tr:nth-child(1) button');
 await page.waitForFunction(() => document.querySelectorAll('#photos img').length === 2);
 await page.locator('#photos select').nth(1).selectOption({ label: 'Samostatná partie' });

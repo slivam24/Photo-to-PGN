@@ -24,7 +24,7 @@ Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, po�
 
 ### Turnaj: hromadné zadání
 
-`web/turnaj.html` přečte najednou všechny partiáře turnaje a doplní tahy do PGN s rozlosováním, které vygeneruje losovací program. Bez rozlosování založí partii z každého partiáře (nebo dvojice), hlavičku přečte z papíru a uživatel ji upraví ručně:
+`web/turnaj.html` přečte najednou všechny partiáře turnaje a doplní tahy do PGN s rozlosováním, které vygeneruje losovací program. Bez rozlosování založí partii z každého partiáře (nebo dvojice), hlavičku přečte z papíru a uživatel ji upraví ručně (turnaj, datum a kolo i hromadně):
 
 1. **Fotky a podpisy:** podpisy se přikryjí už při focení, nebo se na stránce přetáhne obdélník přes každý z nich. Do té doby se fotka nikam neukládá ani neposílá. Zakrytí se do fotky zapíše natrvalo a původní soubor se zahodí. Fotka se dvěma partiáři vedle sebe se rozřízne.
 2. **Čtení:** každý partiář čte Claude Sonnet zvlášť (klíčem autora, nebo vlastním klíčem pořadatele).
