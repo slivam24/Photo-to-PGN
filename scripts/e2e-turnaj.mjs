@@ -177,6 +177,57 @@ await settled();
 check((await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'turnaj přečtený klíčem autora');
 check(sent.length === direct && /Přečtené partiáře: 2\. Autora to stálo asi 2 Kč/.test(await page.textContent('#tipText')), 'bez klíče platí autor a stránka ukáže kolik');
 await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
+
+// Bez rozlosování: hlavička z partiáře, ruční úprava, znovunačtení, oddělení partiáře
+await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false), await file('c.png', ['#ff80ff'], false), await file('d.png', ['#ffff80'], false)]);
+await page.click('#coveredBtn');
+await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+await page.click('#readBtn:not([disabled])');
+await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+await settled();
+const names = () => page.$$eval('#games tr', t => t.map(r => r.children[1].textContent));
+check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,? – ?' && await page.isHidden('#looseCard'), 'bez PGN vzniknou partie z partiářů, dva se stejnými tahy k sobě: ' + (await names()).join(' | '));
+check((await rows())[2] === 'doplň jména hráčů' || /ověření/.test((await rows())[2]), 'nepřečtená jména čekají na člověka');
+await page.click('#games tr:nth-child(3) button');
+await page.waitForSelector('#photos img');
+for (const [k, v] of [['Bílý', 'Dvořák, Petr'], ['Černý', 'Malý, Jan'], ['Turnaj', 'Rapid "A"'], ['Datum', '5. 1. 2027'], ['Kolo', '3']]) await page.locator('#review .ss-head label', { hasText: k }).locator('input').fill(v);
+check(/3 Dvořák, Petr – Malý, Jan/.test(await page.textContent('#hReview')) && (await names())[2] === 'Dvořák, Petr – Malý, Jan' && /Dvořák/.test(await page.textContent('#photos select')), 'ruční hlavička se hned propíše');
+await page.screenshot({ path: join(outDir, 'turnaj-bez-pgn.png'), fullPage: true });
+await page.setViewportSize({ width: 390, height: 844 });
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'úprava hlavičky na telefonu nepřetéká');
+await page.setViewportSize({ width: 1200, height: 900 });
+await page.waitForTimeout(1500);
+await page.reload();
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3);
+await settled();
+const own = readFileSync(await (await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]))[0].path(), 'utf8');
+check((own.match(/\[Event /g) || []).length === 3 && /\[Event "Rapid \\"A\\""\]\n\[Site "\?"\]\n\[Date "2027\.01\.05"\]\n\[Round "3"\]\n\[White "Dvořák, Petr"\]\n\[Black "Malý, Jan"\][^]*3\. Bb5 a6/.test(own) && own.includes('Rd8# 1-0'), 'PGN s ruční hlavičkou i po znovunačtení');
+await page.click('#games tr:nth-child(1) button');
+await page.waitForFunction(() => document.querySelectorAll('#photos img').length === 2);
+await page.locator('#photos select').nth(1).selectOption({ label: 'Samostatná partie' });
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 4);
+await settled();
+check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,xx – Jansa,Dvořák, Petr – Malý, Jan', 'partiář jde oddělit do samostatné partie: ' + (await names()).join(' | '));
+// odebraná fotka: nová partie po znovunačtení nesmí zdědit její opravy
+await page.click('.ph >> nth=3'); await page.waitForSelector('#okBtn:not([disabled])'); await page.click('#dropBtn');
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3);
+await page.waitForTimeout(500);
+await page.reload();
+await page.waitForFunction(() => document.querySelectorAll('.ph').length === 3);
+await page.setInputFiles('#photoInput', await file('e.png', ['#ffff80'], false));
+await page.click('#coveredBtn');
+await page.click('#readBtn:not([disabled])');
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 4);
+await settled();
+check((await names())[3] === '? – ?', 'nová partie nezdědí hlavičku odebrané fotky: ' + (await names())[3]);
+// dodatečné rozlosování: přečtené partiáře se přiřadí bez dalšího čtení
+const paid = shared.length;
+await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
+await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
+await settled();
+check((await rows())[0].startsWith('bez nejistot, 33') && shared.length === paid && (await rows())[2] === 'chybí partiář', 'rozlosování jde přidat i po čtení');
 shared.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));

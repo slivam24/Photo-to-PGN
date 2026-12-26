@@ -173,7 +173,7 @@
       tail = null;
       forced = saved ? Object.assign({}, saved.forced) : {};
       if (saved) {
-        headers.result = saved.result;
+        Object.assign(headers, saved.headers || { result: saved.result }); // starší uložená práce má jen výsledek
         if (saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
       }
       recompute();
@@ -438,7 +438,7 @@
       res.plies.forEach((p, i) => { if (p.san && p.flagged && !forced[i]) c[i] = 'nejisté čtení: ' + (p.written || '?'); });
       return c;
     }
-    function getState() { return { forced: Object.assign({}, forced), result: headers.result, end: tail ? plies.length : null }; }
+    function getState() { return { forced: Object.assign({}, forced), headers: Object.assign({}, headers), end: tail ? plies.length : null }; }
     function getHeaders() { return Object.assign({}, headers); }
     // Zbytek zápisu, který se nepodařilo převést na tahy, jako text k ručnímu doplnění
     function getRest() {
