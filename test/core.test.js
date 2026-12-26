@@ -275,6 +275,8 @@ test('přepis vlastním modelem: tvar ze zadání i s ozdobami okolo', () => {
   assert.deepEqual(t.plies.map(p => p.move_number + p.color + ' ' + p.written), ['1w e4', '1b e5', '2w Jf3', '3w Sb5', '3b a6', '4w 0-0']);
   assert.deepEqual([t.plies[2].alternatives, t.plies[2].confidence, t.plies[0].confidence], [['Jf5'], 'low', 'high']);
   assert.deepEqual(T.parse('Fotku nevidím.').plies, []);
+  // časy z hodin u tahů
+  assert.deepEqual(T.parse('1. d4 1:30 | Jf6 (1:29)\n2. c4? 0:05/c5 0:05 | 0-0 1:02:33\n3. e4 1:32 d6 1:31').plies.map(p => p.written), ['d4', 'Jf6', 'c4', '0-0', 'e4', 'd6']);
   const r = S.reconcile(S.orderPlies(T.parse(toCzech(OPERA.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), ''))).plies), { Chess, lang: 'czech' });
   assert.deepEqual(r.plies.map(p => p.san), OPERA);
 });

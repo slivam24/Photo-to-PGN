@@ -44,8 +44,10 @@ Pravidla:
       if (h) { headers[HEAD[h[1].toLowerCase()]] = h[2].replace(/^\?+$/, '').replace(/([^?])\?$/, '$1'); return; }
       const m = line.match(/^\s*(\d{1,3})\s*\.\s*(.*)$/);
       if (!m) return;
+      // model někdy opíše i čas z hodin: "d4 1:30"
+      const row = m[2].replace(/\s\(?\d{1,2}[:.]\d{2}(:\d{2})?\b\)?/g, '');
       // chat někdy svislítko vynechá
-      (m[2].includes('|') ? m[2].split('|') : m[2].trim().split(/\s+/)).slice(0, 2).forEach((cell, k) => {
+      (row.includes('|') ? row.split('|') : row.trim().split(/\s+/)).slice(0, 2).forEach((cell, k) => {
         const [written, ...alternatives] = cell.split('/').map(x => x.replace(/\?/g, '').trim()).filter(Boolean);
         // ocr: přepis cizího modelu má podobné chyby jako OCR (kontrola podle pravidel, motor, návrhy)
         if (written) plies.push({ move_number: +m[1], color: k ? 'b' : 'w', written, san: '', alternatives, confidence: cell.includes('?') ? 'low' : 'high', ocr: true });
