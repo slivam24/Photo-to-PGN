@@ -23,6 +23,10 @@ test('normalizace zápisu', () => {
   assert.deepEqual(S.normalizeWritten('e2-e4', 'czech'), ['e2e4']);
   assert.deepEqual(S.normalizeWritten('exd5', 'czech'), ['ed5']);
   assert.deepEqual(S.normalizeWritten('e8D', 'czech'), ['e8Q']);
+  // hráč píše velkými písmeny; DXC4 může být dáma i pěšec
+  assert.deepEqual(['VAE1', 'B8=D', 'D4', 'DXC4'].map(t => S.normalizeWritten(t, 'czech')), [['Rae1'], ['b8Q'], ['d4'], ['Qc4', 'dc4']]);
+  // rozlišení až za polem
+  assert.deepEqual(['Je2g', 'Ve8(c)'].map(t => S.normalizeWritten(t, 'czech')), [['Nge2'], ['Rce8']]);
   assert.deepEqual(S.normalizeWritten('e8=Q', 'english'), ['e8Q']);
   assert.deepEqual(S.normalizeWritten('0-0', 'czech'), ['O-O']);
   assert.deepEqual(S.normalizeWritten('O-O-O', null), ['O-O-O']);
@@ -308,6 +312,68 @@ test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => 
   assert.ok(!r.plies[7].flagged);
 });
 
+test('dva partiáře: vynechaný tah posune zbytek listu, jisté čtení má přednost, slovo není tah', () => {
+  const read = text => S.orderPlies(T.parse(text).plies).map(p => Object.assign(p, { trusted: true }));
+  const rows = list => list.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), '');
+  const written = OPERA.map(toCzech), without = (i, n) => written.filter((_, k) => k < i || k >= i + n);
+  const { different } = require('../web/tournament.js');
+  // celý tah, tah jen jednoho hráče i dva vynechané tahy; na prvním i druhém listu
+  for (const short of [without(7, 2), without(8, 2), without(9, 1), without(20, 2).filter((_, k) => k !== 7 && k !== 8)]) {
+    const full = read(rows(written)), other = read(rows(short));
+    for (const pair of [[full, other], [other, full]]) {
+      const r = S.reconcile(S.mergeSheets(...pair), { Chess, lang: 'czech' });
+      assert.deepEqual(r.plies.map(p => p.san), OPERA);
+      assert.equal(different(...pair), false);
+    }
+  }
+  // nečitelný řádek navíc na hůř čitelném listu se vynechá, čitelný se bere jako tah, který druhý hráč zapomněl
+  const extra = (w, b) => read(rows([...written.slice(0, 14), w, b, ...written.slice(14)])), clean = read(rows(written));
+  for (const pair of [[extra('Vf1?', 'De7?'), clean], [clean, extra('Vf1?', 'De7?')]]) {
+    assert.deepEqual(S.reconcile(S.mergeSheets(...pair), { Chess, lang: 'czech' }).plies.map(p => p.san), OPERA);
+  }
+  assert.ok(S.alignSheets(extra('Vf1', 'De7'), clean)[1][14].missing);
+  // stejně dlouhé zápisy se neposouvají
+  const same = read(rows(written));
+  assert.deepEqual(S.alignSheets(same, same), [same, same]);
+  // jeden list váhá mezi Db6 a Sd6, druhý má jistě Db6
+  const caro = '1. e4 | c6\n2. d4 | d5\n3. Jc3 | dxe4\n4. Jxe4 | Jf6\n5. Jxf6+ | exf6\n6. Sf4 | ';
+  const sure = read(caro + 'Db6'), unsure = read(caro + 'Db6?/Sd6');
+  for (const pair of [[sure, unsure], [unsure, sure]]) assert.equal(S.reconcile(S.mergeSheets(...pair), { Chess, lang: 'czech' }).plies[11].san, 'Qb6');
+  assert.deepEqual(T.parse('1. e4 | cxd\n2. vzdal? | ???').plies.map(p => p.written), ['e4', 'cxd']);
+});
+
+test('tabulka na fotce: políčko tahu se najde i nakřivo, s vynechanými čarami a zakrytým rohem', () => {
+  const G = require('../web/sheet-grid.js'), w = 1050, h = 1400, tilt = 0.03;
+  const draw = () => {
+    const g = new Uint8Array(w * h).fill(200), dot = (x, y) => { const i = Math.round(y + x * tilt) * w + Math.round(x - y * tilt); g[i] = g[i + 1] = g[i + w] = 60; };
+    const xs = [0, 50, 160, 270, 320, 430, 540, 590, 700, 810].map(x => x + 130);
+    xs.forEach(x => { for (let y = 450; y <= 450 + 21 * 38; y++) dot(x, y); });
+    for (let r = 0; r <= 21; r++) for (let x = xs[0]; x <= xs[9]; x++) if (r !== 7 || x > 500) dot(x, 450 + r * 38);
+    for (const y of [380, 402]) for (let x = 130; x <= 940; x++) dot(x, y); // políčka hlavičky nad tabulkou
+    return g;
+  };
+  const g = draw();
+  for (let y = 1050; y < h; y++) for (let x = 650; x < w; x++) g[y * w + x] = 210; // papírek přes podpisy
+  const grid = G.find(g, w, h);
+  assert.deepEqual([grid.rows, grid.blocks.length], [20, 3]);
+  // střed řádku tahu 1, 7, 20, 33 a 45: nadpis je řádek 0
+  for (const [n, block, row] of [[1, 0, 1], [7, 0, 7], [20, 0, 20], [33, 1, 13], [45, 2, 5]]) {
+    const c = G.cell(grid, n, 'b'), x = 130 + block * 270 + 135, y = 450 + (row + 0.5) * 38;
+    assert.ok(Math.abs(c.y - (y + x * tilt)) < 8 && Math.abs(c.x - (x - y * tilt)) < 8, n + ': ' + c.x + ', ' + c.y);
+    assert.ok(Math.abs(c.from - 160) < 8 && Math.abs(c.to - 270) < 8);
+  }
+  assert.equal(G.cell(grid, 61, 'w'), null);
+  // tmavá látka vlevo s falešnými čarami není první sloupec: první blok zůstane na papíře
+  const cloth = new Uint8Array(w * h).fill(90), dot = (x, y) => { cloth[y * w + x] = cloth[y * w + x + 1] = 20; };
+  for (let y = 0; y < h; y++) for (let x = 270; x < w; x++) cloth[y * w + x] = 200;
+  for (const x of [35, 80, 180, 280, 325, 425, 525, 570, 670, 770, 815, 915, 1015]) for (let y = 450; y <= 450 + 21 * 38; y++) dot(x, y);
+  for (let r = 0; r <= 21; r++) for (let x = r % 4 ? 280 : 35; x <= 1015; x++) dot(x, 450 + r * 38), dot(x, 451 + r * 38);
+  const beside = G.find(cloth, w, h);
+  assert.equal(beside.blocks.length, 3);
+  assert.ok(Math.abs(beside.blocks[0].x0 - 280) < 8, 'první blok od ' + beside.blocks[0].x0);
+  assert.equal(G.find(new Uint8Array(w * h).fill(200), w, h), null);
+});
+
 test('návrhy pro ruční opravu: i u prázdného políčka jsou obvyklé tahy první', () => {
   const plies = ['e4', ''].map((w, i) => ({ move_number: 1, color: i ? 'b' : 'w', written: w, ocr: true }));
   const r = S.reconcile(plies, { Chess, lang: 'czech' });
@@ -406,4 +472,44 @@ test('turnaj bez rozlosování: partiáře téže partie k sobě, ostatní zvlá
   assert.deepEqual(Tour.group([read(1, OPERA.slice(0, 8)), read(1, OPERA.slice(0, 8)), read(2, OPERA.slice(0, 8))], 0), [0, 0, 1]); // krátká partie: rozhodne fotka
   assert.deepEqual(Tour.group([read(1, OPERA), read(1, other)], 0), [0, 1]); // na fotce dvě různé partie
   assert.deepEqual(Tour.group([read(1, OPERA, 4), read(1, OPERA, 4), read(1, OPERA), read(2, OPERA, -1)], 7), [4, 4, 7, -1]); // třetí se nepřidá, ruční volba platí
+});
+
+test('dva partiáře: shodný tah a běžná záměna se nemusí kontrolovat', () => {
+  const read = text => S.orderPlies(T.parse(text).plies).map(p => Object.assign(p, { trusted: true }));
+  const flag = (a, b, evals) => { const p = S.reconcile(S.mergeSheets(read(a), read(b)), { Chess, lang: 'czech', evals }).plies.pop(); return [p.san, p.flagged]; };
+  const start = '1. e4 | e5\n2. Jf3 | Jc6\n3. ', evals = {};
+  const g = new Chess(); ['e4', 'e5', 'Nf3', 'Nc6'].forEach(m => g.move(m));
+  evals[S.fenKey(g.fen())] = Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, 0]));
+  assert.deepEqual(flag(start + 'Sb5', start + 'Sb5?'), ['Bb5', false]); // stačí, že váhalo jedno čtení
+  assert.deepEqual(flag(start + 'Sc4', start + 'Sc5?', evals), ['Bc4', false]); // 4 a 5: řada z pohledu soupeře
+  assert.equal(flag(start + 'Sc4?', start + 'Sc4?', evals)[1], false); // dva hráči nezávisle totéž
+  assert.deepEqual(flag(start + 'Sc4', start + 'h3?'), ['Bc4', false]); // jisté čtení přebije váhající
+  assert.equal(flag(start + 'Sc4', start + 'h3')[1], true); // dvě jistá čtení proti sobě rozhodne člověk
+  assert.deepEqual(flag(start + 'Sc4?', start + 'Sa1?/Sc4'), ['Bc4', false]); // druhé čtení má tah jako náhradní
+  // tah, který mají oba, nepřebije ani motor
+  const bad = {}; bad[S.fenKey(g.fen())] = Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, m.san === 'b3' ? 0 : -900]));
+  assert.deepEqual(flag(start + 'h3', start + 'h3', bad), ['h3', false]);
+  // Jd2 při dvou jezdcích (b1, f3) sedí na dva tahy
+  const two = '1. d4 | d5\n2. Jf3 | Jf6\n3. Sf4 | e6\n4. Jd2';
+  assert.equal(flag(two, two)[1], true);
+});
+
+test('společné čtení obou partiářů: rozdělení odpovědi, pochybnost a kontroly', () => {
+  const row = (n, w, b) => `${n}. ${w} | ${b}`;
+  const sure = Array.from({ length: 9 }, (_, i) => row(i + 1, 'a', 'b')).join('\n');
+  const one = T.splitPair('Bílý: Novák\nVýsledek: 1-0\n' + sure + '\n10. Vc4~Ve4 | Jf3?/Jf5');
+  assert.equal(one.doubt, true); // 2 z 20
+  assert.ok(one.texts[0].endsWith('10. Vc4 | Jf3?/Jf5') && one.texts[1].endsWith('10. Ve4 | Jf3?/Jf5'));
+  assert.equal(T.parse(one.texts[1]).headers.white, 'Novák');
+  assert.equal(T.splitPair(sure + '\n10. Vc4~Ve4 | Jf5').doubt, false);
+
+  const read = text => { const t = T.splitPair(text).texts.map(x => S.orderPlies(T.parse(x).plies).map(p => Object.assign(p, { trusted: true }))); return S.mergeSheets(...t); };
+  const flags = (text, second) => S.reconcile(read(text), { Chess, lang: 'czech', second: second && { plies: read(second), lang: 'czech' } }).plies.filter(p => p.flagged).map(p => p.san);
+  const game = '1. e4 | e5\n2. Jf3 | Jc6\n3. Sb5 | a6\n4. ';
+  assert.deepEqual(flags(game + 'Sa4 | Jf6'), []);
+  assert.deepEqual(flags(game + 'Sa4 | Jf6', game + 'Sa4 | Jge7'), ['Nf6']); // čtení každého zvlášť říká jiný tah
+  assert.deepEqual(flags('1. e4 | e5\n2. Jxf3 | Jc6'), ['Nf3']); // na papíře braní, tah nic nebere
+  // Vb3 místo Vh3 (b a h se pletou): z b3 se na h6 brát nedá
+  assert.ok(flags('1. a4 | a5\n2. Va3 | h6\n3. Vb3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5').includes('Rb3'));
+  assert.deepEqual(flags('1. a4 | a5\n2. Va3 | h6\n3. Vh3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5'), []);
 });

@@ -75,3 +75,17 @@ test('Apps Script: partiář přes Claude, pevné zadání, 200 denně a s potvr
   assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, answer('max_tokens', '1. e4')).post({ claude: img })).error.code, 422);
   assert.equal(JSON.parse(load({ CLAUDE_KEY: 'k' }, '<html>').post({ claude: img })).error.code, 504);
 });
+
+test('Apps Script: oba partiáře naráz, vlastní zadání, do limitu se počítají dva', () => {
+  const img = '/9j/' + 'A'.repeat(200), s = load({ CLAUDE_KEY: 'k', CLAUDE_COUNT: '2026-12-17|197' }, JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: '1. e4 | e5' }] }));
+  assert.deepEqual(JSON.parse(s.post({ pair: [img, img, img] })), { text: '1. e4 | e5' });
+  const sent = JSON.parse(s.fetched[0].o.payload), content = sent.messages[0].content;
+  assert.deepEqual(content.map(c => c.type), ['image', 'image', 'image', 'text']);
+  assert.equal(content[3].text, require('../web/transcript.js').PAIR_PROMPT);
+  assert.equal(sent.output_config.effort, 'low');
+  assert.equal(JSON.parse(s.post({ pair: [img, img] })).error.code, 'limit'); // 199 + 2
+  assert.equal(JSON.parse(s.post({ claude: img })).text, '1. e4 | e5');
+  assert.equal(JSON.parse(s.post({ pair: [img, 'nesmysl'] })).error.code, 400);
+  assert.equal(s.post({ pair: Array(7).fill(img) }), 'chyba');
+  assert.equal(s.fetched.length, 2);
+});

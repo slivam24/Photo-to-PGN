@@ -20,14 +20,14 @@
  * (Nastavení projektu → Vlastnosti skriptu → VISION_KEY), ne ve veřejné stránce. Klíč omez v Google Cloud
  * jen na Cloud Vision API. Denní limit fotek (VISION_DAY_LIMIT) chrání účet: Cloud Vision sám denní limit nemá.
  *
- * Čtení partiáře přes Claude ({ claude: JPEG v base64 }): platí autor, klíč je ve vlastnosti skriptu CLAUDE_KEY.
+ * Čtení partiáře přes Claude ({ claude: JPEG v base64 }, oba partiáře partie naráz { pair: [JPEG v base64] }): platí autor, klíč je ve vlastnosti skriptu CLAUDE_KEY.
  * Zadání, model i délka odpovědi jsou napevno tady, aby adresa nešla použít na nic jiného. Denní limit CLAUDE_DAY_LIMIT;
  * po vyčerpání jde pokračovat, když uživatel potvrdí, že to nutně potřebuje ({ urgent: true }), nejvýš do CLAUDE_DAY_MAX;
  * druhou pojistkou je měsíční strop na platform.claude.com (Spend limits). Fotka se neukládá.
  */
 
 const VISION_DAY_LIMIT = 100;
-const CLAUDE_DAY_LIMIT = 200; // jeden partiář asi 0,55 Kč s DPH
+const CLAUDE_DAY_LIMIT = 200; // partiářů; jeden zvlášť asi 0,75 Kč, dva naráz asi 1,20 Kč s DPH
 const CLAUDE_DAY_MAX = 400;
 const FEEDBACK_DAY_LIMIT = 200; // oprav denně, ať adresu nejde zaplavit
 const RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
@@ -37,7 +37,9 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d && typeof d.vision === 'string') return vision(d.vision);
-    if (d && typeof d.claude === 'string') return claude(d.claude, d.urgent === true);
+    if (d && typeof d.claude === 'string') return claude([d.claude], CLAUDE_PROMPT, 'medium', 8000, 1, d.urgent === true);
+    // oba partiáře partie naráz: hlavička a řádky po dvaceti tazích
+    if (d && Array.isArray(d.pair) && d.pair.length >= 2 && d.pair.length <= 6 && d.pair.every(x => typeof x === 'string')) return claude(d.pair, CLAUDE_PAIR_PROMPT, 'low', 16000, 2, d.urgent === true);
     // Kontrola tvaru: cokoli jiného se zahodí (adresa je veřejná)
     if (!d || (d.v !== 1 && d.v !== 2) || LANGS.indexOf(d.lang) < 0 || !Array.isArray(d.plies) || d.plies.length < 1 || d.plies.length > 400) return out('chyba');
     const ok = d.plies.every(p => Array.isArray(p) && p.length === 3 && typeof p[0] === 'string' && p[0].length <= 24 &&
@@ -120,18 +122,43 @@ Pravidla:
 - Škrtnutý tah vynech a použij opravu.
 - Údaj v hlavičce, který na listu není, nech prázdný.`;
 
-// Opíše jeden partiář přes Claude, nejvýš CLAUDE_DAY_LIMIT denně. Vrací { text }, nebo { error: { code, message } };
+// Zadání pro oba partiáře naráz, stejné jako PAIR_PROMPT ve web/transcript.js (hlídá test)
+const CLAUDE_PAIR_PROMPT = `Na obrázcích jsou ručně psané šachové partiáře jedné partie, partiář A a partiář B: každý hráč zapisoval stejnou partii po svém. Na prvním obrázku jsou hlavičky obou partiářů. Další obrázky jsou rozstříhané po řádcích: vlevo je řádek z partiáře A, vpravo tentýž řádek z partiáře B. V každém řádku je číslo tahu, tah bílého a tah černého.
+
+Opiš tahy. Písmo jednoho hráče ti pomůže rozluštit druhého, ale opisuj jen to, co je opravdu napsané. Průběžně si hlídej postavení figur. Když je znak nejasný, vyber čtení, které je v dané pozici možný tah. Tah, který písmu neodpovídá, nikdy nevymýšlej.
+
+Občas se stane, že jeden hráč tah vynechá nebo zapíše navíc. Jeho další tahy jsou pak proti druhému partiáři posunuté o políčko nebo o řádek. Poznáš to tak, že se zápisy několikrát za sebou neshodují, ale sedí s vedlejším políčkem nebo řádkem druhého partiáře. V takovém případě k sobě přiřaď tahy, které k sobě patří, a napiš partii ve správném pořadí, každý tah jednou. Čísla tahů pak piš podle skutečného průběhu partie, ne podle řádku na papíře. Když si řádky odpovídají, nic neposouvej: jeden špatně čitelný nebo odlišný tah ještě posun není.
+
+Odpověz jen řádky v tomto tvaru, bez dalšího textu:
+Bílý: jméno
+Černý: jméno
+Turnaj: název
+Datum: RRRR.MM.DD
+Výsledek: 1-0, 0-1 nebo 1/2-1/2
+1. tah bílého | tah černého
+2. tah bílého | tah černého
+
+Pravidla:
+- Figury piš česky: K král, D dáma, V věž, S střelec, J jezdec, i když je hráč píše jinak (anglicky K Q R B N) nebo velkými písmeny. Rošáda 0-0 nebo 0-0-0.
+- Když oba partiáře ukazují stejný tah, napiš ho jednou. Když jeden napsal totéž úplněji (Vfe1 a Ve1), napiš úplnější podobu.
+- Když ukazují různé tahy, napiš oba a odděl je vlnovkou, nejdřív A, potom B: Vc4~Ve4
+- Když je čitelný jen jeden, napiš jen ten. Když žádný, napiš ???
+- Když si čtením nejsi jistý, napiš za něj otazník a za lomítko druhé možné čtení: Jf3?/Jf5
+- Škrtnutý tah vynech a použij opravu. Po posledním tahu partie skonči.
+- Hlavičku slož z obou partiářů, vyber čitelnější zápis. Výsledek bývá i za posledním tahem. Údaj, který na žádném není, nech prázdný.`;
+
+// Opíše jeden partiář (sheets = 1) nebo oba naráz (2) přes Claude, nejvýš CLAUDE_DAY_LIMIT denně. Vrací { text }, nebo { error: { code, message } };
 // code 'limit' = vyčerpáno, ale s urgent jde pokračovat; 'stop' = vyčerpané i maximum.
-function claude(image, urgent) {
+function claude(images, prompt, effort, maxTokens, sheets, urgent) {
   const fail = (code, message) => json({ error: { code, message } });
-  // jen JPEG (base64 začíná /9j/), nejvýš asi 5 MB
-  if (image.length < 100 || image.length > 7e6 || !/^\/9j\/[A-Za-z0-9+/=]+$/.test(image.slice(0, 1000))) return fail(400, 'Neplatná fotka.');
+  // jen JPEG (base64 začíná /9j/), dohromady nejvýš asi 5 MB
+  if (images.join('').length > 7e6 || !images.every(x => x.length >= 100 && /^\/9j\/[A-Za-z0-9+/=]+$/.test(x.slice(0, 1000)))) return fail(400, 'Neplatná fotka.');
   const key = PropertiesService.getScriptProperties().getProperty('CLAUDE_KEY');
   if (!key) return fail(500, 'Čtení přes Claude není zapnuté.');
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    if (!countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT)) return fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.');
+    if (!countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT, sheets)) return fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.');
   } finally {
     lock.releaseLock();
   }
@@ -141,8 +168,8 @@ function claude(image, urgent) {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true, timeoutSeconds: 180,
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
       // max_tokens drží nejvyšší možnou cenu jednoho čtení
-      payload: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: 8000, output_config: { effort: 'medium' },
-        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } }, { type: 'text', text: CLAUDE_PROMPT }] }] })
+      payload: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: maxTokens, output_config: { effort: effort },
+        messages: [{ role: 'user', content: images.map(x => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: x } })).concat({ type: 'text', text: prompt }) }] })
     });
     r = JSON.parse(res.getContentText());
   } catch (e) {
@@ -155,12 +182,12 @@ function claude(image, urgent) {
 }
 
 // Denní počítadlo ve vlastnosti skriptu ('yyyy-MM-dd|n', pražský čas). Volat pod zámkem; false = limit vyčerpán.
-function countToday(prop, limit) {
+function countToday(prop, limit, add = 1) {
   const props = PropertiesService.getScriptProperties(), today = Utilities.formatDate(new Date(), 'Europe/Prague', 'yyyy-MM-dd');
   const [day, n] = (props.getProperty(prop) || '').split('|');
   const count = day === today ? +n : 0;
-  if (count >= limit) return false;
-  props.setProperty(prop, today + '|' + (count + 1));
+  if (count + add > limit) return false;
+  props.setProperty(prop, today + '|' + (count + add));
   return true;
 }
 

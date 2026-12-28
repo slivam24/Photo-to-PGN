@@ -101,7 +101,7 @@
     return out;
   }
 
-  const different = (a, b) => { const s = agreement(a, b); return s !== null && s < 0.2; };
+  const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < 0.2; };
 
   /**
    * Bez rozlosování: partiáře téže partie k sobě, ostatní dostanou novou partii (čísla od next). reads jako u assign, navíc photo.

@@ -127,6 +127,7 @@ await page.click('#games tr:nth-child(3) button');
 await page.waitForSelector('#photos img');
 await page.locator('#review .ss-head select').selectOption('0-1');
 await page.click('.ss-mv[aria-label^="3. černý"]');
+await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
 await page.click('text=Tah je správně');
 await page.waitForTimeout(3000); // motor dopočítá a uloží
 await page.screenshot({ path: join(outDir, 'turnaj-kontrola.png'), fullPage: true });
@@ -151,9 +152,15 @@ await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && 
 check(await stored() === 0, 'smazání turnaje smaže i fotky');
 
 // Čtení přes Claude klíčem autora (Apps Script)
-const shared = []; let answer = '{"error":{"code":"stop"}}';
+const shared = [], pairs = []; let pairAnswer = '', answer = '{"error":{"code":"stop"}}';
 await context.route('https://script.google.com/**', async route => {
-  const b = JSON.parse(route.request().postData()), info = await at(b.claude);
+  const b = JSON.parse(route.request().postData());
+  if (b.pair) {
+    pairs.push(await Promise.all(b.pair.map(at)));
+    await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: pairAnswer ? JSON.stringify({ text: pairAnswer }) : 'chyba' }); // starší skript společné čtení nezná
+    return;
+  }
+  const info = await at(b.claude);
   shared.push({ info, keys: Object.keys(b).join(), urgent: b.urgent });
   await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: (answer !== 'limit' && answer) || (answer === 'limit' && !b.urgent && '{"error":{"code":"limit"}}') || JSON.stringify({ text: ANSWERS[info.key] }) });
 });
@@ -246,7 +253,48 @@ await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain
 await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
 await settled();
 check((await rows())[0].startsWith('bez nejistot, 33') && shared.length === paid && (await rows())[2] === 'chybí partiář', 'rozlosování jde přidat i po čtení');
-shared.length = 0; answer = 'limit'; refuse = true;
+// Dva partiáře s tabulkou na jedné fotce: společné čtení; podpis pod tabulkou se do výřezů nedostane
+const table = async (name, colors) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await page.evaluate(colors => {
+  const c = document.createElement('canvas'); c.width = 1000 * colors.length; c.height = 1400;
+  const x = c.getContext('2d');
+  colors.forEach((f, i) => {
+    x.fillStyle = f; x.fillRect(1000 * i, 0, 1000, 1400); x.fillStyle = '#f00'; x.fillRect(1000 * i + 500, 1320, 200, 50); x.fillStyle = '#000';
+    const left = 1000 * i + 50, top = 300, h = 46;
+    for (let k = 0; k <= 21; k++) x.fillRect(left, top + k * h, 900, 3);
+    for (let b = 0; b < 3; b++) [0, 60, 180].forEach(d => x.fillRect(left + b * 300 + d, top, 3, 21 * h)); x.fillRect(left + 900, top, 3, 21 * h + 3);
+  });
+  return c.toDataURL('image/png').split(',')[1];
+}, colors), 'base64') });
+const joint = async (text, colors = ['#ffffff', '#ff80ff']) => {
+  await page.click('#clearBtn');
+  await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+  shared.length = pairs.length = 0; pairAnswer = text; answer = '';
+  await page.check('#twoAll');
+  await page.setInputFiles('#photoInput', await table('tabulka.png', colors));
+  await page.click('#coveredBtn');
+  await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+  await page.click('#readBtn:not([disabled])');
+  await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+  await settled();
+};
+await joint(reply('Máslo Daniel', 'Jansa V.', OPERA, '1-0'));
+check(pairs.length === 1 && pairs[0].length === 4 && !shared.length && pairs[0].every(i => i.red === 0), 'oba partiáře v jednom dotazu, podpis se neodeslal: ' + pairs.map(p => p.length) + ' / ' + shared.length);
+check((await names()).join() === 'Máslo Daniel – Jansa V.' && /^bez nejistot, 33 půltahů$/.test((await rows())[0]), 'společné čtení dá jednu partii bez nejistot: ' + (await rows()).join(' | '));
+await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => (i % 6 === 5 ? m + '~' + 'Kh8' : m)), '1-0'));
+check(pairs.length === 1 && shared.length === 2 && /rozcházejí/.test((await rows())[0]), 'nejisté společné čtení se doplní čtením každého zvlášť a označí celou partii: ' + (await rows()).join(' | '));
+await page.click('#games tr:nth-child(1) button');
+await page.waitForSelector('#photos img');
+check(/Projdi celou partii/.test(await page.textContent('#review')), 'kontrola vyzve k projití celé partie');
+await page.waitForTimeout(500);
+await page.reload();
+await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 1);
+await settled();
+check(/rozcházejí/.test((await rows())[0]) && await page.isDisabled('#readBtn'), 'nejistota přežije znovunačtení a nic se nečte znovu');
+await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
+check((await rows()).length === 2 && (await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'dvě různé partie na jedné fotce se rozdělí: ' + (await rows()).join(' | '));
+await joint('');
+check(pairs.length === 1 && shared.length === 2 && (await rows())[0].startsWith('bez nejistot, 33'), 'když společné čtení selže, přečte se každý zvlášť: ' + (await rows()).join(' | '));
+shared.length = pairs.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));
 await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
@@ -280,6 +328,21 @@ check(shared.length === 5, 'přečtený partiář se neplatí znovu');
 await page.setViewportSize({ width: 390, height: 844 });
 check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hlavní stránka na telefonu nepřetéká');
 await page.screenshot({ path: join(outDir, 'hlavni-mobil.png'), fullPage: true });
+// hlavní stránka, dva partiáře s tabulkou: společné čtení, jisté i nejisté
+await page.setViewportSize({ width: 1280, height: 900 });
+answer = '';
+for (const [moves, single] of [[OPERA, 0], [OPERA.map((m, i) => (i % 6 === 5 ? m + '~Kh8' : m)), 2]]) {
+  shared.length = pairs.length = 0; pairAnswer = reply('Máslo', 'Jansa', moves, '1-0');
+  await page.reload();
+  await page.setInputFiles('#fileInput', await table('spolu.png', ['#ffffff', '#ff80ff']));
+  await page.click('#sharedBtn:not([disabled])');
+  await page.waitForSelector('#okBtn:not([disabled])');
+  await page.check('#two');
+  await page.click('#okBtn');
+  await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'));
+  const text = await page.innerText('body');
+  check(pairs.length === 1 && shared.length === single && (await page.inputValue('#pgnOut')).includes('Rd8# 1-0') && /Projdi celou partii/.test(text) === !!single, 'hlavní stránka, společné čtení ' + (single ? 'nejisté' : 'jisté') + ': ' + pairs.length + ' / ' + shared.length + ' / ' + await page.textContent('#status'));
+}
 check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();
 server.close();

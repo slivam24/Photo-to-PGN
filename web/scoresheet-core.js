@@ -58,6 +58,8 @@
     if (!t) return [];
     const langs = lang && LANGS[lang] ? [lang] : LANG_NAMES;
     const out = [];
+    // Hráč píše velkými písmeny i sloupce (VAE1, B4, DXC4)
+    const caps = /[A-H][1-8]/.test(t) && !/[a-z]/.test(t);
     langs.forEach(l => {
       const map = LANGS[l];
       let s = t;
@@ -70,14 +72,19 @@
         else if (/[A-Z]/.test(c) && 'KQRBN'.includes(c) && l === 'english') { piece = c; s = s.slice(1); }
         else if (/[i-z]/.test(c) && Object.prototype.hasOwnProperty.call(map, c.toUpperCase())) { piece = map[c.toUpperCase()]; s = s.slice(1); }
       }
+      if (caps) s = s.replace(/[A-H]/g, c => c.toLowerCase());
       // Proměna: písmeno figury za řadou 1 nebo 8
       s = s.replace(/([18])([A-Za-zА-Яа-я]{1,2})$/, (all, rank, p) => {
         const up = p.length === 1 ? p.toUpperCase() : p;
         const m = Object.prototype.hasOwnProperty.call(map, up) ? map[up] : (l === 'english' && 'QRBN'.includes(up) ? up : null);
         return m ? rank + m : all;
       });
-      const key = (piece || '') + s;
-      if (key && !out.includes(key)) out.push(key);
+      // Rozlišení napsané až za polem: Je2g, Ve8(c)
+      if (piece) s = s.replace(/^([a-h][1-8])([a-h1-8])$/, '$2$1');
+      const keys = [(piece || '') + s];
+      // D4, DC4: první písmeno může být i sloupec pěšce
+      if (caps && piece && /^[A-H]/.test(t)) { if (!/^[a-h]/.test(s)) keys.pop(); keys.push(t[0].toLowerCase() + s); }
+      keys.forEach(key => { if (key && !out.includes(key)) out.push(key); });
     });
     return out;
   }
@@ -222,6 +229,12 @@
     }).sort((a, b) => b.s - a.s);
   }
 
+  // Pro suspicious(): zaměnitelné znaky cílového pole a o kolik musí podobný tah sedět s pokračováním líp (měřeno na 1.–4. kole srpnového turnaje)
+  const LOOKALIKE = new Set(['27', '17', '14', '45', '49', '35', '56', '38', '68', 'ag', 'ce', 'bh', 'ef', 'cf', 'ad', 'dg', 'eg', 'af', 'ac', 'ae', 'fh', 'gh']);
+  const FOLLOW_GAIN = 0.7, FOLLOW_STOP = Math.log(0.35);
+  const follow = x => Math.log(Math.max(0.1, x.s)); // jak zápis dalšího tahu sedí
+  const followCache = new Map(); // tatáž partie se počítá na pozadí, po otevření i po každé opravě
+
   // Legální tahy a pozice po tahu se při každé opravě počítají znovu pro tytéž pozice; chess.js je na to pomalý.
   const movesCache = new Map(), fenCache = new Map();
   function legalMoves(C, fen) {
@@ -280,21 +293,83 @@
   }
 
   /**
+   * Hráč někdy zapomene zapsat tah a zbytek jeho listu je posunutý. Do kratšího zápisu vloží prázdná místa,
+   * aby si stejné tahy odpovídaly. Porovnává jen cílová pole, listy můžou mít každý jinou notaci.
+   */
+  const unsureShare = plies => plies.filter(p => p.unsure).length / plies.length;
+  const MIN_SHIFT_GAIN = 4; // o kolik shodných tahů víc musí posun přinést
+  function alignSheets(a, b) {
+    const target = p => ((p.written || '').toLowerCase().match(/[a-h][1-8]/g) || []).pop();
+    const hit = (x, y) => (x && x === y ? 1 : 0);
+    for (;;) {
+      const x = a.map(target), y = b.map(target);
+      let best = null;
+      for (const inA of [true, false]) for (const n of [1, 2]) {
+        const [short, long] = inA ? [x, y] : [y, x];
+        for (let i = short.length - 1, gain = 0; i >= 0; i--) {
+          gain += hit(short[i], long[i + n]) - hit(short[i], long[i]);
+          if (gain >= MIN_SHIFT_GAIN && (!best || gain > best.gain)) best = { gain, inA, n, i };
+        }
+      }
+      if (!best) return [a, b];
+      const [short, long] = best.inA ? [a, b] : [b, a], extra = long.slice(best.i, best.i + best.n);
+      // Celý řádek navíc, nečitelný a na hůř čitelném listu, je spíš zmatek v zápisu než tah, který druhý hráč zapomněl
+      const drop = best.n === 2 && extra.every(p => p.unsure) && unsureShare(long) > unsureShare(short);
+      const sheet = (drop ? long : short).slice();
+      if (drop) sheet.splice(best.i, 2);
+      else sheet.splice(best.i, 0, ...Array.from({ length: best.n }, () => ({ written: '', san: '', alternatives: [], confidence: 'low', missing: true })));
+      const fixed = sheet.map((p, i) => Object.assign({}, p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
+      if (best.inA !== drop) a = fixed; else b = fixed;
+    }
+  }
+
+  /**
    * Dva partiáře téže partie (zápis bílého a černého): ke každému půltahu z prvního přidá čtení
    * z druhého (also). Prázdné políčko se vezme z druhého partiáře. Vstup i výstup jako orderPlies.
    */
   function mergeSheets(a, b) {
+    [a, b] = alignSheets(a, b);
     const out = [];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
       if (a[i] && q && (q.written || '').trim()) {
-        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
-        else { p.also = [q.written]; p.unsure = p.unsure && q.unsure; } // jisté čtení na druhém listu stačí
+        p.sheets = [a[i], q];
+        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, alternatives: q.alternatives, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
+        else if (p.unsure && !q.unsure) Object.assign(p, { written: q.written, alternatives: q.alternatives, confidence: q.confidence, unsure: false, also: [p.written] }); // jisté čtení na druhém listu má přednost
+        else p.also = [q.written];
         p.ocr = p.ocr || q.ocr;
       }
       out.push(p);
     }
     return out;
+  }
+
+  // Záměny, kterými se listy obou hráčů běžně liší (v anglických písmenech figur): řada z pohledu soupeře, spletená figura,
+  // podobné písmo. Z 30 listů srpnového turnaje; jen k potvrzení tahu, při výběru tahu čtení zhoršily.
+  const SLIPS = new Set(['27', '18', '45', '36', 'BN', 'NR', 'BQ', 'NQ', 'fh', 'fg', 'dg', 'eh', 'de', 'cd', 'dh', 'gh', 'ab']);
+  // Tahy, na které zápis sedí přesně
+  const exactMoves = (written, moves, lang) => {
+    const t = normalizeWritten(written, lang);
+    return moves.filter(m => moveKeys(m).some(([k, w]) => w >= 0.9 && t.includes(k)));
+  };
+  /**
+   * Potvrzují tah oba partiáře? Buď ho mají oba přesně, nebo jeden přesně a druhý při čtení váhal, má ho jako jiné možné čtení,
+   * nebo se liší jednou běžnou záměnou. Záměna neřekne, kdo se spletl, proto platí jen s rozborem motoru (byEngine).
+   */
+  function sheetsAgree(p, chosen, moves, lang, byEngine) {
+    if (!p.trusted || !p.sheets) return false;
+    // zápis bez rozlišení (Vd8 při dvou věžích) sedí na víc tahů, sám nic nepotvrzuje
+    const fits = p.sheets.map(x => exactMoves(x.written, moves, lang)), has = f => f.some(m => m.san === chosen.san), only = f => f.length === 1 && has(f);
+    if (fits.every(has)) return fits.some(only);
+    const slip = t => normalizeWritten(t, lang).some(c => moveKeys(chosen).some(([k, w]) => {
+      if (w < 0.9 || c.length !== k.length) return false;
+      const diff = [...c].map((x, i) => [x, k[i]]).filter(([x, y]) => x !== y);
+      return diff.length === 1 && (CONFUSE[diff[0].join('')] || SLIPS.has(diff[0].sort().join('')));
+    }));
+    return p.sheets.some((x, i) => {
+      const o = p.sheets[1 - i];
+      return only(fits[i]) && ((!x.unsure && (o.unsure || (byEngine && slip(o.written)))) || (o.alternatives || []).some(t => has(exactMoves(t, moves, lang))));
+    });
   }
 
   const MIN_SCORE = 0.5;
@@ -343,7 +418,8 @@
 
   /**
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
-   * options: { Chess, lang, forced: { [indexPůltahu]: 'SAN' }, evals }
+   * options: { Chess, lang, forced: { [indexPůltahu]: 'SAN' }, evals, second: { plies, lang } }
+   * second = jiné čtení téže partie; tah, na kterém se obě neshodnou, se označí ke kontrole (quick: samo se nekontroluje).
    * Vrací { plies: [...], stoppedAt, fen } — stoppedAt je index prvního půltahu, který nešel
    * přiřadit k žádnému legálnímu tahu (nebo -1, když prošla celá partie).
    */
@@ -351,6 +427,7 @@
     options = options || {};
     const ChessC = getChess(options);
     const forced = options.forced || {};
+    const second = options.second ? reconcile(options.second.plies, { Chess: ChessC, lang: options.second.lang, forced, evals: options.evals, quick: true }).plies : [];
     const lang = options.lang && LANGS[options.lang] ? options.lang : null;
     const list = plies;
     const cands = list.map(p => cachedCandidates(p, lang));
@@ -360,47 +437,85 @@
     const ocrList = list.some(p => p.ocr);
     const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
-    let beams = [{ fen: START_FEN, logp: 0, path: [] }];
-    let done = [];
-    for (let i = 0; i < list.length; i++) {
-      const next = [];
-      for (const b of beams) {
-        const moves = legalMoves(ChessC, b.fen);
-        let scored;
-        if (forced[i]) {
-          const f = normalizeWritten(forced[i], 'english')[0];
-          scored = moves.filter(m => m.san === forced[i] || moveKeys(m)[0][0] === f).map(m => ({ m, s: 1 }));
+    // Nejpravděpodobnější cesta půltahy from..to-1 z pozice fen, před kterou se hrálo last0.
+    // floor: jakmile žádná cesta nemůže mít součet follow() aspoň takový, vrátí null
+    function trace(fen, last0, from, to, evals, floor) {
+      let beams = [{ fen, logp: 0, q: 0, path: [] }];
+      let done = [];
+      for (let i = from; i < to; i++) {
+        const next = [];
+        for (const b of beams) {
+          const moves = legalMoves(ChessC, b.fen);
+          let scored;
+          if (forced[i]) {
+            const f = normalizeWritten(forced[i], 'english')[0];
+            scored = moves.filter(m => m.san === forced[i] || moveKeys(m)[0][0] === f).map(m => ({ m, s: 1 }));
+          }
+          // Ručně vybraný tah, který po dřívější opravě není legální, se nahradí čtením z papíru
+          if (!forced[i] || !scored.length) {
+            let all = scoreMoves(moves, cands[i]);
+            // tah, který mají přesně oba partiáře, motor ani obvyklost nepřebije
+            if (list[i].trusted && list[i].sheets) {
+              const both = list[i].sheets.map(x => exactMoves(x.written, moves, lang)).reduce((a, c) => a.filter(m => c.includes(m)));
+              if (both.length) all = all.filter(x => both.includes(x.m));
+            }
+            const last = b.path.length ? b.path[b.path.length - 1].m : last0;
+            if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(Math.pow(humanPrior(x.m, last, i), PRIOR_A) * enginePrior(evals, b.fen, x.m), list[i].trusted ? TRUSTED : 1) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
+            scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
+            // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
+            if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
+            // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
+            if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
+            if (!scored.length && ocrList && !list[i].written && !list[i].also) { const hw = hintW(i, moves); scored = all.map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p * hw(x.m) })).sort((a, c) => c.p - a.p).slice(0, 3); }
+          }
+          if (!scored.length) { done.push(b); continue; }
+          const pmax = Math.max(...scored.map(x => x.p || 1));
+          for (const x of scored) {
+            next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s * ((x.p || 1) / pmax)), q: b.q + follow(x), path: b.path.concat([{ san: x.m.san, s: x.s, m: x.m }]) });
+          }
         }
-        // Ručně vybraný tah, který po dřívější opravě není legální, se nahradí čtením z papíru
-        if (!forced[i] || !scored.length) {
-          let all = scoreMoves(moves, cands[i]);
-          const last = b.path.length ? b.path[b.path.length - 1].m : null;
-          if (ocrList) all = all.map(x => ({ m: x.m, s: x.s, p: Math.pow(Math.pow(humanPrior(x.m, last, i), PRIOR_A) * enginePrior(options.evals, b.fen, x.m), list[i].trusted ? TRUSTED : 1) })).sort((a, c) => c.s * c.p - a.s * a.p || c.s - a.s);
-          scored = all.filter(x => x.s >= MIN_SCORE).slice(0, 4);
-          // Text z OCR: nejisté čtení nechat rozhodnout pokračováním partie, sledovat všechny podobně dobré tahy
-          if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
-          // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
-          if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
-          if (!scored.length && ocrList && !list[i].written && !list[i].also) { const hw = hintW(i, moves); scored = all.map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p * hw(x.m) })).sort((a, c) => c.p - a.p).slice(0, 3); }
-        }
-        if (!scored.length) { done.push(b); continue; }
-        const pmax = Math.max(...scored.map(x => x.p || 1));
-        for (const x of scored) {
-          next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s * ((x.p || 1) / pmax)), path: b.path.concat([{ san: x.m.san, s: x.s, m: x.m }]) });
-        }
+        if (!next.length) break;
+        if (next.every(n => n.q < floor) && done.every(b => b.q + (to - from - b.path.length) * FOLLOW_STOP < floor)) return null;
+        // Stejné pozice sloučit, nechat nejlepší
+        const seen = new Map();
+        next.sort((a, b) => b.logp - a.logp).forEach(n => { const k = n.fen.split(' ').slice(0, 4).join(' '); if (!seen.has(k)) seen.set(k, n); });
+        // Varianty výrazně horší než nejlepší (víc než 10krát méně pravděpodobné) dál nesledovat
+        const top = next[0].logp;
+        beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, 10);
       }
-      if (!next.length) break;
-      // Stejné pozice sloučit, nechat nejlepší
-      const seen = new Map();
-      next.sort((a, b) => b.logp - a.logp).forEach(n => { const k = n.fen.split(' ').slice(0, 4).join(' '); if (!seen.has(k)) seen.set(k, n); });
-      // Varianty výrazně horší než nejlepší (víc než 10krát méně pravděpodobné) dál nesledovat
-      const top = next[0].logp;
-      beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, 10);
+      done = done.concat(beams);
+      const total = b => b.logp + (to - from - b.path.length) * stopLog;
+      done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
+      return done[0].path;
     }
-    done = done.concat(beams);
-    const total = b => b.logp + (list.length - b.path.length) * stopLog;
-    done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
-    const best = done[0];
+    const best = { path: trace(START_FEN, null, 0, list.length, options.evals) };
+
+    /**
+     * Přepis od Clauda napíše i špatný tah s jistotou. Tah se proto ukáže ke kontrole, když je na papíře braní a tah nic nebere,
+     * nebo když podobně psaný tah (Dh5 místo Db5) sedí s dalšími 20 půltahy výrazně líp.
+     */
+    function suspicious(i, fen, m, moves) {
+      if (!m.captured && list[i].sheets.some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''))) return true;
+      const similar = moves.filter(v => {
+        if (v.san === m.san || v.piece !== m.piece) return false;
+        if (v.to === m.to) return v.piece !== 'p' || v.san.length === m.san.length;
+        const diff = [0, 1].filter(k => v.to[k] !== m.to[k]);
+        return diff.length === 1 && LOOKALIKE.has([v.to[diff[0]], m.to[diff[0]]].sort().join(''));
+      });
+      if (!similar.length) return false;
+      const to = Math.min(list.length, i + 21);
+      const sum = path => { let t = 0; for (let k = 0; k < to - i - 1; k++) t += path[k] ? follow(path[k]) : FOLLOW_STOP; return t; };
+      // pokračování sedí skoro přesně, líp už to nejde: ušetří většinu počítání
+      if (sum(best.path.slice(i + 1, to)) >= -FOLLOW_GAIN) return false;
+      const key = lang + fen + m.san + list.slice(i + 1, to).map((p, k) => forced[i + 1 + k] || p.written + '/' + (p.also || '') + (p.alternatives || '')).join();
+      if (followCache.size > 20000) followCache.clear();
+      if (!followCache.has(key)) {
+        const path = (v, floor) => trace(fenAfter(ChessC, fen, v.san), v, i + 1, to, null, floor);
+        const need = sum(path(m)) + FOLLOW_GAIN;
+        followCache.set(key, need < 0 && similar.some(v => { const p = path(v, need); return !!p && sum(p) > need; }));
+      }
+      return followCache.get(key);
+    }
 
     // Výsledek po půltazích, s nabídkou dalších tahů pro opravu
     const g = new ChessC();
@@ -426,19 +541,22 @@
         legal: moves.map(m => m.san), ranked
       };
       if (chosen) {
-        const second = scored.find(x => x.m.san !== chosen.san);
-        const margin = chosen.s - (second ? second.s : 0);
+        const next = scored.find(x => x.m.san !== chosen.san);
+        const margin = chosen.s - (next ? next.s : 0);
         if (p.claudeConfidence) item.flagged = !item.forced && (p.claudeConfidence !== 'high' || chosen.san !== p.san);
         // Text z OCR: bez ověření jen tah s jasným náskokem před druhým (měřeno na 11 fotkách: náskok 0,3 a víc je správně v 96 %)
         // nebo když text sedí na tah nejlíp, motor ho bere a druhý tah podle textu hrubě ztrácí (11 fotek: o 26 % méně kontrol, správně v 95 %)
+        else if (sheetsAgree(p, chosen.m, moves, lang, engineLoss(options.evals, g.fen(), chosen.m) != null)) item.flagged = false;
         else if (p.ocr) {
-          const lc = engineLoss(options.evals, g.fen(), chosen.m), alt = second && second.s > 0.05 ? engineLoss(options.evals, g.fen(), second.m) : null;
-          const engineSure = chosen.s >= 0.2 && margin >= 0.02 && lc != null && lc <= 30 && (!second || second.s <= 0.05 || (alt != null && alt - lc >= 200));
+          const lc = engineLoss(options.evals, g.fen(), chosen.m), alt = next && next.s > 0.05 ? engineLoss(options.evals, g.fen(), next.m) : null;
+          const engineSure = chosen.s >= 0.2 && margin >= 0.02 && lc != null && lc <= 30 && (!next || next.s <= 0.05 || (alt != null && alt - lc >= 200));
           // p.unsure: otazník od vlastního modelu (měřeno na 8 listech od Sonnetu: 14 z 27 špatných neoznačených tahů ho mělo)
           item.flagged = !item.forced && (!!p.unsure || ((chosen.s < 0.4 || margin < 0.3) && !engineSure));
         }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
+        if (!options.quick && !item.flagged && !item.forced && p.trusted && p.sheets) item.flagged = suspicious(i, g.fen(), chosen.m, moves);
+        if (!item.forced && second[i] && second[i].san && second[i].san !== chosen.san) item.flagged = true;
         lastMove = g.move(chosen.san);
       } else {
         item.flagged = true;
@@ -515,5 +633,5 @@
     return body + line;
   }
 
-  return { normalizeWritten, orderPlies, mergeSheets, reconcile, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
+  return { normalizeWritten, orderPlies, alignSheets, mergeSheets, reconcile, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

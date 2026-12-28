@@ -114,11 +114,24 @@ await page.screenshot({ path: join(outDir, 'web-vysledek.png'), fullPage: true }
 
 // Oprava tahu ručně: u 11... vybrat Jfd7 místo Jbd7
 await page.click('.ss-mv[aria-label^="11. černý"]');
+await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
 // tah je buď mezi návrhy (tlačítka), nebo v nabídce Jiný tah
 if (await page.$('.ss-detail select option[value="Nfd7"]')) await page.selectOption('.ss-detail select', 'Nfd7');
 else await page.click('.ss-detail .ss-opt:has-text("fd7")');
 pgn = await page.inputValue('#pgnOut');
 check(pgn.includes('Nfd7'), 'ruční oprava se promítne do PGN');
+
+// Klik do stojící stránky: než se provede, stránka se překreslí na jiný tah, a nesmí zapsat nic
+await page.waitForTimeout(3000); // motor dopočítá
+const now = () => page.textContent('.ss-detail h4');
+const at = await page.locator('.ss-mv[aria-label^="5. bílý"]').boundingBox();
+await page.evaluate(() => setTimeout(() => { const t = performance.now(); while (performance.now() - t < 900); document.querySelector('.ss-mv[aria-label^="9. bílý"]').click(); }, 50));
+await new Promise(r => setTimeout(r, 200));
+await page.mouse.click(at.x + 5, at.y + 5);
+await page.waitForTimeout(400);
+check(/^Tah 9\. bílý/.test(await now()), 'klik na starou obrazovku se zahodí: ' + await now());
+await page.click('.ss-mv[aria-label^="5. bílý"]'); await page.waitForTimeout(100);
+check(/^Tah 5\. bílý/.test(await now()), 'další klik už platí: ' + await now());
 
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });

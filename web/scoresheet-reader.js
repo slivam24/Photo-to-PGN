@@ -273,10 +273,10 @@
     return { plies: (data && data.plies) || [], usage: message.usage };
   }
 
-  // Turnaj: jeden partiář na jeden dotaz (dva listy v jednom dotazu model opisuje jeden podle druhého)
+  const jpeg = data => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } });
   const SHEET_MODEL = 'claude-sonnet-5-6';
   /**
-   * Opíše jeden partiář. opts: { apiKey, image (JPEG base64), prompt, signal }
+   * Opíše jeden partiář, nebo oba partiáře partie naráz. opts: { apiKey, images ([JPEG base64]), prompt, effort, signal }
    * Vrací { text, cost (USD) }. Chyba s fatal = true se bude opakovat u každé fotky (klíč, kredit).
    */
   async function readSheet(opts) {
@@ -287,8 +287,8 @@
       message = await client.beta.messages.stream({
         model: SHEET_MODEL, max_tokens: 32000,
         betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-        output_config: { effort: 'medium' },
-        messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: opts.image } }, { type: 'text', text: opts.prompt }] }]
+        output_config: { effort: opts.effort },
+        messages: [{ role: 'user', content: opts.images.map(jpeg).concat({ type: 'text', text: opts.prompt }) }]
       }, { signal: opts.signal }).finalMessage();
     } catch (err) {
       throw Object.assign(new Error(friendlyError(err)), { fatal: err.status === 401 || err.status === 403 || /credit balance/i.test(err.message) });
@@ -298,14 +298,14 @@
   }
 
   /**
-   * Opíše jeden partiář klíčem autora přes Apps Script (scripts/opravy-apps-script.gs: zadání, model i denní limit jsou tam).
-   * opts: { url, image (JPEG base64), urgent, signal }. Vrací text přepisu.
+   * Totéž klíčem autora přes Apps Script (scripts/opravy-apps-script.gs: zadání, model i denní limit jsou tam).
+   * opts: { url, image (JPEG base64, jeden partiář) | pair ([JPEG base64], oba), urgent, signal }. Vrací text přepisu.
    * Chyba s fatal = true se bude opakovat u každé fotky; s limit = true jde pokračovat s urgent (askUrgent).
    */
   async function readShared(opts) {
     let json = null;
     try {
-      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify({ claude: opts.image, urgent: opts.urgent }), signal: opts.signal })).json();
+      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify(Object.assign(opts.pair ? { pair: opts.pair } : { claude: opts.image }, { urgent: opts.urgent })), signal: opts.signal })).json();
     } catch (e) {
       throw new Error(e && e.name === 'AbortError' ? 'Čtení zrušeno.' : 'Server aplikace neodpověděl. Zkus to za chvíli znovu.');
     }
@@ -313,6 +313,20 @@
     const err = (json && json.error) || {};
     if (err.code === 'limit' || err.code === 'stop') throw Object.assign(new Error('Dnešní počet čtení přes Claude je vyčerpaný. Zkus to zítra.'), { fatal: true, limit: err.code === 'limit' });
     throw new Error('Claude fotku nepřečetl: ' + (err.message || 'neznámá chyba'));
+  }
+
+  /**
+   * Přečte oba partiáře téže partie jedním dotazem. urls: obrázky obou partiářů, ask(images) -> text odpovědi.
+   * Vrací { texts, doubt } (Transcript.splitPair), nebo null, když je potřeba číst každý zvlášť: nenašla se tabulka nebo se čtení nepovedlo.
+   */
+  async function readPair(urls, ask) {
+    const images = root.SheetGrid.strips(await Promise.all(urls.map(loadImage)));
+    if (!images) return null;
+    let text;
+    try { text = await ask(images); }
+    catch (e) { if (e.fatal || e.limit || e.name === 'AbortError' || /zrušeno/.test(e.message)) throw e; return null; }
+    const pair = root.Transcript.splitPair(text);
+    return root.Transcript.parse(pair.texts[0]).plies.length ? pair : null;
   }
 
   /** Limit je vyčerpaný: potřebuje to uživatel opravdu? */
@@ -325,5 +339,5 @@
     return (inTok * inPrice + (usage.output_tokens || 0) * outPrice) / 1e6;
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, askUrgent, estimateCost };
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, readPair, askUrgent, estimateCost };
 })(typeof self !== 'undefined' ? self : this);
