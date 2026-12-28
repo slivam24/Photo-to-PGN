@@ -34,6 +34,29 @@ Pravidla:
 - Škrtnutý tah vynech a použij opravu.
 - Údaj v hlavičce, který na listu není, nech prázdný.`;
 
+  // Jeden partiář čtený aplikací: model si hlídá pozici (12 partiářů srpnového turnaje: 124 špatných políček z 1045 místo 167 s PROMPT)
+  const SHEET_PROMPT = `Na obrázku je ručně psaný šachový partiář jedné partie. Má očíslované řádky ve více sloupcích. V každém řádku je číslo tahu, tah bílého a tah černého. Projdi všechny řádky až do konce partie.
+
+Opiš tahy, ale opisuj jen to, co je opravdu napsané. Průběžně si hlídej postavení figur. Když je znak nejasný, vyber čtení, které je v dané pozici možný tah a sedí i s dalšími tahy. Tah, který písmu neodpovídá, nikdy nevymýšlej.
+
+Občas se stane, že hráč tah vynechá nebo zapíše navíc a další tahy jsou pak posunuté o políčko. Piš je do políček tak, jak jsou na papíře, a nic neposouvej.
+
+Odpověz jen řádky v tomto tvaru, bez dalšího textu:
+Bílý: jméno
+Černý: jméno
+Turnaj: název
+Datum: RRRR.MM.DD
+Výsledek: 1-0, 0-1 nebo 1/2-1/2
+1. tah bílého | tah černého
+2. tah bílého | tah černého
+
+Pravidla:
+- Figury piš česky: K král, D dáma, V věž, S střelec, J jezdec, i když je hráč píše jinak (anglicky K Q R B N) nebo velkými písmeny. Rošáda 0-0 nebo 0-0-0.
+- Když si čtením nejsi jistý, napiš za něj otazník a za lomítko druhé možné čtení: Jf3?/Jf5
+- Políčko, které nejde přečíst, zapiš jako ???
+- Škrtnutý tah vynech a použij opravu. Po posledním tahu partie skonči.
+- Výsledek bývá i za posledním tahem. Údaj hlavičky, který na listu není, nech prázdný.`;
+
   // Oba partiáře téže partie v jednom dotazu, obrázky skládá SheetGrid.strips
   const PAIR_PROMPT = `Na obrázcích jsou ručně psané šachové partiáře jedné partie, partiář A a partiář B: každý hráč zapisoval stejnou partii po svém. Na prvním obrázku jsou hlavičky obou partiářů. Další obrázky jsou rozstříhané po řádcích: vlevo je řádek z partiáře A, vpravo tentýž řádek z partiáře B. V každém řádku je číslo tahu, tah bílého a tah černého.
 
@@ -102,5 +125,5 @@ Pravidla:
     return { headers, plies };
   }
 
-  return { PROMPT, PAIR_PROMPT, splitPair, parse };
+  return { PROMPT, SHEET_PROMPT, PAIR_PROMPT, splitPair, parse };
 });

@@ -399,6 +399,16 @@
     const mine = e[m.from + m.to + (m.promotion || '')];
     return Math.max.apply(null, vals) - (mine == null ? Math.min.apply(null, vals) : mine);
   }
+  // Jediný partiář nemá s čím porovnat: tah ke kontrole, když je tah lišící se jen častou záměnou (znak pole nebo figura) podle motoru
+  // aspoň o pěšce lepší. 28 partií: 8 z 21 neoznačených chyb za 1 kontrolu na partii navíc
+  const SINGLE_SLIPS = new Set(['fh', 'fg', 'bf', 'bh', 'ce', 'ae', 'dh', 'ag', '45', '27', 'de', '23', '56', 'bn', 'nr', 'nq', 'qr']);
+  function betterSlip(evals, fen, m, moves) {
+    const loss = engineLoss(evals, fen, m);
+    return loss >= 100 && moves.some(v => {
+      const diff = [v.piece + v.to, m.piece + m.to].map(x => [...x]), k = [0, 1, 2].filter(j => diff[0][j] !== diff[1][j]);
+      return k.length === 1 && SINGLE_SLIPS.has([diff[0][k[0]], diff[1][k[0]]].sort().join('')) && loss - engineLoss(evals, fen, v) >= 100;
+    });
+  }
   function enginePrior(evals, fen, m) {
     const loss = engineLoss(evals, fen, m);
     return loss == null ? 1 : Math.max(0.1, Math.exp(-loss / 100));
@@ -495,7 +505,7 @@
      * nebo když podobně psaný tah (Dh5 místo Db5) sedí s dalšími 20 půltahy výrazně líp.
      */
     function suspicious(i, fen, m, moves) {
-      if (!m.captured && list[i].sheets.some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''))) return true;
+      if (!m.captured && (list[i].sheets || [list[i]]).some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''))) return true;
       const similar = moves.filter(v => {
         if (v.san === m.san || v.piece !== m.piece) return false;
         if (v.to === m.to) return v.piece !== 'p' || v.san.length === m.san.length;
@@ -555,7 +565,7 @@
         }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
-        if (!options.quick && !item.flagged && !item.forced && p.trusted && p.sheets) item.flagged = suspicious(i, g.fen(), chosen.m, moves);
+        if (!options.quick && !item.flagged && !item.forced && p.trusted) item.flagged = suspicious(i, g.fen(), chosen.m, moves) || (!p.sheets && betterSlip(options.evals, g.fen(), chosen.m, moves));
         if (!item.forced && second[i] && second[i].san && second[i].san !== chosen.san) item.flagged = true;
         lastMove = g.move(chosen.san);
       } else {

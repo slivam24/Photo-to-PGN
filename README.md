@@ -40,6 +40,10 @@ Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, po�
 
 Rozdělaná práce je v prohlížeči (IndexedDB), po turnaji ji smaž tlačítkem na stránce.
 
+### Čtení jediného partiáře
+
+Když chybí partiář soupeře, dostane model zadání, ve kterém si hlídá pozici (`SHEET_PROMPT`). Na 12 partiářích (1 045 políček) přečetl špatně 124 políček místo 167. Ke kontrole se navíc označí tah s křížkem, který nic nebere, podobně psaný tah, který líp sedí s pokračováním, a tah, proti kterému je častá záměna (Jc6 a Sc6, a4 a g4) podle motoru aspoň o pěšce lepší. Zadání pro vlastní model na stránce zůstává beze změny.
+
 ### Statistika chyb OCR
 
 Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názvem (`partie.jpg` + `partie.pgn`) a spusť:
