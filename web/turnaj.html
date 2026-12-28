@@ -384,9 +384,8 @@ a { color: var(--accent); }
           if (s) {
             const { data } = await image(k);
             const text = await paid(shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: data, urgent: !!urgent, signal }) }
-              : await ScoresheetReader.readSheet({ apiKey, images: [data], prompt: Transcript.SHEET_PROMPT, effort: 'medium', signal }), SHEET_KC);
+              : await ScoresheetReader.readSheet({ apiKey, images: [data], prompt: Transcript.PROMPT, effort: 'medium', signal }), SHEET_KC);
             if (!Transcript.parse(text).plies.length) throw new Error('na fotce nejsou žádné tahy');
-            s.czech = true; // zadání píše figury česky; dříve uložená čtení je mají v jazyce partiáře
             if (s.text) s.alone = text; else { s.text = text; ok++; }
             s.error = '';
             // na fotce jsou dvě různé partie: společné čtení je k ničemu
@@ -436,8 +435,8 @@ a { color: var(--accent); }
     Object.assign(head, filled[g]);
     return { headers: Object.assign(head, { result: official !== '*' ? official : results[0] || '' }),
       // společné čtení píše figury vždy česky
-      notation: list.every(s => s.pair || s.czech) ? 'czech' : list.some(s => s.pair || s.czech) ? 'unknown' : $('notation').value, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies) : a.plies, n: r.length,
-      second: alone && { plies: Scoresheet.mergeSheets(...alone), notation: list.every(s => s.czech) ? 'czech' : $('notation').value },
+      notation: list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies) : a.plies, n: r.length,
+      second: alone && { plies: Scoresheet.mergeSheets(...alone), notation: $('notation').value },
       notes: doubt ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', doubt,
       sheets: b ? Scoresheet.alignSheets(a.plies, b.plies) : [a.plies],
       clash: !!b && Tournament.different(a.plies, b.plies),
