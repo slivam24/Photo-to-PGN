@@ -422,7 +422,7 @@ footer { color: var(--muted); font-size: 12px; }
         return { plies, h: t.headers };
       };
       sheets = list.map(c => ({ lay: {}, preview: c.preview }));
-      await showReading(list.map(c => readOf(joint ? c.pair : c.text)), false, { second: joint && list[0].doubt && list.map(c => readOf(c.text)) });
+      await showReading(list.map(c => readOf(joint ? c.pair : c.text)), false, joint && { second: list[0].doubt ? list.map(c => readOf(c.text)) : null });
       $('tipCard').hidden = false;
       status('Přečteno ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
     } catch (e) {
@@ -436,8 +436,8 @@ footer { color: var(--muted); font-size: 12px; }
 
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
   // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
-  // claude: čtení klíčem autora (figury píše česky); second = při nejistém společném čtení ještě každý partiář zvlášť
-  async function showReading(reads, google, claude) {
+  // joint: společné čtení obou partiářů (figury píše česky); second = při nejistém čtení ještě každý partiář zvlášť
+  async function showReading(reads, google, joint) {
     lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
     // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
     const pick = (k, ok) => (reads.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || reads[0].h[k] || '');
@@ -453,9 +453,9 @@ footer { color: var(--muted); font-size: 12px; }
       const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
       shot.append(img, mark); box.append(shot);
     }
-    const notation = $('notation').value || 'unknown', second = claude && claude.second;
-    review.load({ headers, notation: claude ? 'czech' : notation, plies,
-      second: second && { plies: Scoresheet.mergeSheets(second[0].plies, second[1].plies), notation: 'czech' },
+    const notation = $('notation').value || 'unknown', second = joint && joint.second;
+    review.load({ headers, notation: joint ? 'czech' : notation, plies,
+      second: second && { plies: Scoresheet.mergeSheets(second[0].plies, second[1].plies), notation },
       notes: second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '' });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
