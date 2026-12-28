@@ -16,7 +16,14 @@ Novější samostatná verze jen s Claudem (jedna stránka bez sestavování, s 
 4. **Typické záměny OCR** (`web/scoresheet-core.js`): OCR čte například „g“ jako „9“, „b“ jako „6“, „J“ jako „√“, „d“ jako „α“. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami.
 5. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
 
-Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe (`layoutSheets` ji rozdělí, když je na obou listech stejná partie). Obě čtení se porovnají.
+Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe (`layoutSheets` ji rozdělí, když je na obou listech stejná partie). Obě čtení se porovnají. Tah, který mají oba přesně stejně, se neoznačuje ke kontrole; se zapnutým motorem ani tah, který má jeden přesně a druhý s jednou běžnou záměnou (Se2 místo Se7).
+
+### Společné čtení obou partiářů
+
+Když je tabulka tahů na obou listech k nalezení (`web/sheet-grid.js`), pošlou se Claudu výřezy: hlavičky a potom stejné řádky obou partiářů vedle sebe. Model je opíše naráz a napíše, kde se liší. Na 27 partiích ze srpnového turnaje měl aspoň jeden z partiářů správně 98,9 % půltahů. Skript potom hledá i chyby, které mají oba partiáře stejně: braní, které nic nebere, a podobně psaný tah, ke kterému pokračování partie sedí lépe.
+
+- Když se partiáře rozcházejí (váhání nebo rozdíl aspoň v 10 % políček), přečte se ještě každý zvlášť, označí se i tahy, na kterých se obě čtení neshodnou, a stránka vyzve k projití celé partie.
+- Když tabulka není k nalezení nebo společné čtení selže, čte se každý partiář zvlášť. Turnaj tak čte i partiáře na dvou samostatných fotkách, protože předem neví, že patří k sobě.
 
 ### Čtení vlastním modelem
 
@@ -27,7 +34,7 @@ Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, po�
 `web/turnaj.html` přečte najednou všechny partiáře turnaje a doplní tahy do PGN s rozlosováním, které vygeneruje losovací program. Bez rozlosování založí partii z každého partiáře (nebo dvojice), hlavičku přečte z papíru a uživatel ji upraví ručně (turnaj, datum a kolo i hromadně):
 
 1. **Fotky a podpisy:** podpisy se přikryjí už při focení, nebo se na stránce přetáhne obdélník přes každý z nich. Do té doby se fotka nikam neukládá ani neposílá. Zakrytí se do fotky zapíše natrvalo a původní soubor se zahodí. Fotka se dvěma partiáři vedle sebe se rozřízne.
-2. **Čtení:** každý partiář čte Claude Sonnet zvlášť (klíčem autora, nebo vlastním klíčem pořadatele).
+2. **Čtení:** Claude Sonnet, klíčem autora, nebo vlastním klíčem pořadatele. Oba partiáře z jedné fotky čte naráz, viz [Společné čtení](#společné-čtení-obou-partiářů).
 3. **Přiřazení** (`web/tournament.js`): podle dvojice jmen, a když nestačí, podle shody tahů s jiným partiářem. Na 8 partiářích přečtených Sonnetem se mezi 13 partiemi přiřadily správně všechny. Nejistý partiář čeká na výběr. Bez rozlosování se spojí partiáře z jedné fotky nebo se stejnými tahy.
 4. **Kontrola a PGN:** stejná kontrola tahů jako u jedné partie. Hlavičky z rozlosování zůstanou, doplní se tahy, výsledek a počet půltahů.
 
@@ -75,7 +82,7 @@ Nastavení:
 2. V Apps Scriptu: Nastavení projektu → Vlastnosti skriptu → `VISION_KEY` = klíč.
 3. Nasaď novou verzi skriptu a potvrď oprávnění volat externí služby.
 
-Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), pro hlavní stránku i turnaj. Denní limit je 200 partiářů pro všechny dohromady (`CLAUDE_DAY_LIMIT`). Po jeho naplnění se stránka zeptá, jestli to uživatel nutně potřebuje, a pustí ho dál až do denního maxima 400 (`CLAUDE_DAY_MAX`). Jeden partiář stojí odhadem 0,55 Kč s DPH, jako druhá pojistka slouží předplacený kredit bez automatického dobíjení. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže cena a QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
+Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), pro hlavní stránku i turnaj. Denní limit je 200 partiářů pro všechny dohromady (`CLAUDE_DAY_LIMIT`). Po jeho naplnění se stránka zeptá, jestli to uživatel nutně potřebuje, a pustí ho dál až do denního maxima 400 (`CLAUDE_DAY_MAX`). Jeden partiář stojí odhadem 0,75 Kč, oba partiáře partie naráz 1,20 Kč s DPH (do limitu se počítají dva), jako druhá pojistka slouží předplacený kredit bez automatického dobíjení. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže cena a QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
 
 Stránka se nasazuje přes GitHub Actions (`.github/workflows/pages.yml`): Settings → Pages → Source: **GitHub Actions**.
 
@@ -113,6 +120,7 @@ node scripts/e2e-mock.mjs
 | `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
 | `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
 | `web/tournament.js` | turnaj: přiřazení partiářů k partiím, doplnění tahů do PGN |
+| `web/sheet-grid.js` | najde na fotce tabulku tahů, vyřízne řádek kontrolovaného tahu a složí výřezy pro společné čtení |
 | `web/signatures.js` | schování podpisů na fotce, rozdělení dvou partiářů |
 | `web/engine.js` | šachový motor Stockfish ve workeru |
 | `web/transcript.js` | zadání pro vlastní model a čtení jeho odpovědi |

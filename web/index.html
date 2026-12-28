@@ -118,7 +118,7 @@ footer { color: var(--muted); font-size: 12px; }
       <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
     </div>
     <p class="status" id="status" role="status"></p>
-    <p class="note">Čtení přes Claude platí autor aplikace, jeden partiář ho stojí asi půl koruny. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
+    <p class="note">Čtení přes Claude platí autor aplikace, jeden partiář ho stojí asi 0,75 Kč, oba partiáře partie asi 1,20 Kč. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <details id="ownBox">
       <summary>Nečte to dobře? Přečti partiář vlastním modelem (ChatGPT, Claude, Gemini…)</summary>
       <div class="card" style="border:0;padding:8px 0 0">
@@ -186,7 +186,7 @@ footer { color: var(--muted); font-size: 12px; }
 
   <section class="card" id="tipCard" aria-labelledby="hTip" hidden>
     <h2 id="hTip">Dobrovolný příspěvek</h2>
-    <p style="margin:0">Přečtení jednoho partiáře přes Claude stojí autora asi půl koruny. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
+    <p style="margin:0">Přečtení jednoho partiáře přes Claude stojí autora asi 0,75 Kč, obou partiářů partie asi 1,20 Kč. Pokud ti pomohlo, můžeš přispět na další čtení. Aplikace funguje stejně i bez příspěvku.</p>
     <div class="row" style="align-items:flex-start;gap:16px">
       <img src="qr-prispevek.svg" alt="QR platba 10 Kč na účet 2405199619/5500" width="180" height="180" style="border-radius:8px">
       <p class="note" style="flex:1 1 200px">QR kód načti v bankovní aplikaci. Předvyplněno je 10 Kč, částku si můžeš změnit.<br>Číslo účtu: <b style="user-select:all">2405199619/5500</b></p>
@@ -205,6 +205,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="scoresheet-review.js"></script>
 <script src="scoresheet-reader.js"></script>
 <script src="signatures.js"></script>
+<script src="sheet-grid.js"></script>
 <script>
 (function () {
   'use strict';
@@ -391,26 +392,37 @@ footer { color: var(--muted); font-size: 12px; }
     controller = new AbortController();
     $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
     try {
-      for (const [i, c] of list.entries()) {
-        if (c.text) continue;
-        status('Claude čte partiář' + (list.length > 1 ? ' ' + (i + 1) + ' z ' + list.length : '') + '… Může to trvat minutu i déle.', 'busy');
-        const read = () => ScoresheetReader.readShared({ url: FEEDBACK_URL, image: c.image, urgent, signal: controller.signal });
-        const text = await read().catch(e => {
+      const shared = what => {
+        const read = () => ScoresheetReader.readShared(Object.assign({ url: FEEDBACK_URL, urgent, signal: controller.signal }, what));
+        return read().catch(e => {
           if (!e.limit || !ScoresheetReader.askUrgent()) throw e;
           urgent = true;
           return read();
         });
+      };
+      // Oba partiáře naráz; když to nejde nebo je čtení nejisté, ještě každý zvlášť
+      const paired = () => list.length === 2 && list[0].mate === list[1] && list[1].mate === list[0];
+      if (list.length === 2 && !paired() && list.every(c => !c.text)) {
+        status('Claude čte oba partiáře… Může to trvat minutu i déle.', 'busy');
+        const pair = await ScoresheetReader.readPair(list.map(c => c.preview), images => shared({ pair: images }));
+        if (pair) list.forEach((c, i) => { c.pair = pair.texts[i]; c.doubt = pair.doubt; c.mate = list[1 - i]; });
+      }
+      for (const [i, c] of list.entries()) {
+        if (c.text || (paired() && !c.doubt)) continue;
+        status('Claude čte partiář' + (list.length > 1 ? ' ' + (i + 1) + ' z ' + list.length : '') + '… Může to trvat minutu i déle.', 'busy');
+        const text = await shared({ image: c.image });
         if (!Transcript.parse(text).plies.length) throw new Error('Claude na fotce nenašel žádné tahy.');
         c.text = text;
       }
-      const reads = list.map(c => {
-        const t = Transcript.parse(c.text), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
+      const joint = paired();
+      const readOf = text => {
+        const t = Transcript.parse(text), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
         plies.forEach(p => { p.trusted = true; });
         if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
         return { plies, h: t.headers };
-      });
+      };
       sheets = list.map(c => ({ lay: {}, preview: c.preview }));
-      await showReading(reads, false);
+      await showReading(list.map(c => readOf(joint ? c.pair : c.text)), false, joint && { second: list[0].doubt ? list.map(c => readOf(c.text)) : null });
       $('tipCard').hidden = false;
       status('Přečteno ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
     } catch (e) {
@@ -424,7 +436,8 @@ footer { color: var(--muted); font-size: 12px; }
 
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
   // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
-  async function showReading(reads, google) {
+  // joint: společné čtení obou partiářů (figury píše česky); second = při nejistém čtení ještě každý partiář zvlášť
+  async function showReading(reads, google, joint) {
     lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
     // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
     const pick = (k, ok) => (reads.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || reads[0].h[k] || '');
@@ -440,7 +453,10 @@ footer { color: var(--muted); font-size: 12px; }
       const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
       shot.append(img, mark); box.append(shot);
     }
-    review.load({ headers, notation: $('notation').value || 'unknown', plies, notes: '' });
+    const notation = $('notation').value || 'unknown', second = joint && joint.second;
+    review.load({ headers, notation: joint ? 'czech' : notation, plies,
+      second: second && { plies: Scoresheet.mergeSheets(second[0].plies, second[1].plies), notation },
+      notes: second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '' });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
     $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true;

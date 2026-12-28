@@ -123,8 +123,9 @@
 
     const show = san => (czech && san) ? san.replace(/[NBRQK]/g, c => CZ[c]) : (san || '');
 
+    const langOf = n => (n && n !== 'unknown' && n !== 'figurine' ? n : null);
     function recompute() {
-      res = Core.reconcile(plies, { Chess: ChessC, lang: data.notation && data.notation !== 'unknown' && data.notation !== 'figurine' ? data.notation : null, forced, evals });
+      res = Core.reconcile(plies, { Chess: ChessC, lang: langOf(data.notation), forced, evals, second: data.second && { plies: data.second.plies, lang: langOf(data.second.notation) } });
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
       Object.keys(forced).forEach(k => { if (!res.plies[k] || !res.plies[k].forced) delete forced[k]; });
       analyse();
@@ -330,6 +331,7 @@
       if (!res || cur < 0 || e.ctrlKey || e.metaKey || e.altKey || !container.isConnected || !container.offsetParent) return;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
       const n = +e.key;
+      if ((n || e.key === 'Enter') && stale(e)) return;
       if (n >= 1 && n <= picks.length) { e.preventDefault(); pick(picks[n - 1]); }
       else if (e.key === 'Enter' && res.plies[cur] && res.plies[cur].san && !/^(BUTTON|SUMMARY|A)$/.test((e.target && e.target.tagName) || '')) { e.preventDefault(); pick(res.plies[cur].san); }
       // šipky: ← → o půltah, ↑ ↓ o řádek partiáře (celý tah)
@@ -355,6 +357,12 @@
       // vyšší než obrazovka (telefon): začátek s výřezem fotky a potvrzením
       if (d && d.scrollIntoView) d.scrollIntoView({ block: d.offsetHeight > window.innerHeight ? 'start' : 'nearest' });
     }
+
+    // Přepočet stránku na chvíli zastaví a motor ji překreslí sám: klik nebo klávesa z té doby mířily na starou
+    // obrazovku a zapsaly by jiný tah, proto se zahodí (timeStamp = kdy uživatel klikl, ne kdy se klik zpracoval)
+    let drawn = -1000;
+    const stale = e => e.isTrusted && e.timeStamp < drawn + 300;
+    container.addEventListener('click', e => { if (stale(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
 
     function render() {
       if (options.onSelect) options.onSelect(cur >= 0 && res.plies[cur] ? res.plies[cur] : null);
@@ -419,6 +427,7 @@
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
       ]));
       container.append(wrap);
+      drawn = performance.now();
       if (typing >= 0) {
         const f = container.querySelectorAll(HEAD_INPUTS)[typing];
         f.focus({ preventScroll: true });
