@@ -474,6 +474,23 @@ test('turnaj bez rozlosování: partiáře téže partie k sobě, ostatní zvlá
   assert.deepEqual(Tour.group([read(1, OPERA, 4), read(1, OPERA, 4), read(1, OPERA), read(2, OPERA, -1)], 7), [4, 4, 7, -1]); // třetí se nepřidá, ruční volba platí
 });
 
+test('jediný partiář: podobný tah, který je podle motoru aspoň o pěšce lepší, je ke kontrole', () => {
+  const g = new Chess(); ['e4', 'e5', 'Nf3', 'Nc6'].forEach(m => g.move(m));
+  const flag = (last, best, gain) => {
+    const plies = S.orderPlies(T.parse('1. e4 | e5\n2. Jf3 | Jc6\n3. ' + last).plies).map(p => Object.assign(p, { trusted: true }));
+    const evals = { [S.fenKey(g.fen())]: Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, m.san === best ? gain : 0])) };
+    return S.reconcile(plies, { Chess, lang: 'czech', evals }).plies[4].flagged;
+  };
+  assert.equal(flag('Sc4', 'Be2', 300), false); // jiné pole, žádná častá záměna
+  assert.equal(flag('Ve2', 'Rg1', 300), true); // nemožný tah
+  assert.equal(flag('a4', 'h4', 150), false); // a/h se neplete
+  assert.equal(flag('d4', 'd3', 150), false); // 3/4 se neplete
+  assert.equal(flag('Sb5', 'Ba6', 50), false);
+  assert.equal(flag('a4', 'g4', 150), true); // a/g
+  assert.equal(flag('a4', 'g4', 90), false); // rozdíl pod pěšce
+  assert.equal(flag('S:c4', 'Bc4', 0), true); // křížek, ale nic se nebere
+});
+
 test('dva partiáře: shodný tah a běžná záměna se nemusí kontrolovat', () => {
   const read = text => S.orderPlies(T.parse(text).plies).map(p => Object.assign(p, { trusted: true }));
   const flag = (a, b, evals) => { const p = S.reconcile(S.mergeSheets(read(a), read(b)), { Chess, lang: 'czech', evals }).plies.pop(); return [p.san, p.flagged]; };

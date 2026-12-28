@@ -59,7 +59,7 @@ test('Apps Script: partiář přes Claude, pevné zadání, 200 denně a s potvr
   assert.equal(JSON.parse(s.post({ claude: 'A'.repeat(200) })).error.code, 400); // není JPEG
   assert.deepEqual(JSON.parse(s.post({ claude: img, prompt: 'něco jiného', model: 'x' })), { text: '1. e4 | e5' });
   const sent = JSON.parse(s.fetched[0].o.payload);
-  assert.equal(sent.messages[0].content[1].text, require('../web/transcript.js').PROMPT); // zadání z webu nejde podstrčit a je stejné jako v aplikaci
+  assert.equal(sent.messages[0].content[1].text, require('../web/transcript.js').SHEET_PROMPT); // zadání z webu nejde podstrčit a je stejné jako v aplikaci
   assert.equal(sent.model, 'claude-sonnet-5-6');
   assert.equal(s.fetched[0].o.headers['x-api-key'], 'test-klic');
   for (let i = 1; i < 200; i++) assert.ok(JSON.parse(s.post({ claude: img })).text);
