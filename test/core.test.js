@@ -623,6 +623,18 @@ test('společné čtení obou partiářů: rozdělení odpovědi, pochybnost a k
   assert.deepEqual(flags('1. a4 | a5\n2. Va3 | h6\n3. Vh3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5'), []);
 });
 
+test('na stejné pole mohly dvě stejné figury: braní, které nemá co vzít, ukáže na tu druhou', () => {
+  // Bažantová – Mrišo, 2026: oba listy přečtené 29...Vch8, hrálo se Vhh8; chybu prozradí až 35. Vxc8
+  const sans = ('e4 g6 d4 d6 Nc3 Bg7 f4 e6 Nf3 Ne7 Bc4 Nd7 Be3 a6 a4 b6 O-O O-O Qd2 Bb7 Rad1 d5 Bd3 c5 e5 cxd4 Nxd4 Nc5 Qf2 Qd7 Nb3 Nxb3 cxb3 Nc6 Bxb6 Rfc8 Bb1 Bf8 Ne4 Be7 Bc5 Qe8 ' +
+    'Bxe7 Qxe7 Nf6+ Kg7 Rd3 Rh8 Rh3 h5 Rg3 Rh6 Rc1 Rah8 Qb6 Rc8 Rgc3 Rhh8 Bd3 Qb4 Qf2 Qd4 Qxd4 Nxd4 b4 Rhd8 Rc7 Bc6 Rxc8 Rxc8 b5 axb5 axb5 Bb7 Rxc8 Bxc8 Ne8+ Kf8 Nd6 Bd7 b6 Nc6').split(' ');
+  const go = (at57, forced) => S.reconcile(plies(sans.map((s, i) => (i === 57 ? at57 : i === 65 ? 'Vd8' : toCzech(s)))).map(p => Object.assign(p, { trusted: true, ocr: true })), { Chess, lang: 'czech', forced }).plies;
+  const fixed = go('Vch8');
+  assert.deepEqual(fixed.map(p => p.san), sans);
+  assert.ok(fixed[57].flagged, 'vybraná figura se ukáže ke kontrole');
+  assert.ok(!go('Vhh8')[57].flagged);
+  assert.equal(go('Vch8', { 57: 'Rch8' })[57].san, 'Rch8', 'ruční volba platí');
+});
+
 test('kontrola po kouscích: tahy jsou hned, na co nezbyl čas, má pending, a nakonec vyjde totéž', () => {
   const plies = S.orderPlies(T.parse('1. a4 | a5\n2. Va3 | h6\n3. Vb3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5\n6. c3 | e5').plies).map(p => Object.assign(p, { trusted: true }));
   const go = budget => S.reconcile(plies, { Chess, lang: 'czech', budget }).plies;

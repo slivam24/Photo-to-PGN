@@ -144,6 +144,18 @@ await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
 await page.click('text=Tah je správně');
 await page.waitForTimeout(3000); // motor dopočítá a uloží
 await page.screenshot({ path: join(outDir, 'turnaj-kontrola.png'), fullPage: true });
+// Telefon: tlačítko vysune partiář nahoru, šachovnice zůstane celá vidět pod ním, a zase ho schová
+const peek = () => page.evaluate(() => { const s = document.querySelector('.photos-card'), b = document.querySelector('.ss-board').getBoundingClientRect(); return { fixed: getComputedStyle(s).position === 'fixed', board: b.top >= s.getBoundingClientRect().bottom && b.bottom <= innerHeight }; });
+check(!await page.locator('.ss-peek').isVisible(), 'na širokém displeji tlačítko Partiář není');
+await page.setViewportSize({ width: 375, height: 700 });
+await page.waitForTimeout(350);
+await page.click('.ss-peek');
+const shownSheet = await peek();
+await page.screenshot({ path: join(outDir, 'turnaj-telefon.png') });
+check(shownSheet.fixed && shownSheet.board, 'na telefonu je vidět partiář i celá šachovnice');
+await page.click('.ss-peek');
+check(!(await peek()).fixed, 'druhé klepnutí partiář schová');
+await page.setViewportSize({ width: 1200, height: 900 });
 await page.close();
 page = await context.newPage(); watch(page);
 await page.goto(url);
@@ -167,9 +179,11 @@ await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && 
 check(await stored() === 0, 'smazání turnaje smaže i fotky');
 
 // Čtení přes Claude klíčem autora (Apps Script)
-const shared = [], pairs = []; let pairAnswer = '', answer = '{"error":{"code":"stop"}}';
+const shared = [], pairs = [], batches = []; let batchDone = null, pairAnswer = '', answer = '{"error":{"code":"stop"}}';
 await context.route('https://script.google.com/**', async route => {
-  const b = JSON.parse(route.request().postData());
+  const b = JSON.parse(route.request().postData()), json = o => route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: JSON.stringify(o) });
+  if (b.batch) { batches.push(b.batch); return json({ batch: 'msgbatch_' + batches.length }); }
+  if (b.batchResult) return json(batchDone ? { results: batchDone } : { waiting: true });
   if (b.pair) {
     pairs.push(await Promise.all(b.pair.map(at)));
     await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: pairAnswer ? JSON.stringify({ text: pairAnswer }) : 'chyba' }); // starší skript společné čtení nezná
@@ -307,6 +321,41 @@ await settled();
 check(/rozcházejí/.test((await rows())[0]) && await page.isDisabled('#readBtn'), 'nejistota přežije znovunačtení a nic se nečte znovu');
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 check((await rows()).length === 2 && (await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'dvě různé partie na jedné fotce se rozdělí: ' + (await rows()).join(' | '));
+// Levnější čtení v dávce: odeslat, zavřít stránku, vyzvednout
+await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+await page.check('#twoAll');
+await page.setInputFiles('#photoInput', await table('tabulka.png', ['#ffffff', '#ff80ff']));
+await covered();
+await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
+shared.length = pairs.length = 0;
+check(!await page.locator('#batchBtn').isVisible(), 'levnější čtení je schované');
+await page.click('#batchBox summary');
+await page.fill('#apiKey', 'sk-ant-test'); check(await page.isDisabled('#batchBtn'), 'levnější čtení nejde s vlastním klíčem'); await page.fill('#apiKey', '');
+check(/\(2, asi 1 Kč\)/.test(await page.textContent('#batchBtn')), 'levnější čtení ukáže poloviční cenu');
+await page.click('#batchBtn');
+await page.waitForFunction(() => /Odesláno 2 z 2/.test(document.querySelector('#batchStatus').textContent));
+const batched = await Promise.all(batches[0][0].pair.map(at));
+check(batches.length === 1 && batches[0].length === 1 && batched.length === 4 && batched.every(i => i.red === 0), 'v dávce jdou oba partiáře v jednom dotazu a bez podpisu');
+await page.reload();
+await page.waitForSelector('#batchGet:not([hidden])');
+check(await page.isDisabled('#readBtn') && await page.isDisabled('#batchBtn') && /čeká/.test(await page.textContent('.ph')), 'po znovunačtení fotka dál čeká a podruhé se neplatí');
+await page.locator('#batchBox').screenshot({ path: join(outDir, 'turnaj-davka.png') });
+await page.click('#batchGet');
+await page.waitForFunction(() => /ještě čekají: 1/.test(document.querySelector('#batchStatus').textContent));
+batchDone = { p1: { text: reply('Máslo', 'Jansa', OPERA.map((m, i) => (i % 6 === 5 ? m + '~' + 'Kh8' : m)), '1-0') } };
+await page.click('#batchGet');
+await page.waitForFunction(() => /Přečteno 2\. Zbývá 2/.test(document.querySelector('#batchStatus').textContent));
+await settled();
+batchDone = { 'p1-0': { text: ANSWERS.fff }, 'p1-1': { error: { code: 422, message: 'Čtení se nepovedlo.' } } };
+await page.click('#batchBtn');
+await page.waitForFunction(() => /Odesláno 2 z 2/.test(document.querySelector('#batchStatus').textContent));
+check(batches[1].map(x => x.id).join() === 'p1-0,p1-1' && batches[1].every(x => x.claude), 'nejisté společné čtení se dá doplnit další dávkou');
+await page.click('#batchGet');
+await page.waitForFunction(() => /Nepovedlo se 1/.test(document.querySelector('#batchStatus').textContent));
+await settled();
+check((await rows()).length === 1 && !shared.length && !pairs.length && await page.isEnabled('#readBtn') && await page.isHidden('#batchGet'), 'výsledek dávky složí partii, nepovedený partiář jde přečíst znovu: ' + (await rows()).join(' | '));
+await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 // Pomalý přepočet: kolečko, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
 await page.click('#games tr:nth-child(1) button');
 await page.waitForSelector('#review .ss-detail');

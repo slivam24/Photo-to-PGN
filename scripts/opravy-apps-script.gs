@@ -23,6 +23,8 @@
  * Čtení partiáře přes Claude ({ claude: JPEG v base64 }, oba partiáře partie naráz { pair: [JPEG v base64] }): platí autor, klíč je ve vlastnosti skriptu CLAUDE_KEY.
  * Zadání, model i délka odpovědi jsou napevno tady, aby adresa nešla použít na nic jiného. Denní limit CLAUDE_DAY_LIMIT;
  * po vyčerpání jde pokračovat, když uživatel potvrdí, že to nutně potřebuje ({ urgent: true }), nejvýš do CLAUDE_DAY_MAX;
+ * dávka { batch: [{ id, claude | pair }] } stojí polovinu, vrátí { batch: id } a výsledek se vyzvedne přes { batchResult: id } (nejpozději za 24 hodin);
+ * z prohlížeče ji volat nejde, Claude API dávky cizím stránkám nepovoluje;
  * druhou pojistkou je měsíční strop na platform.claude.com (Spend limits). Fotka se neukládá.
  */
 
@@ -37,9 +39,11 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d && typeof d.vision === 'string') return vision(d.vision);
-    if (d && typeof d.claude === 'string') return claude([d.claude], CLAUDE_PROMPT, 'medium', 8000, 1, d.urgent === true);
+    if (d && Array.isArray(d.batch)) return batch(d.batch, d.urgent === true);
+    if (d && typeof d.batchResult === 'string') return batchResult(d.batchResult);
+    if (d && typeof d.claude === 'string') return claude(d, d.urgent === true);
     // oba partiáře partie naráz: hlavička a řádky po dvaceti tazích
-    if (d && Array.isArray(d.pair) && d.pair.length >= 2 && d.pair.length <= 6 && d.pair.every(x => typeof x === 'string')) return claude(d.pair, CLAUDE_PAIR_PROMPT, 'low', 16000, 2, d.urgent === true);
+    if (d && Array.isArray(d.pair)) return claude(d, d.urgent === true);
     // Kontrola tvaru: cokoli jiného se zahodí (adresa je veřejná)
     if (!d || (d.v !== 1 && d.v !== 2) || LANGS.indexOf(d.lang) < 0 || !Array.isArray(d.plies) || d.plies.length < 1 || d.plies.length > 400) return out('chyba');
     const ok = d.plies.every(p => Array.isArray(p) && p.length === 3 && typeof p[0] === 'string' && p[0].length <= 24 &&
@@ -147,38 +151,79 @@ Pravidla:
 - Škrtnutý tah vynech a použij opravu. Po posledním tahu partie skonči.
 - Hlavičku slož z obou partiářů, vyber čitelnější zápis. Výsledek bývá i za posledním tahem. Údaj, který na žádném není, nech prázdný.`;
 
-// Opíše jeden partiář (sheets = 1) nebo oba naráz (2) přes Claude, nejvýš CLAUDE_DAY_LIMIT denně. Vrací { text }, nebo { error: { code, message } };
-// code 'limit' = vyčerpáno, ale s urgent jde pokračovat; 'stop' = vyčerpané i maximum.
-function claude(images, prompt, effort, maxTokens, sheets, urgent) {
-  const fail = (code, message) => json({ error: { code, message } });
+const fail = (code, message) => json({ error: { code, message } });
+
+// Dotaz na jeden partiář ({ claude: JPEG }) nebo oba naráz ({ pair: [JPEG] }); null = neplatná fotka
+function claudeParams(d) {
+  const pair = Array.isArray(d.pair), images = pair ? d.pair : [d.claude];
+  if (pair && (images.length < 2 || images.length > 6)) return null;
   // jen JPEG (base64 začíná /9j/), dohromady nejvýš asi 5 MB
-  if (images.join('').length > 7e6 || !images.every(x => x.length >= 100 && /^\/9j\/[A-Za-z0-9+/=]+$/.test(x.slice(0, 1000)))) return fail(400, 'Neplatná fotka.');
+  if (!images.every(x => typeof x === 'string' && x.length >= 100 && /^\/9j\/[A-Za-z0-9+/=]+$/.test(x.slice(0, 1000))) || images.join('').length > 7e6) return null;
+  // max_tokens drží nejvyšší možnou cenu jednoho čtení
+  return { model: 'claude-sonnet-5-6', max_tokens: pair ? 16000 : 8000, output_config: { effort: pair ? 'low' : 'medium' },
+    messages: [{ role: 'user', content: images.map(x => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: x } })).concat({ type: 'text', text: pair ? CLAUDE_PAIR_PROMPT : CLAUDE_PROMPT }) }] };
+}
+
+// Volání Claude API klíčem autora. Vrací { r: odpověď }, nebo { error }; sheets = kolik partiářů započítat do denního limitu
+// (code 'limit' = vyčerpáno, ale s urgent jde pokračovat; 'stop' = vyčerpané i maximum).
+function anthropic(path, payload, sheets, urgent) {
   const key = PropertiesService.getScriptProperties().getProperty('CLAUDE_KEY');
-  if (!key) return fail(500, 'Čtení přes Claude není zapnuté.');
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    if (!countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT, sheets)) return fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.');
-  } finally {
-    lock.releaseLock();
+  if (!key) return { error: fail(500, 'Čtení přes Claude není zapnuté.') };
+  if (sheets) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      if (!countToday('CLAUDE_COUNT', urgent ? CLAUDE_DAY_MAX : CLAUDE_DAY_LIMIT, sheets)) return { error: fail(urgent ? 'stop' : 'limit', 'Denní limit vyčerpán.') };
+    } finally {
+      lock.releaseLock();
+    }
   }
   let res, r = null;
   try {
-    res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
-      method: 'post', contentType: 'application/json', muteHttpExceptions: true, timeoutSeconds: 180,
-      headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-      // max_tokens drží nejvyšší možnou cenu jednoho čtení
-      payload: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: maxTokens, output_config: { effort: effort },
-        messages: [{ role: 'user', content: images.map(x => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: x } })).concat({ type: 'text', text: prompt }) }] })
-    });
-    r = JSON.parse(res.getContentText());
+    res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages' + path, Object.assign({
+      muteHttpExceptions: true, timeoutSeconds: 180, headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
+    }, payload ? { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload) } : {}));
+    // výsledky dávky jsou po řádcích
+    r = /\/results$/.test(path) && res.getResponseCode() === 200 ? res.getContentText().split('\n').filter(Boolean).map(l => JSON.parse(l)) : JSON.parse(res.getContentText());
   } catch (e) {
-    return fail(504, 'Claude neodpověděl včas. Zkus to znovu.');
+    return { error: fail(504, 'Claude neodpověděl včas. Zkus to znovu.') };
   }
   // podrobnosti (kredit, klíč) patří autorovi do záznamů, ne na veřejnou adresu
-  if (res.getResponseCode() !== 200) { console.error(res.getContentText()); return fail(res.getResponseCode(), 'Služba je teď nedostupná.'); }
-  if (r.stop_reason !== 'end_turn') return fail(422, r.stop_reason === 'refusal' ? 'Claude odmítl fotku zpracovat.' : 'Odpověď se nedokončila.');
-  return json({ text: r.content.filter(b => b.type === 'text').map(b => b.text).join('') });
+  if (res.getResponseCode() !== 200) { console.error(res.getContentText()); return { error: fail(res.getResponseCode(), 'Služba je teď nedostupná.') }; }
+  return { r };
+}
+
+// Zpráva Claude -> { text }, nebo { error }
+const answer = r => (r.stop_reason !== 'end_turn' ? { error: { code: 422, message: r.stop_reason === 'refusal' ? 'Claude odmítl fotku zpracovat.' : 'Odpověď se nedokončila.' } }
+  : { text: r.content.filter(b => b.type === 'text').map(b => b.text).join('') });
+
+// Opíše jeden partiář nebo oba naráz, nejvýš CLAUDE_DAY_LIMIT denně. Vrací { text }, nebo { error: { code, message } }.
+function claude(d, urgent) {
+  const params = claudeParams(d);
+  if (!params) return fail(400, 'Neplatná fotka.');
+  const { r, error } = anthropic('', params, d.pair ? 2 : 1, urgent);
+  return error || json(answer(r));
+}
+
+// Dávka: list = [{ id, claude | pair }]. Vrací { batch: id dávky }.
+function batch(list, urgent) {
+  const requests = list.map(x => ({ custom_id: x && x.id, params: x && claudeParams(x) }));
+  if (!list.length || list.length > 100 || !requests.every(x => /^[\w-]{1,64}$/.test(x.custom_id) && x.params)) return fail(400, 'Neplatná fotka.');
+  const { r, error } = anthropic('/batches', { requests }, list.reduce((n, x) => n + (x.pair ? 2 : 1), 0), urgent);
+  return error || json({ batch: r.id });
+}
+
+// Vrací { waiting: true }, dokud dávka běží, potom { results: { id: { text } | { error } } }.
+function batchResult(id) {
+  if (!/^msgbatch_\w{1,60}$/.test(id)) return fail(400, 'Neplatná dávka.');
+  const state = anthropic('/batches/' + id);
+  if (state.error) return state.error;
+  if (state.r.processing_status !== 'ended') return json({ waiting: true });
+  const { r, error } = anthropic('/batches/' + id + '/results');
+  if (error) return error;
+  const results = {};
+  r.forEach(x => { results[x.custom_id] = x.result.type === 'succeeded' ? answer(x.result.message) : { error: { code: 422, message: 'Čtení se v dávce nestihlo nebo nepovedlo.' } }; });
+  return json({ results });
 }
 
 // Denní počítadlo ve vlastnosti skriptu ('yyyy-MM-dd|n', pražský čas). Volat pod zámkem; false = limit vyčerpán.

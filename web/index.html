@@ -68,6 +68,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .shot .mark, .row-crop .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
 .row-crop { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #fff; margin: 0 0 8px; }
 .row-crop img { position: absolute; max-width: none; }
+@media (max-width: 899px) { :root:has(.ss-sheet.open) .row-crop { display: none; } } /* celá fotka je vysunutá nahoře */
 @media (min-width: 900px) {
   .row-crop { display: none; } /* fotka je vidět vedle kontroly tahů */
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
@@ -291,7 +292,7 @@ footer { color: var(--muted); font-size: 12px; }
 
   // onEdit: PGN a tlačítka pod kontrolou počkají, až se oprava přepočítá
   const run = ScoresheetCompute.create(), waitPgn = on => ['pgnCard', 'feedbackBox'].forEach(id => { $(id).inert = on; });
-  const review = ScoresheetReview.create($('review'), { run, czech: true, onEdit: () => waitPgn(true), onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
+  const review = ScoresheetReview.create($('review'), { run, sheet: $('photosCard'), onPeek: () => { const z = document.querySelectorAll('.zoom button'); if (z[0].getAttribute('aria-pressed') === 'true') z[1].click(); else showCell(shownCell); }, czech: true, onEdit: () => waitPgn(true), onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
   let shownCell = null;
   function showCell(p) {

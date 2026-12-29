@@ -66,6 +66,16 @@ const flagged = await r.page.$$eval('.ss-mv.flag, .ss-mv.stop', els => els.lengt
 check(flagged > 0, `nejisté tahy označené k ověření (${flagged})`);
 check(r.pgn.includes('[Date "2026.11.01"]'), 'datum z hlavičky');
 await r.page.screenshot({ path: join(outDir, 'vision-klic.png'), fullPage: true });
+// Tah přetažením figury: 1. tah zahrát znovu, jen myší
+const still = async () => { await r.page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 }); await r.page.waitForTimeout(350); };
+await still();
+await r.page.click('.ss-mv >> nth=0');
+await r.page.waitForTimeout(350);
+await r.page.locator('.ss-board').scrollIntoViewIfNeeded();
+const [from, to] = [await r.page.locator('.ss-board .from').boundingBox(), await r.page.locator('.ss-board .to').boundingBox()], mid = b => [b.x + b.width / 2, b.y + b.height / 2];
+await r.page.mouse.move(...mid(from)); await r.page.mouse.down(); await r.page.mouse.move(...mid(to), { steps: 4 }); await r.page.mouse.up();
+await still();
+check(await r.page.locator('.ss-mv >> nth=0').evaluate(e => e.classList.contains('ok')), 'přetažení figury potvrdí tah');
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
 await r.page.close();
 

@@ -302,14 +302,17 @@
    * opts: { url, image (JPEG base64, jeden partiář) | pair ([JPEG base64], oba), urgent, signal }. Vrací text přepisu.
    * Chyba s fatal = true se bude opakovat u každé fotky; s limit = true jde pokračovat s urgent (askUrgent).
    */
-  async function readShared(opts) {
+  const readShared = async opts => (await callShared(opts.url, Object.assign(opts.pair ? { pair: opts.pair } : { claude: opts.image }, { urgent: opts.urgent }), opts.signal)).text;
+
+  /** Dotaz na Apps Script; vrací odpověď { text }, u dávky { batch }, { waiting } nebo { results } (viz scripts/opravy-apps-script.gs). */
+  async function callShared(url, body, signal) {
     let json = null;
     try {
-      json = await (await fetch(opts.url, { method: 'POST', body: JSON.stringify(Object.assign(opts.pair ? { pair: opts.pair } : { claude: opts.image }, { urgent: opts.urgent })), signal: opts.signal })).json();
+      json = await (await fetch(url, { method: 'POST', body: JSON.stringify(body), signal })).json();
     } catch (e) {
       throw new Error(e && e.name === 'AbortError' ? 'Čtení zrušeno.' : 'Server aplikace neodpověděl. Zkus to za chvíli znovu.');
     }
-    if (json && json.text) return json.text;
+    if (json && !json.error && (json.text || json.batch || json.waiting || json.results)) return json;
     const err = (json && json.error) || {};
     if (err.code === 'limit' || err.code === 'stop') throw Object.assign(new Error('Dnešní počet čtení přes Claude je vyčerpaný. Zkus to zítra.'), { fatal: true, limit: err.code === 'limit' });
     throw new Error('Claude fotku nepřečetl: ' + (err.message || 'neznámá chyba'));
@@ -320,11 +323,15 @@
    * Vrací { texts, doubt } (Transcript.splitPair), nebo null, když je potřeba číst každý zvlášť: nenašla se tabulka nebo se čtení nepovedlo.
    */
   async function readPair(urls, ask) {
-    const images = root.SheetGrid.strips(await Promise.all(urls.map(loadImage)));
+    const images = await pairImages(urls);
     if (!images) return null;
     let text;
     try { text = await ask(images); }
     catch (e) { if (e.fatal || e.limit || e.name === 'AbortError' || /zrušeno/.test(e.message)) throw e; return null; }
+    return pairOf(text);
+  }
+  const pairImages = async urls => root.SheetGrid.strips(await Promise.all(urls.map(loadImage)));
+  function pairOf(text) {
     const pair = root.Transcript.splitPair(text);
     return root.Transcript.parse(pair.texts[0]).plies.length ? pair : null;
   }
@@ -339,5 +346,5 @@
     return (inTok * inPrice + (usage.output_tokens || 0) * outPrice) / 1e6;
   }
 
-  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, readPair, askUrgent, estimateCost };
+  root.ScoresheetReader = { MODEL, SCHEMA, SYSTEM, MAX_FILES, prepareFile, rotateImage, read, readCells, readSheet, readShared, callShared, readPair, pairImages, pairOf, askUrgent, estimateCost };
 })(typeof self !== 'undefined' ? self : this);
