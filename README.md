@@ -37,8 +37,8 @@ Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, po�
 
 1. **Fotky a podpisy:** podpisy se přikryjí už při focení, nebo se na stránce přetáhne obdélník přes každý z nich. Do té doby se fotka nikam neukládá ani neposílá. Zakrytí se do fotky zapíše natrvalo a původní soubor se zahodí. Fotka se dvěma partiáři vedle sebe se rozřízne.
 2. **Čtení:** Claude Sonnet, klíčem autora, nebo vlastním klíčem pořadatele. Oba partiáře z jedné fotky čte naráz, viz [Společné čtení](#společné-čtení-obou-partiářů).
-3. **Přiřazení** (`web/tournament.js`): podle dvojice jmen, a když nestačí, podle shody tahů s jiným partiářem. Na 8 partiářích přečtených Sonnetem se mezi 13 partiemi přiřadily správně všechny. Nejistý partiář čeká na výběr. Bez rozlosování se spojí partiáře z jedné fotky nebo se stejnými tahy.
-4. **Kontrola a PGN:** stejná kontrola tahů jako u jedné partie. Hlavičky z rozlosování zůstanou, doplní se tahy, výsledek a počet půltahů.
+3. **Přiřazení** (`web/tournament.js`): podle dvojice jmen, a když nestačí, podle shody tahů s jiným partiářem. Na 8 partiářích přečtených Sonnetem se mezi 13 partiemi přiřadily správně všechny. Nejistý partiář čeká na výběr. Bez rozlosování se spojí partiáře z jedné fotky nebo se stejnými tahy. Pokračování partie na dalším listu (čísla zase od 1) se pozná podle toho, že jeho tahy nejdou zahrát ze základního postavení, a připojí se k partii z předchozí fotky.
+4. **Kontrola a PGN:** stejná kontrola tahů jako u jedné partie. Z partiáře na více listech je u každého hráče vidět jen ten s kontrolovaným tahem. Hlavičky z rozlosování zůstanou, doplní se tahy, výsledek a počet půltahů.
 
 Rozdělaná práce je v prohlížeči (IndexedDB), po turnaji ji smaž tlačítkem na stránce.
 

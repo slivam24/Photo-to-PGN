@@ -53,6 +53,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 @keyframes spin { to { transform: rotate(360deg); } }
 .result { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .photos { display: grid; gap: 8px; align-content: start; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
+.photos .sheet { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
 .crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
@@ -184,6 +185,7 @@ a { color: var(--accent); }
     <details class="card photos-card" open>
       <summary>Fotky pro porovnání (klepnutím zvětšíš)</summary>
       <div class="crops" id="crops" hidden></div>
+      <button class="btn" type="button" id="bothBtn" style="margin:8px 0" hidden></button>
       <div class="photos" id="photos"></div>
     </details>
   </div>
@@ -428,7 +430,7 @@ a { color: var(--accent); }
         progress();
       }
     }));
-    controller = null; renderPhotos();
+    controller = null; renderPhotos(); matchAll();
     say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
     if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedKc) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
   };
@@ -437,18 +439,42 @@ a { color: var(--accent); }
   /* ---------- 4. Přiřazení a partie ---------- */
   const allReads = () => photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text);
   function readOf(s, text = s.text) { // přepis -> půltahy a hlavička
-    const t = Transcript.parse(text), end = {}, plies = Scoresheet.orderPlies(t.plies, end);
+    const t = Transcript.parse(text), end = {}, from = Math.min(...t.plies.map(p => p.move_number));
+    if (from > 20) t.plies.forEach(p => { p.move_number -= from - 1; }); // pokračování s přepsanými čísly (61, 62…): řádek na papíře je první
+    const rows = Math.max(0, ...t.plies.map(p => p.move_number), ...(from > 20 ? [] : (text.match(/^\s*\d+(?=\s*\.)/gm) || []).map(Number))), plies = Scoresheet.orderPlies(t.plies, end);
     plies.forEach((p, i) => { p.trusted = true; p.at = i; }); // at: políčko na papíru, při vynechaném tahu se od pořadí v partii liší
     if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
-    return { headers: t.headers, plies, game: s.game };
+    return { headers: t.headers, plies, rows, game: s.game };
   }
-  const texts = g => sheetsOf(g).filter(x => x.s.alone).length; // kolik partiářů má i vlastní čtení
-  const sheetsOf = g => allReads().filter(x => x.s.game === g);
+  // Je na partiáři pokračování partie z předchozího listu?
+  const nexts = new Map();
+  function isNext(s) {
+    if (!nexts.has(s.text)) nexts.set(s.text, Tournament.isNext(readOf(s).plies, Chess));
+    return nexts.get(s.text);
+  }
+  const inGame = g => allReads().filter(x => x.s.game === g);
+  // Partiáře partie, každý hráč jednou; next = jeho pokračování na dalším listu
+  function sheetsOf(g) {
+    const all = inGame(g), firsts = all.filter(x => !isNext(x.s)), more = all.filter(x => isNext(x.s)), key = x => ({ photo: x.p, k: x.k });
+    if (!firsts.length) return more;
+    Tournament.pairNext(firsts.map(key), more.map(key), photos).forEach((i, m) => { if (i >= 0) firsts[i].next = more[m]; });
+    return firsts;
+  }
+  const parts = x => (x.next ? [x.s, x.next.s] : [x.s]);
+  // Celý zápis jednoho hráče, i když pokračuje na dalším listu; alone: přednost má čtení samotného partiáře
+  function readAll(x, alone) {
+    const [a, b] = parts(x).map(s => readOf(s, (alone && s.alone) || s.text));
+    if (!b) return a;
+    Object.keys(b.headers).forEach(k => { a.headers[k] = k === 'result' ? b.headers[k] || a.headers[k] : a.headers[k] || b.headers[k]; });
+    return Object.assign(a, { plies: Tournament.join(a.plies, a.rows, b.plies) });
+  }
+  const texts = g => inGame(g).filter(x => x.s.alone).length; // kolik partiářů má i vlastní čtení
   // run: výpočet pro otevřenou partii (front), nebo pro partie na pozadí (back), ať na ně uživatel nečeká
   const front = ScoresheetCompute.create(), back = ScoresheetCompute.create();
   async function gameData(g, run) {
-    const list = sheetsOf(g).map(x => x.s), r = list.map(s => readOf(s)), a = r[0], b = r[1], official = games[g].result;
-    const doubt = !!b && list.every(s => s.doubt), alone = doubt && list.every(s => s.alone) ? list.map(s => readOf(s, s.alone).plies) : null;
+    const players = sheetsOf(g), list = players.flatMap(parts), r = players.map(x => readAll(x)), a = r[0], b = r[1], official = games[g].result;
+    const unsure = [0, 1].flatMap(i => { const both = players.map(x => parts(x)[i]); return b && both.every(s => s && s.doubt) ? both : []; }); // partiáře, u kterých bylo společné čtení nejisté
+    const doubt = !!unsure.length, alone = doubt && unsure.every(s => s.alone) ? players.map(x => readAll(x, true).plies) : null;
     const results = r.map(x => Scoresheet.normResult(x.headers.result)).filter(v => v !== '*');
     // hlavička z obou partiářů: delší čtení bývá úplnější, datum to platné
     const longest = k => r.map(x => x.headers[k] || '').sort((p, q) => q.length - p.length)[0];
@@ -481,7 +507,7 @@ a { color: var(--accent); }
     saveGame(g);
     if (g === open) openGame(g);
   }
-  const source = g => JSON.stringify([sheetsOf(g).map(x => [x.s.text, x.s.alone, x.s.pair]), filled[g], $('notation').value]); // z čeho se partie počítá
+  const source = g => JSON.stringify([inGame(g).map(x => [x.s.text, x.s.alone, x.s.pair]), filled[g], $('notation').value]); // z čeho se partie počítá
   // Partie, které nemají výsledek: po jedné na pozadí
   let computing = false;
   async function compute() {
@@ -520,14 +546,15 @@ a { color: var(--accent); }
   }
   // reread: přibylo čtení, partie s dvěma nejistými partiáři se spočítá znovu i při stejném počtu
   function matchAll(reread) {
-    const list = allReads();
+    // pokračování se přiřazuje podle pořadí fotek, proto až když jsou přečtené všechny
+    const hold = controller || waiting().length || unread().length, list = allReads().filter(x => !hold || x.s.game != null || !isNext(x.s));
     if (games.length || list.length) {
-      const reads = list.map(x => Object.assign(readOf(x.s), { photo: x.p })), found = own ? Tournament.group(reads, games.length) : Tournament.assign(games, reads);
+      const reads = list.map(x => Object.assign(readOf(x.s), { photo: x.p, next: isNext(x.s) })), found = own ? Tournament.group(reads, games.length) : Tournament.assign(games, reads);
       if (own) found.forEach(g => { while (games.length <= g) games.push(NO_DRAW); });
-      const n = games.map(() => 0), moved = new Set();
-      found.forEach((g, i) => { if (g !== list[i].s.game) { list[i].s.game = g; moved.add(list[i].p); } if (g >= 0) n[g]++; });
+      const moved = new Set();
+      found.forEach((g, i) => { if (g !== list[i].s.game) { list[i].s.game = g; moved.add(list[i].p); if (g >= 0 && reads[i].next && done[g]) forget(g); } });
       if (moved.size) savePhotos([...moved]);
-      n.forEach((k, g) => { if (!k) { if (own && done[g] !== null) { delete saved[g]; delete filled[g]; store(s => s.delete('g' + g)); } done[g] = null; if (g === open) closeGame(); } else if (done[g] === null || (done[g] && (done[g].n !== k || (reread && done[g].texts !== texts(g))))) forget(g); });
+      games.map((_, g) => sheetsOf(g).length).forEach((k, g) => { if (!k) { if (own && done[g] !== null) { delete saved[g]; delete filled[g]; store(s => s.delete('g' + g)); } done[g] = null; if (g === open) closeGame(); } else if (done[g] === null || (done[g] && (done[g].n !== k || (reread && done[g].texts !== texts(g))))) forget(g); });
       compute();
     }
     renderGames();
@@ -597,11 +624,12 @@ a { color: var(--accent); }
   }
   const freeUrls = group => urls.filter(u => u.group === group).forEach(u => { URL.revokeObjectURL(u.url); urls.splice(urls.indexOf(u), 1); });
   function gameSelect(x) {
-    const n = {};
-    allReads().forEach(y => { n[y.s.game] = (n[y.s.game] || 0) + 1; });
+    const n = {}, more = {}, next = isNext(x.s); // první listy a pokračování v partiích
+    allReads().forEach(y => { const c = isNext(y.s) ? more : n; c[y.s.game] = (c[y.s.game] || 0) + 1; });
+    const room = i => (next ? (more[i] || 0) < Math.max(1, n[i] || 0) : (n[i] || 0) < Tournament.SHEETS_PER_GAME);
     const s = el('select', { ariaLabel: 'Partie k fotce ' + x.p.name }, x.s.game == null ? el('option', { value: '', textContent: 'Vyber partii…' }) : '', el('option', { value: '-1', textContent: 'Nepoužít' }));
-    shown().forEach(i => { if (i === x.s.game || (n[i] || 0) < Tournament.SHEETS_PER_GAME) s.append(el('option', { value: i, textContent: (head(i).round || '') + '  ' + label(i) })); });
-    if (own && n[x.s.game] > 1) s.append(el('option', { value: games.length, textContent: 'Samostatná partie' }));
+    shown().forEach(i => { if (i === x.s.game || room(i)) s.append(el('option', { value: i, textContent: (head(i).round || '') + '  ' + label(i) })); });
+    if (own && (x.s.game == null || (n[x.s.game] || 0) + (more[x.s.game] || 0) > 1)) s.append(el('option', { value: games.length, textContent: 'Samostatná partie' }));
     s.value = x.s.game == null ? '' : x.s.game;
     s.onchange = () => {
       const old = x.s.game;
@@ -615,32 +643,46 @@ a { color: var(--accent); }
   }
   let looseKey = '';
   async function renderLoose() {
-    const list = games.length ? allReads().filter(x => x.s.game == null) : [];
+    const list = games.length ? allReads().filter(x => x.s.game == null && !(controller && isNext(x.s))) : []; // pokračování se přiřadí po dočtení
     $('looseCard').hidden = !list.length;
     const key = list.map(x => x.p.id + '.' + x.k).join() + '|' + allReads().map(x => x.s.game).join();
     if (key === looseKey) return;
     looseKey = key; freeUrls('loose');
     const rows = await Promise.all(list.slice(0, 20).map(async x => {
       const h = readOf(x.s).headers;
-      return el('div', { className: 'loose' }, await sheetImg(x, 'loose'), el('div', {}, el('span', { textContent: x.p.name + ' – přečteno: ' + (h.white || '?') + ' – ' + (h.black || '?') }), gameSelect(x)));
+      return el('div', { className: 'loose' }, await sheetImg(x, 'loose'), el('div', {}, el('span', { textContent: x.p.name + (isNext(x.s) ? ' – pokračování partie' : '') + ' – přečteno: ' + (h.white || '?') + ' – ' + (h.black || '?') }), gameSelect(x)));
     }));
     if (key === looseKey) $('loose').replaceChildren(...rows, list.length > 20 ? 'a dalších ' + (list.length - 20) : '');
   }
 
   let open = -1, opening = 0, openData = null;
   // Výřezy právě kontrolovaného tahu z obou partiářů; fotka, na které se tabulka nenašla, zůstane jen celá
-  let selected = null, shots = [], cropKey = '';
+  // shots[hráč][list] = { img, grid, box }
+  let selected = null, shots = [], cropKey = '', bothSheets = false;
+  const cellOf = k => { const p = selected && openData.sheets[k][selected.from]; return p && p.at != null ? p : null; };
+  // Když hráč pokračuje na dalším listu, ukáže se jen ten s kontrolovaným tahem; oba, když tah na papíře nemá
+  function showSheets() {
+    let hides = false;
+    shots.forEach((list, k) => {
+      const p = cellOf(k);
+      list.forEach(({ box }, i) => { const other = !!p && list.length > 1 && i !== (p.part || 0); hides = hides || other; box.hidden = other && !bothSheets; });
+    });
+    $('bothBtn').hidden = !hides;
+    $('bothBtn').textContent = bothSheets ? 'Ukázat jen list s tímhle tahem' : 'Ukázat i druhý list';
+  }
+  $('bothBtn').onclick = () => { bothSheets = !bothSheets; showSheets(); };
   function renderCrops() {
     const key = selected ? open + '.' + selected.index : '';
     if (key === cropKey) return; // motor překresluje kontrolu i beze změny tahu
     cropKey = key;
-    const kids = !selected ? [] : shots.flatMap(({ img, grid }, k) => {
-      const p = openData.sheets[k][selected.from];
-      const c = grid && p && p.at != null && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
-      return c ? [el('div', {}, (k + 1) + '. partiář', c)] : [];
+    const kids = !selected ? [] : shots.flatMap((list, k) => {
+      const p = cellOf(k), { img, grid } = list[(p && p.part) || 0];
+      const c = grid && p && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
+      return c ? [el('div', {}, (k + 1) + '. partiář' + (p.part ? ', pokračování' : ''), c)] : [];
     });
     $('crops').replaceChildren(...kids);
     $('crops').hidden = !kids.length;
+    showSheets();
   }
   // Oprava se uloží hned; výsledek se dopočítá v kontrole, nebo v compute(), když uživatel mezitím otevře jinou partii
   function keep() { if (open >= 0) { saved[open] = review.getState(); done[open] = undefined; saveGame(open); $('downloadBtn').disabled = true; } }
@@ -683,7 +725,7 @@ a { color: var(--accent); }
     const my = ++opening;
     if (doubt == null) walked = null;
     review.clear(); // než se data připraví, nesmí oprava předchozí partie spadnout do téhle
-    shots = []; cropKey = '';
+    shots = []; cropKey = ''; bothSheets = false; $('bothBtn').hidden = true;
     $('result').classList.toggle('draw', !own);
     $('hReview').textContent = 'Kontrola tahů: ' + label(g);
     $('result').hidden = false;
@@ -697,12 +739,16 @@ a { color: var(--accent); }
     title();
     freeUrls('open');
     const kids = [], found = [];
-    for (const x of sheetsOf(g)) {
+    const show = async x => {
       const img = await sheetImg(x, 'open'); img.onclick = () => img.classList.toggle('big');
-      kids.push(img, el('label', { className: 'field' }, 'Patří k partii', gameSelect(x)));
+      const box = el('div', { className: 'sheet' }, img, el('label', { className: 'field' }, 'Patří k partii', gameSelect(x)));
+      kids.push(box);
       await img.decode().catch(() => {});
-      found.push({ img, grid: img.naturalWidth ? SheetGrid.detect(img) : null });
-    }
+      return { img, box, grid: img.naturalWidth ? SheetGrid.detect(img) : null };
+    };
+    const players = sheetsOf(g), used = players.flatMap(x => (x.next ? [x, x.next] : [x])).map(x => x.s);
+    for (const x of players) found.push(x.next ? [await show(x), await show(x.next)] : [await show(x)]);
+    for (const x of inGame(g)) if (!used.includes(x.s)) await show(x); // pokračování navíc: jen k vidění a přeřazení
     lookAgain(); // předchozí partie, kterou motor nestihl
     if (open !== g || openData !== d) return; // mezitím se otevřela jiná partie
     $('photos').replaceChildren(...kids);
