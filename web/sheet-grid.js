@@ -62,7 +62,7 @@
       while (blocks.length < MAX_BLOCKS) {
         const last = blocks[blocks.length - 1][3], line = (from, d) => { const l = near(from, d, w); if (l) seen++; return l || move(from, d); };
         const a = line(last, n), b = line(a, w), c = line(b, w);
-        if (mid(c) > width) break;
+        if (mid(c) > width + w * 0.3) break; // okraj posledního sloupce může být kousek za fotkou
         blocks.push([last, a, b, c]);
       }
       return seen;
@@ -80,7 +80,8 @@
     if (!best) return [];
     // Blok na látce vlevo od papíru by posunul čísla tahů o celý sloupec
     // shortcut: pozná se jen podložka tmavší než papír; na světlé by bylo potřeba číst čísla řádků
-    const glow = b => { const part = light.slice(Math.max(0, Math.round(mid(b[0]))), Math.round(mid(b[3]))); return part.reduce((x, y) => x + y, 0) / part.length; };
+    // nejtmavší ze tří sloupců: na látce může ležet papírek, který zakryje jen část bloku
+    const glow = b => Math.min(...[0, 1, 2].map(i => { const part = light.slice(Math.max(0, Math.round(mid(b[i]))), Math.round(mid(b[i + 1]))); return part.reduce((x, y) => x + y, 0) / part.length; }));
     const { blocks, n, w } = best;
     while (blocks.length > 1 && glow(blocks[0]) < 0.65 * Math.max(...blocks.map(glow))) blocks.shift();
     // první blok těsně u okraje fotky: linky nejsou vidět, místo na papíru na něj ale zbývá
@@ -112,7 +113,7 @@
   }
 
   /**
-   * Tabulka na šedé fotce (delší strana SIZE bodů). Vrací { rows, blocks: [{ cols, lines }] } nebo null.
+   * Tabulka na šedé fotce (delší strana SIZE bodů). Vrací { rows, seen (řádků opravdu nalezených), blocks: [{ cols, lines }] } nebo null.
    * Sloupec je přímka x v závislosti na y, řádek y v závislosti na x mezi okraji bloku.
    * from: kde začíná pruh, ve kterém se hledají svislé čáry (podíl výšky); musí celý ležet v tabulce.
    */
@@ -138,8 +139,30 @@
     // řádků bývá 20, 25, 30…; nad nimi je obvykle řádek s nadpisem
     const fits = n => n >= 10 && n % 5 < 2, first = ref.lines.findIndex((_, i) => i < ref.lines.length - 1 && crossed(i));
     if (first > 0 && fits(ref.lines.length - 1 - first)) ref.lines.splice(0, first);
-    const n = ref.lines.length - 1, head = n % 5;
-    if (!fits(n)) return null;
+    const seen = ref.lines.length - 1;
+    if (seen < 6) return null;
+    const top = mid(ref.lines[0]), pitch = (mid(ref.lines[seen]) - top) / seen;
+    if (ref.x1 - ref.x0 < pitch * 5.5) return null; // blok bývá 6 až 12krát širší než řádek; užší jsou náhodné čáry
+    let head = seen % 5;
+    if (seen < 20) {
+      // Spodek tabulky zakrývá papírek: řádky se dopočítají do dvaceti, ale jen když je vidět ten první.
+      // Pozná se podle nadpisu, ve kterém na rozdíl od řádků tahů není vytištěné číslo.
+      const number = i => {
+        let t = 0, all = 0;
+        for (let y = Math.max(0, Math.round(top + (i + 0.25) * pitch)); y < top + (i + 0.75) * pitch; y++) {
+          const f = (y - y0) / (y1 - y0), a = at(ref.cols[0], f), b = at(ref.cols[1], f);
+          for (let x = Math.round(a * 0.65 + b * 0.35); x < a * 0.35 + b * 0.65; x++, all++) t += ink[y * w + x] || 0;
+        }
+        return all ? t / all : 0;
+      };
+      const usual = Array.from({ length: seen - 1 }, (_, i) => number(i + 1)).sort((a, b) => a - b)[(seen - 1) >> 1], blank = i => number(i) < usual * 0.6;
+      head = blank(0) ? 1 : 0;
+      if (usual < 0.05 || (!head && !blank(-1))) return null;
+      while (ref.lines.length <= 20 + head) ref.lines.push(move(ref.lines[ref.lines.length - 1], pitch));
+    } else if (!fits(seen)) return null;
+    const n = ref.lines.length - 1;
+    // sklon jedné čáry kolísá o pár bodů a o dva bloky dál by minula řádek: průměr s okolními
+    const tilt = ref.lines.map((_, i) => { const part = ref.lines.slice(Math.max(0, i - 3), i + 4); return part.reduce((t, l) => t + l.b - l.a, 0) / part.length; });
     // ostatní bloky navážou na ten nejlépe vidět: vlastní čára, když je na čekaném místě, jinak protažená
     blocks.forEach(b => {
       if (b === ref) return;
@@ -147,14 +170,14 @@
       let off = 0; // o kolik se papír v tomto bloku prohnul proti protažené čáře
       b.lines = ref.lines.map((r, i) => {
         const pitch = mid(ref.lines[Math.min(i + 1, n)]) - mid(ref.lines[Math.min(i, n - 1)]);
-        const ext = x => at(r, (x - ref.x0) / (ref.x1 - ref.x0)), p = { a: ext(b.x0) + off, b: ext(b.x1) + off };
+        const ext = x => mid(r) + tilt[i] * ((x - ref.x0) / (ref.x1 - ref.x0) - 0.5), p = { a: ext(b.x0) + off, b: ext(b.x1) + off };
         const l = b.found.find(q => Math.abs(mid(q) - mid(p)) < pitch * 0.3);
         if (l) { off += mid(l) - mid(p); b.hits++; }
         return l || p;
       });
     });
     // blok vedle papíru žádné řádky nemá
-    return { rows: n - head, y0, y1, blocks: blocks.filter(b => b === ref || b.hits >= 3).map(b => ({ cols: b.cols, x0: b.x0, x1: b.x1, lines: b.lines.slice(head) })) };
+    return { rows: n - head, seen: seen - head, y0, y1, blocks: blocks.filter(b => b === ref || b.hits >= 2).map(b => ({ cols: b.cols, x0: b.x0, x1: b.x1, lines: b.lines.slice(head) })) };
   }
 
   /** Políčko tahu (color w/b) a okolí celého řádku: střed, natočení a rozměry v bodech zmenšené fotky; null mimo tabulku. */
@@ -191,25 +214,30 @@
       const k = size / Math.max(box.w, box.h), c = document.createElement('canvas');
       c.width = Math.round(box.w * k); c.height = Math.round(box.h * k);
       const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, c.width, c.height);
+      // na dva kroky: při zmenšení víc než na polovinu prohlížeč vynechává body a tenké linky by se rozpadly
+      const half = document.createElement('canvas');
+      half.width = c.width * 2; half.height = c.height * 2;
+      half.getContext('2d').drawImage(img, box.x, box.y, box.w, box.h, 0, 0, half.width, half.height);
+      g.drawImage(half, 0, 0, c.width, c.height);
       const d = g.getImageData(0, 0, c.width, c.height).data, gray = new Uint8Array(c.width * c.height);
       for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
       return { gray, w: c.width, h: c.height, k };
     };
     const full = { x: 0, y: 0, w: W, h: H }, whole = read(full, SIZE), first = find(whole.gray, whole.w, whole.h);
-    if (first && first.rows >= 15) return Object.assign(first, { scale: 1 / whole.k });
+    if (first && first.seen >= 20) return Object.assign(first, { scale: 1 / whole.k });
     const small = read(full, 200), p = paper(small.gray, small.w, small.h), box = { x: p.x / small.k, y: p.y / small.k, w: p.w / small.k, h: p.h / small.k };
     const near = read(box, SIZE);
-    for (const [r, b, from] of [[near, box, 0.4], [near, box, 0.5], [near, box, 0.6], [whole, full, 0.5]]) {
-      const grid = find(r.gray, r.w, r.h, from);
-      if (!grid || grid.rows < 20) continue; // kratší tabulka tu bývá jen kus té pravé a tahy by se posunuly
+    let best = null, most = 0;
+    for (const [r, b, from] of [[near, box, 0.4], [near, box, 0.5], [near, box, 0.6], [whole, full, 0.5], [whole, full, 0.4]]) {
+      const grid = find(r.gray, r.w, r.h, from), score = grid && grid.blocks.length * 100 + grid.seen; // nejdřív co nejvíc sloupců, pak řádků
+      if (!grid || grid.blocks.length < 2 || score <= most) continue; // jediný sloupec řádků bývá jen kus tabulky
       // zpátky do souřadnic celé fotky (ve stejném měřítku)
       const dx = b.x * r.k, dy = b.y * r.k, shift = d => l => move(l, d);
       grid.y0 += dy; grid.y1 += dy;
       grid.blocks = grid.blocks.map(q => ({ cols: q.cols.map(shift(dx)), x0: q.x0 + dx, x1: q.x1 + dx, lines: q.lines.map(shift(dy)) }));
-      return Object.assign(grid, { scale: 1 / r.k });
+      best = Object.assign(grid, { scale: 1 / r.k }); most = score;
     }
-    return null;
+    return best;
   }
 
   /**
@@ -217,6 +245,7 @@
    * Na boku se tabulka nenajde; vzhůru nohama ano, ale má pod sebou víc papíru (hlavičku) než nad sebou.
    */
   function turn(photo, two) {
+    let best = null, most = 0;
     for (const r of [0, 1, 3, 2]) {
       const w = r % 2 ? photo.height : photo.width, h = r % 2 ? photo.width : photo.height, n = two ? 2 : 1;
       for (let i = 0; i < n; i++) {
@@ -224,15 +253,37 @@
         c.width = Math.round(w / n); c.height = h;
         x.translate(w / 2 - i * c.width, h / 2); x.rotate(r * Math.PI / 2); x.drawImage(photo, -photo.width / 2, -photo.height / 2);
         const grid = detect(c);
-        if (!grid) continue;
+        // na boku se občas najde náhodná mřížka: celá tabulka platí hned, jinak ta nejúplnější ze všech poloh
+        if (!grid || grid.seen * grid.blocks.length <= most) continue;
+        most = grid.seen * grid.blocks.length;
         const k = 200 / Math.max(c.width, h), s = document.createElement('canvas'), g = s.getContext('2d');
         s.width = Math.round(c.width * k); s.height = Math.round(h * k); g.drawImage(c, 0, 0, s.width, s.height);
         const p = paper(g.getImageData(0, 0, s.width, s.height).data.filter((_, j) => j % 4 === 1), s.width, s.height);
         const at = row => cell(grid, row, 'w').y * grid.scale * k;
-        return at(1) - p.y > p.y + p.h - at(grid.rows) ? r : (r + 2) % 4;
+        best = at(1) - p.y > p.y + p.h - at(grid.rows) ? r : (r + 2) % 4;
+        if (most >= 60) return best;
       }
     }
-    return null;
+    return best;
+  }
+
+  /** Kde (0–1) rozdělit fotku dvou partiářů vedle sebe: uprostřed mezi tabulkami; null, když se nenajde žádná. */
+  function gap(photo) {
+    let best = null, most = 0;
+    for (const cut of [0.5, 0.47, 0.53, 0.56, 0.44, 0.59, 0.41]) {
+      const x = Math.round(photo.width * cut), [l, r] = [[0, x], [x, photo.width - x]].map(([from, w]) => {
+        const c = document.createElement('canvas');
+        c.width = w; c.height = photo.height; c.getContext('2d').drawImage(photo, -from, 0);
+        return detect(c);
+      });
+      const n = [l, r].reduce((t, g) => t + (g ? Math.min(g.seen, 12) * g.blocks.length : 0), 0); // papírek přes spodek nesmí převážit celý sloupec
+      if (n <= most) continue;
+      most = n;
+      const end = l && Math.max(...l.blocks.map(b => mid(b.cols[3]))) * l.scale, start = r && x + mid(r.blocks[0].cols[0]) * r.scale, edge = photo.width * 0.03;
+      best = (l && r ? (end + start) / 2 : l ? end + edge : start - edge) / photo.width;
+      if (n >= 72) break; // obě tabulky celé
+    }
+    return best;
   }
 
   /** Narovnaný výřez řádku s tahem a kusem sousedních řádků, políčko tahu orámované; null, když tah v tabulce není. */
@@ -307,5 +358,5 @@
     return out;
   }
 
-  return { SIZE, ADVICE, find, paper, cell, detect, turn, missing, crop, strips };
+  return { SIZE, ADVICE, find, paper, cell, detect, turn, gap, missing, crop, strips };
 });

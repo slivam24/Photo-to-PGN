@@ -54,7 +54,9 @@ dialog [hidden] { display: none !important; }
     } finally { URL.revokeObjectURL(url); }
   }
   // O kolik čtvrtotáček fotku otočit, aby partiář stál nastojato; null, když to nejde poznat
-  const turn = async (blob, two) => SheetGrid.turn(await draw(blob, 0, [], 1600), two);
+  const turn = async (blob, two) => SheetGrid.turn(await draw(blob, 0, [], 2800), two);
+  // Kde (0–1) vede předěl mezi dvěma partiáři na fotce otočené o rot; null, když se nenajde ani jedna tabulka
+  const gap = async (blob, rot) => SheetGrid.gap(await draw(blob, rot, [], 2800));
   const toBlob = c => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('fotku nejde uložit'))), 'image/jpeg', 0.92));
   // Levý (k = 0) nebo pravý partiář z fotky rozdělené v místě cut (0–1)
   async function half(blob, cut, k) {
@@ -64,13 +66,13 @@ dialog [hidden] { display: none !important; }
     return toBlob(out);
   }
 
-  let ed = null; // { opts, blob, rot, masks, canvas, hand (otočil uživatel) }
+  let ed = null; // { opts, blob, rot, masks, canvas, hand (otočil uživatel), cutSet (předěl už je daný) }
   /**
    * Otevře okno s fotkou. opts: { blob, title, okText, two, cut, noTwo, auto (fotku samo otočit), onOk({ rot, masks, two, cut }), onDrop() }
    * onOk vrátí false, když se nic nestalo a okno má zůstat, jak je.
    */
   function edit(opts) {
-    ed = { opts, blob: opts.blob, rot: 0, masks: [] };
+    ed = { opts, blob: opts.blob, rot: 0, masks: [], cutSet: !!opts.two && !opts.auto };
     $('hEditor').textContent = opts.title;
     $('two').checked = !!opts.two; $('cut').value = (opts.cut || 0.5) * 100; $('twoBox').hidden = !!opts.noTwo;
     $('okBtn').textContent = opts.okText;
@@ -89,6 +91,9 @@ dialog [hidden] { display: none !important; }
         e.rot = r || 0;
         $('turnNote').textContent = r ? 'Aplikace fotku sama otočila. Když stojí špatně, klepni na Otočit.' : r === null ? 'Fotka je možná otočená, aplikace to nepoznala. Když leží na boku nebo je vzhůru nohama, klepni na Otočit.' : '';
       }
+      const cut = $('two').checked && !e.cutSet ? await gap(e.blob, e.rot) : null;
+      if (e !== ed) return;
+      if (cut && !e.cutSet) $('cut').value = cut * 100;
       e.canvas = await draw(e.blob, e.rot, [], 1600);
     } catch (err) { if (e === ed) $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
     if (e !== ed) return;
@@ -111,9 +116,9 @@ dialog [hidden] { display: none !important; }
   const dialog = el('dialog', { id: 'editor', innerHTML: HTML });
   dialog.setAttribute('aria-labelledby', 'hEditor');
   document.body.append(dialog);
-  $('cut').oninput = drawMasks;
+  $('cut').oninput = () => { ed.cutSet = true; drawMasks(); };
   // dva partiáře se hledají každý ve své půlce: natočení určit znovu, dokud do fotky uživatel nesáhl
-  $('two').onchange = () => (ed.opts.auto && !ed.hand && !ed.masks.length ? drawStage(true) : drawMasks());
+  $('two').onchange = () => drawStage(ed.opts.auto && !ed.hand && !ed.masks.length);
   $('rotBtn').onclick = () => { ed.hand = true; $('turnNote').textContent = ''; ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
   $('stage').addEventListener('pointerdown', e => {
     if (!ed || !ed.canvas || e.button) return;
@@ -141,5 +146,5 @@ dialog [hidden] { display: none !important; }
   };
   $('dropBtn').onclick = () => ed.opts.onDrop();
 
-  root.Signatures = { edit, close, draw, turn, half, toBlob };
+  root.Signatures = { edit, close, draw, turn, gap, half, toBlob };
 })(typeof self !== 'undefined' ? self : this);

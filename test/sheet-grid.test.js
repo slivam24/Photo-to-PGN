@@ -39,3 +39,25 @@ test('papír se na fotce najde i s látkou kolem', () => {
   const b = G.paper(g, 140, 200);
   assert.deepStrictEqual(b, { x: 30, y: 60, w: 90, h: 120 });
 });
+
+// Papírek přes spodek tabulky; digits = ve sloupci čísel jsou vytištěná čísla řádků (v nadpisu ne)
+const covered = (from, digits) => {
+  const p = photo(1000, 1400, { x: 30, y: 30, w: 940, h: 1340 });
+  if (digits) for (let i = 1; i <= 20; i++) for (let k = 0; k < 3; k++) p.box(p.left + (k + 0.07) * p.block, p.top + (i + 0.2) * p.pitch, p.left + (k + 0.13) * p.block, p.top + (i + 0.8) * p.pitch, 60);
+  p.box(p.left - 10, p.top + from * p.pitch, p.right + 10, 1360, 235);
+  return p;
+};
+
+test('zakrytý spodek tabulky se dopočítá', () => {
+  const p = covered(13.5, true), grid = G.find(p.g, 1000, 1400, 0.4), c = G.cell(grid, 40, 'w');
+  assert.deepStrictEqual([grid.rows, grid.seen, grid.blocks.length], [20, 12, 3]);
+  assert.ok(Math.abs(G.cell(grid, 1, 'w').y - (p.top + 1.5 * p.pitch)) < 4);
+  assert.ok(Math.abs(c.y - (p.top + 20.5 * p.pitch)) < 8);
+});
+
+test('kus tabulky bez viditelného nadpisu se nedopočítává', () => {
+  assert.strictEqual(G.find(covered(13.5, false).g, 1000, 1400, 0.4), null);
+  const p = covered(17.5, true);
+  p.box(p.left - 10, p.top - 60, p.right + 10, p.top + 3.5 * p.pitch, 235); // zakrytý i nadpis a první řádky
+  assert.strictEqual(G.find(p.g, 1000, 1400, 0.4), null);
+});
