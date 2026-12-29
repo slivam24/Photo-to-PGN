@@ -514,10 +514,12 @@
     return w;
   }
 
+  let lastTrace = {}; // cesta z posledního kousku
   /**
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
    * options: { Chess, lang, forced: { [indexPůltahu]: 'SAN' }, evals, second: { plies, lang } }
    * second = jiné čtení téže partie; tah, na kterém se obě neshodnou, se označí ke kontrole (quick: samo se nekontroluje).
+   * budget = kolik ms smí trvat hledání podezřelých tahů; na které nezbyl čas, mají pending a další volání naváže.
    * start = pozice, od které se hraje, když plies nejsou od začátku partie; beam = kolik cest sledovat (10).
    * Vrací { plies: [...], stoppedAt, fen } — stoppedAt je index prvního půltahu, který nešel
    * přiřadit k žádnému legálnímu tahu (nebo -1, když prošla celá partie).
@@ -587,12 +589,16 @@
       done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
       return done[0].path;
     }
-    const best = { path: trace(options.start || START_FEN, null, 0, list.length, options.evals) };
+    // po kouscích (budget): cesta je pro všechny kousky stejná, dokud se nezmění zápis, opravy nebo rozbor motoru
+    const same = options.budget && JSON.stringify([lang, forced, list, Object.keys(options.evals || {}).length]);
+    const best = { path: same && same === lastTrace.key ? lastTrace.path : trace(options.start || START_FEN, null, 0, list.length, options.evals) };
+    if (same) lastTrace = { key: same, path: best.path };
 
     /**
      * Přepis od Clauda napíše i špatný tah s jistotou. Tah se proto ukáže ke kontrole, když je na papíře braní a tah nic nebere,
      * nebo když podobně psaný tah (Dh5 místo Db5) sedí s dalšími 20 půltahy výrazně líp.
      */
+    const deadline = options.budget ? Date.now() + options.budget : Infinity;
     function suspicious(i, fen, m, moves) {
       if (!m.captured && (list[i].sheets || [list[i]]).some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''))) return true;
       const similar = moves.filter(v => {
@@ -609,6 +615,7 @@
       const key = lang + fen + m.san + list.slice(i + 1, to).map((p, k) => forced[i + 1 + k] || p.written + '/' + (p.also || '') + (p.alternatives || '')).join();
       if (followCache.size > 20000) followCache.clear();
       if (!followCache.has(key)) {
+        if (Date.now() > deadline) return null;
         const path = (v, floor) => trace(fenAfter(ChessC, fen, v.san), v, i + 1, to, null, floor);
         const need = sum(path(m)) + FOLLOW_GAIN;
         followCache.set(key, need < 0 && similar.some(v => { const p = path(v, need); return !!p && sum(p) > need; }));
@@ -654,7 +661,11 @@
         }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
-        if (!options.quick && !item.flagged && !item.forced && p.trusted) item.flagged = suspicious(i, g.fen(), chosen.m, moves) || (!p.sheets && betterSlip(options.evals, g.fen(), chosen.m, moves));
+        if (!options.quick && !item.flagged && !item.forced && p.trusted) {
+          const doubt = suspicious(i, g.fen(), chosen.m, moves);
+          item.flagged = !!doubt || (!p.sheets && betterSlip(options.evals, g.fen(), chosen.m, moves));
+          if (doubt === null && !item.flagged) item.pending = true;
+        }
         if (!item.forced && second[i] && second[i].san && second[i].san !== chosen.san) item.flagged = true;
         lastMove = g.move(chosen.san);
       } else {

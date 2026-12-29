@@ -154,6 +154,34 @@ await confirm(); await confirm(); // i navazující 5. a3, které dámu nechalo 
 check(await suspect() === 0 && (await page.evaluate(() => druha.getStats())).flagged === 0, 'podruhé potvrzený tah se už nevrací');
 await page.evaluate(() => document.getElementById('druha').remove());
 
+// Dlouhá partie: po opravě se pokračuje, jakmile je hotový kousek před uživatelem, označení dalších tahů přijde samo
+await page.evaluate(() => {
+  const box = document.createElement('div'); box.id = 'kousky'; document.body.prepend(box);
+  const sans = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7'.split(' '), run = ScoresheetCompute.create();
+  window.calls = []; window.go = () => {}; let left = 0;
+  // 17. půltah je nejistý, ale pozná se to až napodruhé; druhý kousek čeká na go()
+  const slow = async (job, ...args) => {
+    const r = await run(job, ...args);
+    if (job !== 'reconcile') return r;
+    if (left) { left = 0; await new Promise(ok => { go = ok; }); } else { left = 1; r.plies.forEach((p, i) => { if (i > 14) { p.pending = true; p.flagged = false; } }); }
+    return r;
+  };
+  window.kousky = ScoresheetReview.create(box, { czech: true, run: slow, onEdit: () => calls.push('edit'), onChange: () => calls.push('hotovo') });
+  kousky.load({ headers: {}, notation: 'english', plies: sans.map((san, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: san, san, alternatives: [], confidence: i === 17 ? 'low' : 'high' })) });
+});
+await page.waitForSelector('#kousky .ss-detail');
+check(await page.evaluate(() => kousky.partial() && !document.querySelector('#kousky .ss').inert) && /ještě kontroluje/.test(await page.textContent('#kousky .ss-sum')), 'začátek dlouhé partie jde kontrolovat hned');
+await page.waitForTimeout(350);
+await page.evaluate(() => go()); await page.evaluate(() => kousky.settled());
+check(await page.evaluate(() => !kousky.partial() && kousky.getStats().flagged === 1 && calls.join() === 'hotovo'), 'označení vzdálených tahů se doplní na pozadí');
+await page.waitForTimeout(350); await page.click('#kousky .ss-btn.primary');
+await page.waitForSelector('#kousky .ss-wait', { state: 'detached' });
+check(await page.evaluate(() => kousky.partial() && calls.join() === 'hotovo,edit,edit') && /^Tah 1\. černý/.test(await page.textContent('#kousky h4')), 'po potvrzení se jde rovnou na další tah, PGN ještě čeká');
+await page.waitForTimeout(350); await page.evaluate(() => { document.querySelector('#kousky .ss-btn.primary').click(); go(); }); // oprava uprostřed výpočtu na pozadí
+await page.evaluate(() => { const t = setInterval(() => go(), 50); return kousky.settled().then(() => clearInterval(t)); });
+check(await page.evaluate(() => Object.keys(kousky.getState().forced).join() === '0,1' && !kousky.partial() && kousky.getStats().flagged === 1 && calls.at(-1) === 'hotovo'), 'oprava během výpočtu na pozadí se neztratí');
+await page.evaluate(() => document.getElementById('kousky').remove());
+
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });
 await page.screenshot({ path: join(outDir, 'web-mobil.png'), fullPage: false });

@@ -322,7 +322,7 @@ footer { color: var(--muted); font-size: 12px; }
     }); });
     if (best) review.selectMove(best.n, best.color);
   });
-  function updatePgn() { waitPgn(false); $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
+  function updatePgn() { waitPgn(review.partial()); $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
