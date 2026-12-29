@@ -23,6 +23,7 @@ dialog [hidden] { display: none !important; }
   <form method="dialog">
     <h2 id="hEditor"></h2>
     <p class="note">Přetáhni obdélník přes každý podpis. Klepnutím na obdélník ho zrušíš.</p>
+    <p class="note" id="turnNote" role="status"></p>
     <div class="stage" id="stage"></div>
     <div class="row">
       <button class="btn" type="button" id="rotBtn">Otočit</button>
@@ -52,6 +53,8 @@ dialog [hidden] { display: none !important; }
       return c;
     } finally { URL.revokeObjectURL(url); }
   }
+  // O kolik čtvrtotáček fotku otočit, aby partiář stál nastojato; null, když to nejde poznat
+  const turn = async (blob, two) => SheetGrid.turn(await draw(blob, 0, [], 1600), two);
   const toBlob = c => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('fotku nejde uložit'))), 'image/jpeg', 0.92));
   // Levý (k = 0) nebo pravý partiář z fotky rozdělené v místě cut (0–1)
   async function half(blob, cut, k) {
@@ -61,9 +64,9 @@ dialog [hidden] { display: none !important; }
     return toBlob(out);
   }
 
-  let ed = null; // { opts, blob, rot, masks, canvas }
+  let ed = null; // { opts, blob, rot, masks, canvas, hand (otočil uživatel) }
   /**
-   * Otevře okno s fotkou. opts: { blob, title, okText, two, cut, noTwo, onOk({ rot, masks, two, cut }), onDrop() }
+   * Otevře okno s fotkou. opts: { blob, title, okText, two, cut, noTwo, auto (fotku samo otočit), onOk({ rot, masks, two, cut }), onDrop() }
    * onOk vrátí false, když se nic nestalo a okno má zůstat, jak je.
    */
   function edit(opts) {
@@ -71,18 +74,25 @@ dialog [hidden] { display: none !important; }
     $('hEditor').textContent = opts.title;
     $('two').checked = !!opts.two; $('cut').value = (opts.cut || 0.5) * 100; $('twoBox').hidden = !!opts.noTwo;
     $('okBtn').textContent = opts.okText;
-    $('stage').replaceChildren();
+    $('stage').replaceChildren(); $('turnNote').textContent = '';
     if (!$('editor').open) $('editor').showModal();
-    return drawStage();
+    return drawStage(opts.auto);
   }
   const close = () => $('editor').close();
-  async function drawStage() {
+  async function drawStage(auto) {
     const e = ed;
-    $('okBtn').disabled = true;
-    try { e.canvas = await draw(e.blob, e.rot, [], 1600); }
-    catch (err) { if (e === ed) $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
+    $('okBtn').disabled = $('rotBtn').disabled = true;
+    try {
+      if (auto) {
+        const r = await turn(e.blob, $('two').checked);
+        if (e !== ed) return;
+        e.rot = r || 0;
+        $('turnNote').textContent = r ? 'Aplikace fotku sama otočila. Když stojí špatně, klepni na Otočit.' : r === null ? 'Fotka je možná otočená, aplikace to nepoznala. Když leží na boku nebo je vzhůru nohama, klepni na Otočit.' : '';
+      }
+      e.canvas = await draw(e.blob, e.rot, [], 1600);
+    } catch (err) { if (e === ed) $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
     if (e !== ed) return;
-    $('okBtn').disabled = false;
+    $('okBtn').disabled = $('rotBtn').disabled = false;
     drawMasks();
   }
   function drawMasks() {
@@ -101,8 +111,10 @@ dialog [hidden] { display: none !important; }
   const dialog = el('dialog', { id: 'editor', innerHTML: HTML });
   dialog.setAttribute('aria-labelledby', 'hEditor');
   document.body.append(dialog);
-  $('two').onchange = $('cut').oninput = drawMasks;
-  $('rotBtn').onclick = () => { ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
+  $('cut').oninput = drawMasks;
+  // dva partiáře se hledají každý ve své půlce: natočení určit znovu, dokud do fotky uživatel nesáhl
+  $('two').onchange = () => (ed.opts.auto && !ed.hand && !ed.masks.length ? drawStage(true) : drawMasks());
+  $('rotBtn').onclick = () => { ed.hand = true; $('turnNote').textContent = ''; ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
   $('stage').addEventListener('pointerdown', e => {
     if (!ed || !ed.canvas || e.button) return;
     e.preventDefault();
@@ -129,5 +141,5 @@ dialog [hidden] { display: none !important; }
   };
   $('dropBtn').onclick = () => ed.opts.onDrop();
 
-  root.Signatures = { edit, close, draw, half, toBlob };
+  root.Signatures = { edit, close, draw, turn, half, toBlob };
 })(typeof self !== 'undefined' ? self : this);

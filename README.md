@@ -23,6 +23,8 @@ Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedn
 Když je tabulka tahů na obou listech k nalezení (`web/sheet-grid.js`), pošlou se Claudu výřezy: hlavičky a potom stejné řádky obou partiářů vedle sebe. Model je opíše naráz a napíše, kde se liší. Na 27 partiích ze srpnového turnaje měl aspoň jeden z partiářů správně 98,9 % půltahů. Skript potom hledá i chyby, které mají oba partiáře stejně: braní, které nic nebere, a podobně psaný tah, ke kterému pokračování partie sedí lépe.
 
 - Když se partiáře rozcházejí (váhání nebo rozdíl aspoň v 10 % políček), přečte se ještě každý zvlášť, označí se i tahy, na kterých se obě čtení neshodnou, a stránka vyzve k projití celé partie.
+- Fotku na boku nebo vzhůru nohama aplikace podle tabulky sama otočí, ještě než v ní uživatel schová podpisy. Když natočení nepozná, upozorní na to a fotka se otočí tlačítkem.
+- Když tabulka na celé fotce není k nalezení, aplikace si fotku přiblíží na papír a hledá znovu. Když to nepomůže, řekne to ještě před čtením a poradí, jak list vyfotit.
 - Když tabulka není k nalezení nebo společné čtení selže, čte se každý partiář zvlášť. Turnaj tak čte i partiáře na dvou samostatných fotkách, protože předem neví, že patří k sobě.
 
 ### Čtení vlastním modelem

@@ -104,7 +104,7 @@ a { color: var(--accent); }
 
   <section class="card" aria-labelledby="hPhotos">
     <h2 id="hPhotos">2. Fotky partiářů</h2>
-    <p class="note"><b>Foť bez podpisů:</b> přikryj je papírkem, ale poslední tah a výsledek nech vidět. Nejlépe oba partiáře jedné partie vedle sebe, každý celý, rovně a ostře. Kde se podpis přece dostal na fotku, schovej ho tady. Fotka se neuloží ani neodešle, dokud ji neprojdeš.</p>
+    <p class="note"><b>Foť bez podpisů:</b> přikryj je papírkem, ale všechny řádky s tahy a výsledek nech vidět. Nejlépe oba partiáře jedné partie vedle sebe, zblízka, každý celý, rovně a ostře. Kde se podpis přece dostal na fotku, schovej ho tady. Fotka se neuloží ani neodešle, dokud ji neprojdeš.</p>
     <label class="check"><input type="checkbox" id="twoAll"> Na každé fotce jsou dva partiáře vedle sebe</label>
     <div class="row">
       <button class="btn" type="button" id="pickPhotos">Přidat fotky</button>
@@ -113,6 +113,7 @@ a { color: var(--accent); }
       <button class="btn" type="button" id="coveredBtn" hidden>Podpisy jsou zakryté na všech</button>
     </div>
     <p class="status" id="photoStatus" role="status"></p>
+    <p class="status err" id="tableNote" hidden></p>
     <div class="photo-list" id="photoList"></div>
   </section>
 
@@ -212,7 +213,7 @@ a { color: var(--accent); }
   // Bez rozlosování: partie vznikají z partiářů, hlavička je v done[g].headers. Partie bez partiáře zůstane jen jako prázdné číslo.
   let own = true;
   const NO_DRAW = { white: '', black: '', round: '', result: '*' };
-  // photos: { id, name, blob, thumb, two, cut (0–1), ready, solo (společné čtení nejde), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
+  // photos: { id, name, blob, thumb, two, cut (0–1), ready, bad ([k] partiáře, na kterých se nenašla tabulka), unsure (možná otočená, uživatel ji neviděl), solo (společné čtení nejde), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
   // pair: text je ze společného čtení obou partiářů; doubt: bylo nejisté, alone je pak čtení samotného partiáře
   // blob je do projití (ready) původní soubor jen v paměti; potom fotka se zakrytými podpisy, ta se ukládá a odesílá
   let photos = [];
@@ -265,31 +266,37 @@ a { color: var(--accent); }
   /* ---------- 2. Fotky a podpisy ---------- */
   const { draw, toBlob } = Signatures;
   // Zakrytí podpisů natrvalo: původní soubor se zahodí (i s údaji z fotoaparátu)
-  async function bake(p, rot, masks) {
+  async function bake(p, rot, masks, unsure = false) {
     const c = await draw(p.blob, rot, masks, 4600);
     p.blob = await toBlob(c);
     const t = el('canvas', { width: Math.round(200 * Math.min(1, c.width / c.height)), height: Math.round(200 * Math.min(1, c.height / c.width)) });
     t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
     p.thumb = t.toDataURL('image/jpeg', 0.7);
-    p.ready = true;
+    p.ready = true; p.bad = []; p.unsure = unsure;
+    if (p.two) { // společné čtení potřebuje tabulku na obou partiářích: říct to dřív, než se zaplatí čtení
+      p.bad = await SheetGrid.missing([(await sheetImage(p, 0)).preview, (await sheetImage(p, 1)).preview]);
+    }
     return savePhoto(p, true);
   }
   const newSheets = two => Array.from({ length: two ? 2 : 1 }, () => ({ text: '', game: null, error: '' }));
   const waiting = () => photos.filter(p => !p.ready);
+  const noTable = p => !!(p.ready && p.bad && p.bad.length && p.sheets.every(s => !s.text));
 
   function renderPhotos() {
-    const w = waiting().length;
+    const w = waiting().length, unclear = photos.some(p => !p.unsure && noTable(p));
+    $('tableNote').hidden = !unclear;
     $('hideBtn').hidden = $('coveredBtn').hidden = !w;
     $('hideBtn').textContent = 'Schovat podpisy (zbývá ' + w + ')';
     $('photoList').replaceChildren(...photos.map((p, i) => {
       const read = p.sheets.filter(s => s.text).length, err = p.sheets.find(s => s.error);
-      const state = !p.ready ? 'podpisy neprojité' : err ? err.error : read ? 'přečteno' : 'připraveno';
+      const state = !p.ready ? 'podpisy neprojité' : err ? err.error : read ? 'přečteno' : p.unsure ? 'možná je otočená, klepni' : noTable(p) ? 'nevidím celou tabulku tahů (' + p.bad.map(k => ['vlevo', 'vpravo'][k]).join(' i ') + ')' : 'připraveno';
       return el('button', { type: 'button', className: 'ph' + (p.ready ? '' : ' wait'), title: p.name, onclick: () => edit(i) },
         p.thumb ? el('img', { src: p.thumb, alt: '' }) : el('span', { className: 'none', textContent: 'schovat podpisy' }),
-        el('b', { textContent: p.name }), el('small', { className: err ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
+        el('b', { textContent: p.name }), el('small', { className: err || p.unsure || noTable(p) ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
     }));
     updateRead();
   }
+  $('tableNote').textContent = 'U označených fotek nejde celou tabulku tahů najít, takže se oba partiáře nepřečtou společně, ale každý zvlášť, a chyb bude nejspíš víc. Když předěl nevede mezi partiáři, klepni na fotku a posuň ho. Jinak: ' + SheetGrid.ADVICE;
   $('pickPhotos').onclick = () => $('photoInput').click();
   $('photoInput').addEventListener('change', e => {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ať prohlížeč rozdělaný turnaj sám nesmaže
@@ -304,20 +311,22 @@ a { color: var(--accent); }
     const list = waiting();
     if (!confirm('Opravdu není na žádné ze zbývajících fotek (' + list.length + ') vidět podpis? Odešlou se tak, jak jsou.')) return;
     $('coveredBtn').disabled = $('hideBtn').disabled = true;
-    let bad = 0;
+    let bad = 0, turned = 0;
     for (const [i, p] of list.entries()) {
       say('photoStatus', 'Připravuji fotku ' + (i + 1) + ' z ' + list.length + '…');
-      try { await bake(p, 0, []); } catch (e) { bad++; }
+      try { const r = await Signatures.turn(p.blob, p.two); await bake(p, r || 0, [], r === null); if (r) turned++; } catch (e) { bad++; }
     }
     $('coveredBtn').disabled = $('hideBtn').disabled = false;
-    say('photoStatus', bad ? bad + ' fotek nejde otevřít, odeber je.' : '', bad); renderPhotos();
+    say('photoStatus', (bad ? 'Fotky, které nejde otevřít: ' + bad + ', odeber je. ' : '') + (turned ? 'Otočené fotky: ' + turned + '. Mrkni na náhledy; kdyby některá stála špatně, klepni na ni a otoč ji.' : ''), bad); renderPhotos();
+    const ask = photos.findIndex(p => p.unsure);
+    if (ask >= 0) edit(ask);
   };
 
   function edit(i) {
     const p = photos[i];
     if (!p) { Signatures.close(); return; }
     Signatures.edit({
-      blob: p.blob, two: p.two, cut: p.cut,
+      blob: p.blob, two: p.two, cut: p.cut, auto: !p.ready || p.unsure,
       title: 'Schovat podpisy: ' + p.name + ' (' + (i + 1) + ' z ' + photos.length + ')',
       okText: waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo',
       onOk: async ({ rot, masks, two, cut }) => {
@@ -327,7 +336,7 @@ a { color: var(--accent); }
         try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
         renderPhotos();
         if (other) matchAll();
-        edit(photos.findIndex(q => !q.ready));
+        edit(photos.findIndex(q => !q.ready || q.unsure));
         return true;
       },
       onDrop: () => {
@@ -364,6 +373,8 @@ a { color: var(--accent); }
   }
   // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
   const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
+  // totéž zmenšené pro čtení
+  const sheetImage = async (p, k) => ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
   $('readBtn').onclick = async () => {
     const apiKey = ownKey(), shared = !apiKey;
     saveKey();
@@ -379,7 +390,7 @@ a { color: var(--accent); }
         running++;
         const { p, s, k } = job, sheets = p.sheets;
         try {
-          const image = async i => ScoresheetReader.prepareFile(new File([await sheetBlob(p, i)], p.name, { type: 'image/jpeg' }));
+          const image = i => sheetImage(p, i);
           const paid = async (r, kc) => { spent += r.cost || 0; save('spent', spent); if (shared) sharedKc += kc; return r.text; };
           if (s) {
             const { data } = await image(k);

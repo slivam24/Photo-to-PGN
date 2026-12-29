@@ -29,8 +29,8 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1200, height: 900 }, acceptDownloads: true });
 let page = await context.newPage();
 const errors = [];
-let refuse = false; const asked = [];
-const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => { asked.push(d.message()); return refuse ? d.dismiss() : d.accept(); }); };
+let refuse = false, retake = false; const asked = [], advised = []; // advised: dotaz, jestli číst fotku bez viditelné tabulky
+const watch = p => { p.on('pageerror', e => errors.push(e.message)); p.on('dialog', d => { if (/tabulku tahů/.test(d.message())) { advised.push(d.message()); return retake ? d.dismiss() : d.accept(); } asked.push(d.message()); return refuse ? d.dismiss() : d.accept(); }); };
 watch(page);
 // „Fotka“: barva pozadí každé části řekne, který partiář to je, červené pruhy jsou podpisy
 const photo = (colors, signs = true) => page.evaluate(([colors, signs]) => {
@@ -70,6 +70,19 @@ check(await page.isDisabled('#readBtn'), 'neprojité fotky nejdou odeslat');
 const stored = () => page.evaluate(() => new Promise(ok => { const r = indexedDB.open('photo-to-pgn-turnaj'); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').getAllKeys(); q.onsuccess = () => { r.result.close(); ok(q.result.filter(k => (k[0] === 'p' && k !== 'pgn') || k[0] === 'f').length); }; }; }));
 check(await stored() === 0, 'neprojité fotky se neukládají');
 
+// Hromadné potvrzení; u fotky bez tabulky aplikace nepozná natočení a otevře ji k nahlédnutí
+let looked = 0;
+const covered = async () => {
+  await page.click('#coveredBtn');
+  await page.waitForFunction(() => document.querySelector('#hideBtn').hidden && !document.querySelector('#coveredBtn').disabled);
+  while (await page.locator('#editor').evaluate(d => d.open)) {
+    await page.waitForSelector('#okBtn:not([disabled])');
+    if (/možná otočená/.test(await page.textContent('#turnNote'))) looked++;
+    const title = await page.textContent('#hEditor');
+    await page.click('#okBtn');
+    await page.waitForFunction(t => !document.querySelector('#editor').open || document.querySelector('#hEditor').textContent !== t, title);
+  }
+};
 // Schování podpisů: táhnout obdélník přes podpis
 const drag = async (x0, y0, x1, y1) => {
   const b = await page.locator('#stage canvas').boundingBox();
@@ -92,7 +105,7 @@ await drag(0.22, 0.60, 0.32, 0.90);
 await page.click('#okBtn');
 await page.waitForFunction(() => /stul-3/.test(document.querySelector('#hEditor').textContent) && !document.querySelector('#okBtn').disabled);
 await page.click('#editor button[type=submit]');
-await page.click('#coveredBtn');
+await covered();
 await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
 check(await stored() === 6, 'projité fotky se uloží');
 
@@ -170,7 +183,7 @@ const direct = sent.length;
 await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
 await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
 await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false)]);
-await page.click('#coveredBtn');
+await covered();
 await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
 check(/\(2, autora to bude stát asi 2 Kč\)/.test(await page.textContent('#readBtn')), 'tlačítko ukáže cenu');
 await page.click('#readBtn');
@@ -189,7 +202,7 @@ await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
 await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
 await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false), await file('c.png', ['#ff80ff'], false), await file('d.png', ['#ffff80'], false)]);
-await page.click('#coveredBtn');
+await covered();
 await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
 await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
@@ -242,7 +255,7 @@ await page.waitForTimeout(500);
 await page.reload();
 await page.waitForFunction(() => document.querySelectorAll('.ph').length === 3);
 await page.setInputFiles('#photoInput', await file('e.png', ['#ffff80'], false));
-await page.click('#coveredBtn');
+await covered();
 await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 4);
 await settled();
@@ -271,7 +284,7 @@ const joint = async (text, colors = ['#ffffff', '#ff80ff']) => {
   shared.length = pairs.length = 0; pairAnswer = text; answer = '';
   await page.check('#twoAll');
   await page.setInputFiles('#photoInput', await table('tabulka.png', colors));
-  await page.click('#coveredBtn');
+  await covered();
   await page.waitForFunction(() => document.querySelector('#hideBtn').hidden);
   await page.click('#readBtn:not([disabled])');
   await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
@@ -293,7 +306,27 @@ check(/rozcházejí/.test((await rows())[0]) && await page.isDisabled('#readBtn'
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 check((await rows()).length === 2 && (await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'dvě různé partie na jedné fotce se rozdělí: ' + (await rows()).join(' | '));
 await joint('');
+check(await page.isHidden('#tableNote'), 'u fotky s tabulkou se nic neradí');
 check(pairs.length === 1 && shared.length === 2 && (await rows())[0].startsWith('bez nejistot, 33'), 'když společné čtení selže, přečte se každý zvlášť: ' + (await rows()).join(' | '));
+check(looked > 0 && !await page.locator('.ph .err').count(), 'fotku, u které nepozná natočení, dá zkontrolovat: ' + looked);
+// fotka na boku se otočí sama
+const side = await file('x.png', ['#ffffff']);
+side.buffer = Buffer.from(await page.evaluate(async src => {
+  const m = new Image(); m.src = src; await m.decode();
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = m.height; c.height = m.width;
+  x.translate(c.width / 2, c.height / 2); x.rotate(-Math.PI / 2); x.drawImage(m, -m.width / 2, -m.height / 2);
+  return c.toDataURL('image/png').split(',')[1];
+}, 'data:image/png;base64,' + (await table('x.png', ['#ffffff'])).buffer.toString('base64')), 'base64');
+await page.setInputFiles('#photoInput', side);
+await page.uncheck('#twoAll');
+await page.click('#hideBtn');
+await page.waitForSelector('#okBtn:not([disabled])');
+check(/sama otočila/.test(await page.textContent('#turnNote')) && await page.locator('#stage canvas').evaluate(c => c.height > c.width), 'fotku na boku aplikace sama otočí a řekne to');
+await page.click('#rotBtn'); await page.waitForSelector('#okBtn:not([disabled])');
+check(await page.locator('#stage canvas').evaluate(c => c.height < c.width) && !await page.textContent('#turnNote'), 'uživatel ji může otočit jinak');
+await page.click('#editor button[type=submit]');
+await covered();
+check(/Otočené fotky: 1/.test(await page.textContent('#photoStatus')) && await page.locator('.ph img').last().evaluate(i => i.decode().then(() => i.naturalHeight > i.naturalWidth)), 'hromadně připravená fotka na boku se otočí taky');
 shared.length = pairs.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));
@@ -307,8 +340,13 @@ await page.waitForSelector('#okBtn:not([disabled])');
 await page.check('#two');
 await drag(0.29, 0.68, 0.46, 0.78);
 await drag(0.79, 0.68, 0.96, 0.78);
+retake = true;
 await page.click('#okBtn');
 await page.waitForSelector('#status.err');
+check(advised.length === 1 && !shared.length && /zblízka/.test(await page.textContent('#status')), 'fotka bez viditelné tabulky: před placením poradí, jak ji vyfotit');
+retake = false;
+await page.click('#sharedBtn');
+await page.waitForFunction(() => /vyčerpaný/.test(document.querySelector('#status').textContent));
 check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'odmítnuté pokračování přes limit nic nečte');
 refuse = false;
 answer = '{"error":{"code":"stop"}}'; asked.length = 0;
