@@ -45,7 +45,7 @@ async function read(key) {
   await page.route('https://vision.googleapis.com/**', answer);
   await page.route('https://script.google.com/**', answer);
   await page.goto(`http://localhost:${server.address().port}/`);
-  if (key) await page.fill('#apiKey', key);
+  if (key) { await page.click('#keyBox summary'); await page.fill('#apiKey', key); }
   await page.setInputFiles('#fileInput', `testdata/${ID}.jpg`);
   await page.waitForSelector('#readBtn:not([disabled])');
   await page.click('#readBtn');

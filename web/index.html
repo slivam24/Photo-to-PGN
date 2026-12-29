@@ -73,6 +73,12 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 }
+.ways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.ways label { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; font-size: 14px; color: var(--muted); }
+.ways label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.ways input { margin: 3px 0 0; accent-color: var(--accent); }
+.ways b { display: block; font-size: 16px; color: var(--fg); }
+details summary { cursor: pointer; }
 details.photos-card summary { cursor: pointer; font-weight: 600; }
 footer { color: var(--muted); font-size: 12px; }
 </style>
@@ -81,16 +87,32 @@ footer { color: var(--muted); font-size: 12px; }
 <main>
   <header>
     <h1>Partiář do PGN</h1>
-    <p>Vyfoť zapsaný partiář. Google Cloud Vision z něj přečte text, aplikace ho přiřadí k tahům a ověří podle pravidel. Co nejde přečíst, doplníš ručně. Pořádáš turnaj? <a href="turnaj.html" style="color:var(--accent)">Hromadné zadání partiářů</a></p>
+    <p>Vyfoť zapsaný partiář. Google Vision nebo Claude ho přečte, aplikace ověří každý tah podle pravidel. Co nejde přečíst, doplníš ručně. Pořádáš turnaj? <a href="turnaj.html" style="color:var(--accent)">Hromadné zadání partiářů</a></p>
   </header>
 
-  <section class="card" aria-labelledby="hKey">
-    <h2 id="hKey">Vlastní klíč ke Google Cloud Vision (nepovinné)</h2>
-    <label class="field">Klíč (začíná AIza)
-      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="nepovinné, aplikace má vlastní klíč">
-    </label>
-    <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu, omez proto klíč v Google Cloud na tuto adresu)</label>
-    <p class="note">Bez vlastního klíče přečte fotku aplikace přes svůj server (Google Apps Script autora aplikace), nejvýš 100 fotek denně pro všechny dohromady. Fotka se tam nikam neukládá. S vlastním klíčem jde fotka přímo do Google Cloud Vision a limit se tě netýká, prvních 1000 fotek měsíčně je zdarma. Klíč zůstává jen v tvém prohlížeči.</p>
+  <section class="card" aria-labelledby="hWay">
+    <h2 id="hWay">Čím partiář přečíst</h2>
+    <div class="ways" role="radiogroup" aria-labelledby="hWay">
+      <label><input type="radio" name="way" autocomplete="off" value="vision" checked><span><b>Google Vision</b>Zdarma. U hůř čitelného písma opravíš víc tahů ručně.</span></label>
+      <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější, oprav bývá mnohem méně. Bez vlastního klíče platí čtení autor aplikace.</span></label>
+    </div>
+    <p class="note" id="visionInfo">Bez vlastního klíče přečte fotku aplikace přes server autora (Google Apps Script), který ji neukládá, nejvýš 100 fotek denně pro všechny dohromady.</p>
+    <p class="note" id="claudeInfo" hidden>Jeden partiář stojí autora asi 0,75 Kč, oba partiáře partie asi 1,20 Kč. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
+    <p class="note" id="claudeOwn" hidden>Čte se tvým klíčem a platíš ty. Nejdřív na fotce schováš podpisy, upravená fotka pak jde z prohlížeče přímo do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
+    <details id="keyBox">
+      <summary>Vlastní klíče (nepovinné)</summary>
+      <div class="card" style="border:0;padding:8px 0 0">
+        <label class="field">Google Cloud Vision (začíná AIza)
+          <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
+        </label>
+        <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu, omez proto klíč v Google Cloud na tuto adresu)</label>
+        <label class="field">Claude API (začíná sk-ant)
+          <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
+        <p class="note">Aplikace čte i bez nich. S vlastním klíčem jde fotka z prohlížeče přímo ke Googlu nebo do Claude API, denní limit aplikace se tě netýká a čtení platíš ty: u Googlu je prvních 1000 fotek měsíčně zdarma, u Claude stojí jeden partiář odhadem 0,03 USD a oba partiáře partie 0,05 USD bez daně. Klíč ke Claude získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Klíče zůstávají jen v tvém prohlížeči.</p>
+      </div>
+    </details>
   </section>
 
   <section class="card" aria-labelledby="hPhoto">
@@ -114,11 +136,10 @@ footer { color: var(--muted); font-size: 12px; }
     </label>
     <div class="row">
       <button class="btn primary" type="button" id="readBtn" disabled>Přečíst partiář</button>
-      <button class="btn" type="button" id="sharedBtn" disabled>Přečíst přes Claude (přesnější)</button>
+      <button class="btn primary" type="button" id="sharedBtn" disabled hidden>Přečíst partiář</button>
       <button class="btn" type="button" id="cancelBtn" hidden>Zrušit</button>
     </div>
     <p class="status" id="status" role="status"></p>
-    <p class="note">Čtení přes Claude platí autor aplikace, jeden partiář ho stojí asi 0,75 Kč, oba partiáře partie asi 1,20 Kč. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <details id="ownBox">
       <summary>Nečte to dobře? Přečti partiář vlastním modelem (ChatGPT, Claude, Gemini…)</summary>
       <div class="card" style="border:0;padding:8px 0 0">
@@ -144,11 +165,7 @@ footer { color: var(--muted); font-size: 12px; }
       <details id="claudeBox" hidden>
         <summary>Dočíst nejasné tahy Claudem (vlastní klíč, platí se)</summary>
         <div class="card" style="border:0;padding:8px 0 0">
-          <label class="field">Klíč k Claude API (začíná sk-ant)
-            <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
-          </label>
-          <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
-          <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>.</p>
+          <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Čte se tvým klíčem ke Claude z oddílu Vlastní klíče nahoře na stránce.</p>
           <div class="row"><button class="btn primary" type="button" id="claudeBtn">Dočíst Claudem</button></div>
           <p class="status" id="claudeStatus" role="status"></p>
         </div>
@@ -215,15 +232,29 @@ footer { color: var(--muted); font-size: 12px; }
   let photos = [], controller = null, lay = null, sheets = []; // photos[1]: partiář soupeře téže partie
 
 
-  try { const k = localStorage.getItem(KEY); if (k) $('apiKey').value = k; } catch (e) {}
-  function saveKey() {
-    try {
-      if ($('rememberKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY, $('apiKey').value.trim());
-      else localStorage.removeItem(KEY);
-    } catch (e) {}
+  const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce turnaje a na stránce s Claudem
+  const KEYS = [[KEY, 'apiKey', 'rememberKey'], [CLAUDE_KEY, 'claudeKey', 'rememberClaude']];
+  function saveKeys() {
+    try { for (const [name, field, keep] of KEYS) if ($(keep).checked && $(field).value.trim()) localStorage.setItem(name, $(field).value.trim()); else localStorage.removeItem(name); } catch (e) {}
   }
-  $('apiKey').addEventListener('change', saveKey);
-  $('rememberKey').addEventListener('change', saveKey);
+  for (const [name, field, keep] of KEYS) {
+    try { const k = localStorage.getItem(name); if (k) { $(field).value = k; $(keep).checked = $('keyBox').open = true; } } catch (e) {}
+    $(field).addEventListener('change', saveKeys); $(keep).addEventListener('change', saveKeys);
+  }
+  const ownClaude = () => $('claudeKey').value.trim(); // bez vlastního klíče se čte klíčem autora
+
+  // Přepínač čtení, volba se pamatuje v prohlížeči
+  const WAY = 'photo-to-pgn-way', ways = [...document.querySelectorAll('input[name=way]')];
+  function showWay() {
+    const claude = ways[1].checked;
+    $('visionInfo').hidden = $('readBtn').hidden = claude;
+    $('sharedBtn').hidden = !claude;
+    $('claudeInfo').hidden = !claude || !!ownClaude(); $('claudeOwn').hidden = !claude || !ownClaude();
+  }
+  try { ways[1].checked = localStorage.getItem(WAY) === 'claude'; ways[0].checked = !ways[1].checked; } catch (e) {}
+  ways.forEach(w => w.addEventListener('change', () => { showWay(); try { localStorage.setItem(WAY, w.value); } catch (e) {} }));
+  $('claudeKey').addEventListener('input', showWay);
+  showWay();
 
   function status(text, kind) {
     const s = $('status');
@@ -328,7 +359,7 @@ footer { color: var(--muted); font-size: 12px; }
 
   $('readBtn').addEventListener('click', async () => {
     const apiKey = $('apiKey').value.trim(); // bez vlastního klíče čte Apps Script s klíčem aplikace a denním limitem
-    saveKey();
+    saveKeys();
     controller = new AbortController();
     $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
     status('Rozpoznávám text…', 'busy');
@@ -360,7 +391,7 @@ footer { color: var(--muted); font-size: 12px; }
       renderThumb();
     }
   });
-  /* ---------- Čtení přes Claude klíčem autora ---------- */
+  /* ---------- Čtení přes Claude, vlastním klíčem nebo klíčem autora ---------- */
   const blobOf = async url => (await fetch(url)).blob();
   // Schová podpisy na fotce k; clean = [{ image (base64), preview, text }], jeden nebo dva partiáře. false = uživatel okno zavřel
   function hideSignatures(k) {
@@ -391,11 +422,19 @@ footer { color: var(--muted); font-size: 12px; }
       }
     } catch (e) { status(e.message, 'err'); return; }
     const list = photos.flatMap(p => p.clean);
-    let urgent = false;
+    const apiKey = ownClaude();
+    saveKeys();
+    let urgent = false, cost = 0;
     controller = new AbortController();
     $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
     try {
-      const shared = what => {
+      if (apiKey && !window.AnthropicSDK) await loadScript('anthropic-sdk.js');
+      const ask = async what => {
+        if (apiKey) {
+          const r = await ScoresheetReader.readSheet(Object.assign({ apiKey, signal: controller.signal }, what.pair ? { images: what.pair, prompt: Transcript.PAIR_PROMPT, effort: 'low' } : { images: [what.image], prompt: Transcript.PROMPT, effort: 'medium' }));
+          cost += r.cost || 0;
+          return r.text;
+        }
         const read = () => ScoresheetReader.readShared(Object.assign({ url: FEEDBACK_URL, urgent, signal: controller.signal }, what));
         return read().catch(e => {
           if (!e.limit || !ScoresheetReader.askUrgent()) throw e;
@@ -409,13 +448,13 @@ footer { color: var(--muted); font-size: 12px; }
         const bad = await SheetGrid.missing(list.map(c => c.preview));
         if (bad.length && !confirm('Na ' + bad.map(k => ['prvním', 'druhém'][k]).join(' i ') + ' partiáři aplikace nevidí celou tabulku tahů. Přečte každý list zvlášť a chyb bude nejspíš víc.\n\n' + SheetGrid.ADVICE + '\n\nOK = přečíst i tak, Zrušit = vyfotit znovu.')) { status(SheetGrid.ADVICE, 'err'); return; }
         status('Claude čte oba partiáře… Může to trvat minutu i déle.', 'busy');
-        const pair = await ScoresheetReader.readPair(list.map(c => c.preview), images => shared({ pair: images }));
+        const pair = await ScoresheetReader.readPair(list.map(c => c.preview), images => ask({ pair: images }));
         if (pair) list.forEach((c, i) => { c.pair = pair.texts[i]; c.doubt = pair.doubt; c.mate = list[1 - i]; });
       }
       for (const [i, c] of list.entries()) {
         if (c.text || (paired() && !c.doubt)) continue;
         status('Claude čte partiář' + (list.length > 1 ? ' ' + (i + 1) + ' z ' + list.length : '') + '… Může to trvat minutu i déle.', 'busy');
-        const text = await shared({ image: c.image });
+        const text = await ask({ image: c.image });
         if (!Transcript.parse(text).plies.length) throw new Error('Claude na fotce nenašel žádné tahy.');
         c.text = text;
       }
@@ -428,8 +467,8 @@ footer { color: var(--muted); font-size: 12px; }
       };
       sheets = list.map(c => ({ lay: {}, preview: c.preview }));
       await showReading(list.map(c => readOf(joint ? c.pair : c.text)), false, joint && { second: list[0].doubt ? list.map(c => readOf(c.text)) : null });
-      $('tipCard').hidden = false;
-      status('Přečteno ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
+      $('tipCard').hidden = !!apiKey;
+      status('Přečteno ' + review.getStats().done + ' půltahů' + (cost ? ', stálo tě to asi ' + cost.toFixed(2).replace('.', ',') + ' USD' : '') + '. Projdi tahy a potvrď je podle fotky.');
     } catch (e) {
       status(e.message, 'err');
     } finally {
@@ -523,8 +562,6 @@ footer { color: var(--muted); font-size: 12px; }
   });
 
   /* ---------- Dočtení nejasných řádků Claudem ---------- */
-  const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce s Claudem
-  try { const k = localStorage.getItem(CLAUDE_KEY); if (k) { $('claudeKey').value = k; $('rememberClaude').checked = true; } } catch (e) {}
   function loadScript(src) {
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Knihovnu Claude API se nepodařilo načíst.')); document.head.append(s); });
   }
@@ -566,9 +603,9 @@ footer { color: var(--muted); font-size: 12px; }
   let claudeCtl = null;
   $('claudeBtn').addEventListener('click', async () => {
     if (claudeCtl) { claudeCtl.abort(); return; }
-    const apiKey = $('claudeKey').value.trim();
-    if (!apiKey) { claudeStatus('Nejdřív vlož klíč k Claude API.', 'err'); $('claudeKey').focus(); return; }
-    try { if ($('rememberClaude').checked) localStorage.setItem(CLAUDE_KEY, apiKey); else localStorage.removeItem(CLAUDE_KEY); } catch (e) {}
+    const apiKey = ownClaude();
+    if (!apiKey) { claudeStatus('Nejdřív vlož klíč ke Claude nahoře do Vlastních klíčů.', 'err'); $('keyBox').open = true; $('claudeKey').focus(); return; }
+    saveKeys();
     claudeCtl = new AbortController(); $('claudeBtn').textContent = 'Zastavit';
     let cost = 0, calls = 0, next = 0;
     try {
