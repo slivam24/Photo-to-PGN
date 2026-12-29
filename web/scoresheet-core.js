@@ -143,6 +143,7 @@
     }
     return d[n][m];
   }
+  const distCache = new Map();
   function similarity(cand, keys) {
     let best = 0;
     for (const [k, w] of keys) {
@@ -150,7 +151,10 @@
       if (w < 0.9) continue; // přibližné porovnání jen s plnými tvary tahu
       const len = Math.max(cand.length, k.length);
       if (Math.abs(cand.length - k.length) >= Math.max(2, len * 0.75)) continue; // vzdálenost je aspoň rozdíl délek, shoda by vyšla 0
-      const dist = distance(cand, k);
+      const pair = cand + ' ' + k; // tytéž dvojice se v partii porovnávají pořád dokola
+      if (distCache.size > 50000) distCache.clear();
+      if (!distCache.has(pair)) distCache.set(pair, distance(cand, k));
+      const dist = distCache.get(pair);
       const s = w * 0.8 * Math.max(0, 1 - dist / Math.max(2, len * 0.75));
       if (s > best) best = s;
     }
@@ -238,7 +242,7 @@
   // Legální tahy a pozice po tahu se při každé opravě počítají znovu pro tytéž pozice; chess.js je na to pomalý.
   const movesCache = new Map(), fenCache = new Map();
   function legalMoves(C, fen) {
-    if (movesCache.size > 20000) movesCache.clear();
+    if (movesCache.size > 10000) movesCache.clear();
     if (!movesCache.has(fen)) movesCache.set(fen, new C(fen).moves({ verbose: true }));
     return movesCache.get(fen);
   }
@@ -299,6 +303,13 @@
   const renumber = plies => plies.map((p, i) => Object.assign({}, p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
   // Jak dobře zápis sedí na hratelnou partii: shoda s tahem u každého půltahu, za místem, kde to dál nejde, 0
   const fitScores = (plies, options, start) => reconcile(plies, { Chess: options.Chess, lang: options.lang, quick: true, start, beam: start && 2 }).plies.map(p => (p.san && p.written ? p.score : 0));
+  // Pozice před půltahem at (nebo dřív, když tam zápis dohrát nejde)
+  function positionNear(plies, at, options) {
+    const g = new (getChess(options))(), read = at > 0 ? reconcile(plies, { Chess: options.Chess, lang: options.lang, quick: true }).plies : [];
+    let i = 0;
+    while (i < at && read[i].san) g.move(read[i++].san);
+    return { fen: g.fen(), at: i };
+  }
   const sum = list => list.reduce((s, x) => s + x, 0);
   const fit = (plies, options) => sum(fitScores(plies, options)) / plies.length;
 
@@ -329,9 +340,11 @@
       let i = best.i, drop = false, tie = true;
       if (options && options.Chess) {
         // jak celé okolí posunu sedí na hratelnou partii: bez tahů navíc (row), nebo s nimi (gap, na druhém listu chybí)
+        // Společný začátek stačí přehrát jednou, možná místa se zkoušejí od pozice kousek před posunem
+        const { fen, at } = positionNear(mergeAligned(short.slice(0, best.first), long.slice(0, best.first)), best.first - 8, options);
         const goesOn = (i, extra) => {
           const before = mergeAligned(short.slice(0, i), long.slice(0, i)), after = mergeAligned(short.slice(i, best.i + 20), long.slice(i + n, best.i + n + 20));
-          const s = fitScores(renumber(before.concat(extra, after)), options).slice(best.first);
+          const s = fitScores(renumber(before.concat(extra, after)).slice(at), options, fen).slice(best.first - at);
           return sum(s) / s.length;
         };
         let row = -1, gap = -1, rowAt = i, gapAt = i;
@@ -360,38 +373,31 @@
    * Jen pro přepis od Clauda (trusted), u slabšího OCR by hledal mezery všude.
    */
   const GAP_LOOK = 24, GAP_GAIN = 4, GAP_FIT = 0.7, GAP_AFTER = 0.79;
-  const gapCache = new Map(); // zápis -> místa mezer, partie se načítá opakovaně
   function fillGaps(plies, options) {
     let list = plies.map((p, i) => Object.assign({}, p, { from: i }));
     if (!plies.some(p => p.trusted)) return list;
     const insert = (l, j) => l.slice(0, j).concat(Object.assign(blanks(1)[0], { gap: true }), l.slice(j));
-    const key = options.lang + JSON.stringify(plies.map(p => [p.written, p.also, p.alternatives, p.sheets && p.sheets.map(s => s.written)]));
-    let gaps = gapCache.get(key);
-    if (!gaps) {
-      gaps = [];
-      for (let l = list; gaps.length < 4;) {
-        const read = reconcile(l, { Chess: options.Chess, lang: options.lang, quick: true }).plies, s = read.map(p => (p.san && p.written ? p.score : 0));
-        const bad = s.findIndex((x, i) => i <= s.length - 6 && sum(s.slice(i, i + 8)) / Math.min(8, s.length - i) < GAP_FIT);
-        if (bad < 0) break;
-        // hraje se od pozice kousek před místem, kde to přestalo sedět
-        const g = new (getChess(options))();
-        let first = 0;
-        while (first < bad - 8 && read[first].san) g.move(read[first++].san);
-        const part = l.slice(first, bad + GAP_LOOK), start = g.fen();
-        const tries = [], near = 10; // napřed jen kousek za mezeru, celý výhled jen pro tři nejlepší místa
-        for (let j = Math.max(0, bad - 4 - first); j <= Math.min(part.length - 4, bad + 6 - first); j++) tries.push({ j, v: sum(fitScores(insert(part.slice(0, bad + near - first), j), options, start)) });
-        tries.sort((x, y) => y.v - x.v).splice(3);
-        tries.forEach(t => { t.v = sum(fitScores(insert(part, t.j), options, start)); });
-        const best = tries.reduce((m, t) => (!m || t.v > m.v + 0.3 ? t : m), null);
-        if (!best || best.v < sum(fitScores(part, options, start)) + GAP_GAIN) break;
-        // za pravou mezerou sedí zápis hned; jinak je špatně přečtený některý dřívější tah a mezera by jen posunula zbytek
-        const after = fitScores(insert(part, best.j), options, start).slice(best.j + 1, best.j + 9);
-        if (sum(after) / after.length < GAP_AFTER) break;
-        gaps.push(first + best.j);
-        l = insert(l, first + best.j);
-      }
-      if (gapCache.size > 500) gapCache.clear();
-      gapCache.set(key, gaps);
+    const gaps = [];
+    for (let l = list; gaps.length < 4;) {
+      const read = reconcile(l, { Chess: options.Chess, lang: options.lang, quick: true }).plies, s = read.map(p => (p.san && p.written ? p.score : 0));
+      const bad = s.findIndex((x, i) => i <= s.length - 6 && sum(s.slice(i, i + 8)) / Math.min(8, s.length - i) < GAP_FIT);
+      if (bad < 0) break;
+      // hraje se od pozice kousek před místem, kde to přestalo sedět
+      const g = new (getChess(options))();
+      let first = 0;
+      while (first < bad - 8 && read[first].san) g.move(read[first++].san);
+      const part = l.slice(first, bad + GAP_LOOK), start = g.fen();
+      const tries = [], near = 10; // napřed jen kousek za mezeru, celý výhled jen pro tři nejlepší místa
+      for (let j = Math.max(0, bad - 4 - first); j <= Math.min(part.length - 4, bad + 6 - first); j++) tries.push({ j, v: sum(fitScores(insert(part.slice(0, bad + near - first), j), options, start)) });
+      tries.sort((x, y) => y.v - x.v).splice(3);
+      tries.forEach(t => { t.v = sum(fitScores(insert(part, t.j), options, start)); });
+      const best = tries.reduce((m, t) => (!m || t.v > m.v + 0.3 ? t : m), null);
+      if (!best || best.v < sum(fitScores(part, options, start)) + GAP_GAIN) break;
+      // za pravou mezerou sedí zápis hned; jinak je špatně přečtený některý dřívější tah a mezera by jen posunula zbytek
+      const after = fitScores(insert(part, best.j), options, start).slice(best.j + 1, best.j + 9);
+      if (sum(after) / after.length < GAP_AFTER) break;
+      gaps.push(first + best.j);
+      l = insert(l, first + best.j);
     }
     gaps.forEach(j => { list = insert(list, j); });
     return gaps.length ? renumber(list) : list;
@@ -616,7 +622,7 @@
     let lastMove = null;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
-      const moves = g.moves({ verbose: true });
+      const moves = legalMoves(ChessC, g.fen());
       const scored = scoreMoves(moves, cands[i]);
       // Pořadí pro ruční opravu: nejdřív tahy, na které sedí text, pak obvyklé tahy (i u prázdného políčka)
       const hw = hintW(i, moves);

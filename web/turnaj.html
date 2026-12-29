@@ -209,6 +209,7 @@ a { color: var(--accent); }
 <script src="scoresheet-reader.js"></script>
 <script src="signatures.js"></script>
 <script src="sheet-grid.js"></script>
+<script src="compute.js"></script>
 <script src="scoresheet-review.js"></script>
 <script>
 (function () {
@@ -443,7 +444,9 @@ a { color: var(--accent); }
   }
   const texts = g => sheetsOf(g).filter(x => x.s.alone).length; // kolik partiářů má i vlastní čtení
   const sheetsOf = g => allReads().filter(x => x.s.game === g);
-  function gameData(g) {
+  // run: výpočet pro otevřenou partii (front), nebo pro partie na pozadí (back), ať na ně uživatel nečeká
+  const front = ScoresheetCompute.create(), back = ScoresheetCompute.create();
+  async function gameData(g, run) {
     const list = sheetsOf(g).map(x => x.s), r = list.map(s => readOf(s)), a = r[0], b = r[1], official = games[g].result;
     const doubt = !!b && list.every(s => s.doubt), alone = doubt && list.every(s => s.alone) ? list.map(s => readOf(s, s.alone).plies) : null;
     const results = r.map(x => Scoresheet.normResult(x.headers.result)).filter(v => v !== '*');
@@ -453,17 +456,17 @@ a { color: var(--accent); }
       : { white: games[g].white, black: games[g].black, round: games[g].round };
     Object.assign(head, filled[g]);
     // společné čtení píše figury vždy česky
-    const notation = list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value, how = lang => ({ Chess, lang });
+    const notation = list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value;
     return { headers: Object.assign(head, { result: official !== '*' ? official : results[0] || '' }),
-      notation, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies, how(notation)) : a.plies, n: r.length,
-      second: alone && { plies: Scoresheet.mergeSheets(...alone, how($('notation').value)), notation: $('notation').value },
+      notation, plies: b ? await run('mergeSheets', a.plies, b.plies, notation) : a.plies, n: r.length,
+      second: alone && { plies: await run('mergeSheets', ...alone, $('notation').value), notation: $('notation').value },
       notes: doubt ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', doubt,
-      sheets: b ? Scoresheet.alignSheets(a.plies, b.plies, how(notation)) : [a.plies],
+      sheets: b ? await run('alignSheets', a.plies, b.plies, notation) : [a.plies],
       clash: !!b && Tournament.different(a.plies, b.plies),
       other: results.find(v => v !== (official !== '*' ? official : results[0])) || '' };
   }
   // Výsledek z kontroly tahů (ruční opravy i motor), jinak jen podle pravidel
-  const hidden = ScoresheetReview.create(document.createElement('div'), { czech: true });
+  const hidden = ScoresheetReview.create(document.createElement('div'), { run: back, czech: true });
   // Uloží výsledek partie; state jen když na ní někdo pracoval
   function remember(g, rev, d, state) {
     const st = rev.getStats();
@@ -478,30 +481,35 @@ a { color: var(--accent); }
     saveGame(g);
     if (g === open) openGame(g);
   }
-  // Jedna partie se počítá desetiny sekundy: po jedné na pozadí, ať stránka nezamrzne
+  const source = g => JSON.stringify([sheetsOf(g).map(x => [x.s.text, x.s.alone, x.s.pair]), filled[g], $('notation').value]); // z čeho se partie počítá
+  // Partie, které nemají výsledek: po jedné na pozadí
   let computing = false;
   async function compute() {
     if (computing) return;
     computing = true;
     for (let g; (g = games.findIndex((_, i) => done[i] === undefined)) >= 0;) {
-      if (sheetsOf(g).length) { const d = gameData(g); hidden.load(d, saved[g]); remember(g, hidden, d, saved[g]); } else done[g] = null;
+      if (sheetsOf(g).length) {
+        const from = source(g), state = saved[g], d = await gameData(g, back);
+        await hidden.load(d, state);
+        if (done[g] !== undefined || saved[g] !== state || source(g) !== from) continue; // mezitím se změnila
+        remember(g, hidden, d, state);
+      } else done[g] = null;
       if (rows[g] && rows[g].isConnected) { const tr = row(g); rows[g].replaceWith(tr); rows[g] = tr; }
       renderInfo();
-      await new Promise(ok => setTimeout(ok));
     }
     computing = false; renderGames();
     lookAgain();
   }
   // Druhá kontrola motorem i u partií, které nikdo neotevřel: po jedné na pozadí (asi 10 s na partii)
-  const second = ScoresheetReview.create(document.createElement('div'), { czech: true, engine: ChessEngine });
+  const second = ScoresheetReview.create(document.createElement('div'), { run: back, czech: true, engine: ChessEngine });
   const unlooked = () => done.reduce((n, d, g) => n + (d && !d.looked && g !== open ? 1 : 0), 0);
   let looking = false;
   async function lookAgain() {
     if (looking) return;
     looking = true;
     for (let g; (g = done.findIndex((d, i) => d && !d.looked && i !== open)) >= 0;) {
-      const was = done[g], state = saved[g], d = gameData(g);
-      second.load(d, state);
+      const was = done[g], state = saved[g], d = await gameData(g, back);
+      await second.load(d, state);
       await second.settled();
       if (done[g] !== was || saved[g] !== state || g === open) continue; // mezitím se změnila nebo ji někdo otevřel
       remember(g, second, d, state);
@@ -619,7 +627,7 @@ a { color: var(--accent); }
     if (key === looseKey) $('loose').replaceChildren(...rows, list.length > 20 ? 'a dalších ' + (list.length - 20) : '');
   }
 
-  let open = -1, openData = null;
+  let open = -1, opening = 0, openData = null;
   // Výřezy právě kontrolovaného tahu z obou partiářů; fotka, na které se tabulka nenašla, zůstane jen celá
   let selected = null, shots = [], cropKey = '';
   function renderCrops() {
@@ -634,7 +642,9 @@ a { color: var(--accent); }
     $('crops').replaceChildren(...kids);
     $('crops').hidden = !kids.length;
   }
-  const review = ScoresheetReview.create($('review'), { czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
+  // Oprava se uloží hned; výsledek se dopočítá v kontrole, nebo v compute(), když uživatel mezitím otevře jinou partii
+  function keep() { if (open >= 0) { saved[open] = review.getState(); done[open] = undefined; saveGame(open); $('downloadBtn').disabled = true; } }
+  const review = ScoresheetReview.create($('review'), { run: front, onEdit: keep, czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
   function title() {
     const h = review.getHeaders();
     $('hReview').textContent = 'Kontrola tahů: ' + (h.round ? h.round + ' ' : '') + (h.white || '?') + ' – ' + (h.black || '?');
@@ -644,6 +654,7 @@ a { color: var(--accent); }
   const doubtful = () => shown().filter(g => done[g] && (done[g].doubts || []).length);
   let walked = null, doubtKey = ''; // partie, které už procházení ukázalo
   function renderDoubts() {
+    if (open >= 0 && done[open] === undefined) return; // právě se přepočítává
     const list = doubtful().flatMap(g => done[g].doubts.map(d => ({ g, d }))), key = JSON.stringify(list.map(x => [label(x.g), x]));
     if (key === doubtKey) return;
     doubtKey = key;
@@ -669,16 +680,21 @@ a { color: var(--accent); }
   // doubt: pořadí podezřelého tahu, na kterém procházení začne
   async function openGame(g, scroll, doubt) {
     open = g;
-    shots = []; cropKey = '';
-    const d = gameData(g);
-    openData = d;
+    const my = ++opening;
     if (doubt == null) walked = null;
-    review.load(d, saved[g], { onlyDoubts: doubt != null, at: doubt });
+    review.clear(); // než se data připraví, nesmí oprava předchozí partie spadnout do téhle
+    shots = []; cropKey = '';
     $('result').classList.toggle('draw', !own);
-    title();
+    $('hReview').textContent = 'Kontrola tahů: ' + label(g);
     $('result').hidden = false;
     renderGames();
     if (scroll) $('result').scrollIntoView({ block: 'start' });
+    if (done.includes(undefined)) compute();
+    const d = await gameData(g, front);
+    if (open !== g || my !== opening) return;
+    openData = d;
+    review.load(d, saved[g], { onlyDoubts: doubt != null, at: doubt });
+    title();
     freeUrls('open');
     const kids = [], found = [];
     for (const x of sheetsOf(g)) {

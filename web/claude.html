@@ -129,6 +129,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="anthropic-sdk.js"></script>
 <script src="scoresheet-core.js"></script>
 <script src="scoresheet-reader.js"></script>
+<script src="compute.js"></script>
 <script src="scoresheet-review.js"></script>
 <script>
 (function () {
@@ -194,8 +195,8 @@ footer { color: var(--muted); font-size: 12px; }
   $('pickFiles').onclick = () => $('fileInput').click();
   ['cameraInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; }));
 
-  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn });
-  function updatePgn() { $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
+  const review = ScoresheetReview.create($('review'), { czech: true, onEdit: () => { $('pgnCard').inert = true; }, onChange: updatePgn });
+  function updatePgn() { $('pgnCard').inert = false; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
@@ -211,7 +212,7 @@ footer { color: var(--muted); font-size: 12px; }
     status(last, 'busy');
     try {
       const r = await ScoresheetReader.read({ apiKey, files, signal: controller.signal, onProgress: t => { last = t; status(t, 'busy'); } });
-      review.load(r.data);
+      await review.load(r.data);
       const photos = $('photos'); photos.textContent = '';
       files.filter(f => f.kind === 'image').forEach((f, i) => { const img = document.createElement('img'); img.src = f.preview; img.alt = 'Partiář, strana ' + (i + 1); photos.append(img); });
       $('photosCard').hidden = !photos.childElementCount;

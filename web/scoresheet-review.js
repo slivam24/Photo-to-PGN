@@ -3,7 +3,7 @@
  *
  * Zobrazí hlavičku a tahy, nejisté tahy zvýrazní a po klepnutí na tah nabídne
  * pozici před tahem, co je na papíře, a legální tahy k výběru. Každá oprava
- * znovu přepočítá zbytek partie (scoresheet-core.js).
+ * znovu přepočítá zbytek partie (scoresheet-core.js, na pozadí přes compute.js).
  *
  * Používá barvy z CSS proměnných hostitelské stránky (--bg, --surface, --fg, --muted,
  * --line, --accent, --accent-fg, --accent-soft, --warn, --font-mono).
@@ -74,6 +74,13 @@
 .ss-btn { font: inherit; font-weight: 500; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 38px; }
 .ss-btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .ss-btn:disabled { opacity: .45; cursor: default; }
+/* Přepočet: ukáže se, až když trvá déle než okamžik */
+.ss[inert] { opacity: .5; transition: opacity .2s .25s; }
+.ss-wait { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font-size: 15px; white-space: nowrap; animation: ss-show 0s .25s both; }
+.ss-wait i { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -3px; margin-right: 8px; }
+@media (prefers-reduced-motion: no-preference) { .ss-wait i { animation: ss-spin 1s linear infinite; } }
+@keyframes ss-show { from { visibility: hidden; } to { visibility: visible; } }
+@keyframes ss-spin { to { transform: rotate(360deg); } }
 @media (max-width: 380px) { .ss-head { grid-template-columns: 1fr; } }
 `;
 
@@ -93,7 +100,7 @@
     return e;
   }
 
-  const evals = {}; // rozbor pozic motorem, společný všem kontrolám na stránce
+  const evals = root.ScoresheetCompute.evals;
 
   let cssAdded = false;
   function addCss() {
@@ -104,13 +111,15 @@
 
   /**
    * Vytvoří kontrolu partiáře v daném prvku.
-   * options: { Chess, czech (zobrazit českou notaci), onChange(), onSelect(půltah) – vybraný půltah při kontrole }
+   * options: { Chess, czech (zobrazit českou notaci), onSelect(půltah) – vybraný půltah při kontrole, run – vlastní ScoresheetCompute,
+   *   onEdit() – uživatel něco změnil a partie se teprve přepočítává, onChange() – přepočítáno }
    */
   function create(container, options) {
     addCss();
     options = options || {};
     const Core = root.Scoresheet;
     const ChessC = options.Chess || root.Chess;
+    const run = options.run || root.ScoresheetCompute.create();
     let czech = !!options.czech;
     let data = null;      // odpověď od Clauda
     let plies = [];       // seřazené půltahy
@@ -128,50 +137,82 @@
     const show = san => (czech && san) ? san.replace(/[NBRQK]/g, c => CZ[c]) : (san || '');
 
     const langOf = n => (n && n !== 'unknown' && n !== 'figurine' ? n : null);
-    function recompute() {
-      res = Core.reconcile(plies, { Chess: ChessC, lang: langOf(data.notation), forced, evals, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
+    let turn = 0; // pořadí přepočtu, platí jen výsledek posledního
+    // Do konce výpočtu platí předchozí výsledek; vrátí false, když mezitím začal novější
+    async function recompute() {
+      const my = ++turn, lang = langOf(data.notation);
+      const r = await run('reconcile', plies, { lang, forced, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
+      if (my !== turn) return false;
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
-      Object.keys(forced).forEach(k => { if (!res.plies[k] || !res.plies[k].forced) delete forced[k]; });
-      analyse();
-      lookAgain();
+      Object.keys(forced).forEach(k => { if (!r.plies[k] || !r.plies[k].forced) delete forced[k]; });
+      const need = unknown(r), found = {};
+      // Druhá kontrola: když v partii není nic nejistého, vrátí podezřelé tahy, i ty už potvrzené (Scoresheet.secondLook)
+      if (!analysing && !need.length && r.plies.length && !r.plies.some((p, i) => !p.san || (p.flagged && !forced[i]))) {
+        const key = r.plies.map(p => p.san + p.written + p.also).join() + !!engine;
+        if (key !== lookKey) {
+          const l = await run('secondLook', r.plies, lang);
+          if (my !== turn) return false;
+          looked = l; lookKey = key;
+        }
+        Object.keys(looked).forEach(i => { if (rechecked[i] !== r.plies[i].san) found[i] = looked[i]; });
+      }
+      res = r; doubts = found;
+      if (need.length) analyse(need);
+      return true;
     }
 
-    // Druhá kontrola: když v partii není nic nejistého, vrátí podezřelé tahy, i ty už potvrzené (Scoresheet.secondLook)
-    let doubts = {};      // { index: důvod }
+    // Úprava od uživatele nebo nová partie: po dobu výpočtu nejde zadávat a točí se kolečko, pak after()
+    let job = null;
+    async function start(work, after) {
+      const p = job = work();
+      showWait();
+      let ok = false;
+      try { ok = await p; } finally { if (job === p) { job = null; if (!ok) render(); } else ok = false; }
+      if (ok) after();
+      return ok;
+    }
+    function edit(work, after) {
+      const p = start(work, () => { if (after) after(); render(); changed(); });
+      if (options.onEdit) options.onEdit();
+      return p;
+    }
+    function showWait() {
+      const w = container.querySelector('.ss');
+      if (w) w.inert = true;
+      if (!container.querySelector('.ss-wait')) container.append(el('p', { class: 'ss-wait', role: 'status' }, [el('i'), 'Přepočítávám…']));
+    }
+
+    let doubts = {};      // podezřelé tahy { index: důvod }
     let rechecked = {};   // podezřelé tahy, které uživatel potvrdil nebo opravil { index: SAN }, znovu se nevrací
     let lookKey = '', looked = {};
-    function lookAgain() {
-      doubts = {};
-      if (analysing || !res.plies.length || res.plies.some((p, i) => !p.san || (p.flagged && !forced[i]))) return;
-      const key = res.plies.map(p => p.san + p.written + p.also).join() + !!engine;
-      if (key !== lookKey) { looked = Core.secondLook(res.plies, evals, { Chess: ChessC, lang: langOf(data.notation) }); lookKey = key; }
-      Object.keys(looked).forEach(i => { if (rechecked[i] !== res.plies[i].san) doubts[i] = looked[i]; });
-    }
 
     // Šachový motor (options.engine(fens) -> Promise<{ pozice: { tah UCI: centipěšce } }>): na pozadí rozebere
     // pozice přečtené varianty a přepočítá; nová varianta má nové pozice, dokud se neustálí
     let engine = options.engine || null, analysing = false, work = null;
-    function analyse() {
-      if (!engine || analysing) return;
+    function unknown(r) { // pozice varianty, které motor ještě nerozebral
       const g = new ChessC(), need = [];
-      for (const p of res.plies) {
+      if (engine && !analysing) for (const p of r.plies) {
         if (!(Core.fenKey(g.fen()) in evals)) need.push(g.fen()); // i pozice tahu, u kterého se přepis zastavil
         if (!p.san || !g.move(p.san)) break;
       }
-      if (!need.length) return;
+      return need;
+    }
+    function analyse(need) {
       analysing = true;
       const finished = firstProblem(-1) < 0;
       work = engine(need).then(found => {
         need.forEach(f => { const k = Core.fenKey(f); evals[k] = found[k] || {}; });
+      }, () => { engine = null; }).then(async () => {
         analysing = false;
-        recompute();
+        while (job) await job.catch(() => {}); // úprava uživatele má přednost
+        if (!res || !await recompute()) return; // otevírá se jiná partie, nebo mezitím uživatel něco změnil
         if (finished && firstProblem(-1) >= 0) cur = firstProblem(-1); // partie už byla projitá: rovnou na podezřelý tah
         if (res.stoppedAt >= 0 && res.stoppedAt < cur) cur = res.stoppedAt; // vybraný tah už není dosažitelný: na tah, kde se přepis zastavil
         render(); changed();
-      }, () => { analysing = false; engine = null; lookAgain(); render(); changed(); });
+      });
     }
-    // Až motor dopočítá
-    async function settled() { while (analysing) await work; }
+    // Až bude všechno spočítané, i motor
+    async function settled() { for (let w; w !== work || job;) { w = work; await w; await job; } }
     function changed() { if (options.onChange) options.onChange(); }
 
     function firstProblem(from) {
@@ -187,6 +228,7 @@
 
     // saved (nepovinné): dřívější ruční práce z getState(); mode { onlyDoubts: projít jen nejisté a podezřelé tahy, at: na kterém tahu začít }
     function load(readData, saved, mode) {
+      clear();
       data = readData;
       headers = Object.assign({ white: '', black: '', event: '', site: '', date: '', round: '', result: '' }, data.headers || {});
       headers.result = Core.normResult(headers.result);
@@ -194,33 +236,43 @@
       onlyDoubts = !!(mode && mode.onlyDoubts); skipped = {};
       // Práce uložená před hledáním vynechaných tahů počítá pořadí bez mezer
       gaps = saved ? !!saved.gaps : true;
-      layout();
       tail = null; lookKey = '';
       forced = saved ? Object.assign({}, saved.forced) : {};
       rechecked = Object.assign({}, saved && saved.rechecked);
-      if (saved) {
-        Object.assign(headers, saved.headers || { result: saved.result }); // starší uložená práce má jen výsledek
-        if (saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
-      }
-      recompute();
-      cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : firstProblem(-1);
-      render();
+      if (saved) Object.assign(headers, saved.headers || { result: saved.result }); // starší uložená práce má jen výsledek
+      return start(async () => {
+        if (!await layout()) return false;
+        if (saved && saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
+        return recompute();
+      }, () => {
+        cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : firstProblem(-1);
+        render();
+      });
+    }
+    // Zahodí zobrazenou partii i její rozdělaný přepočet
+    function clear() {
+      turn++; job = null; res = null; doubts = {}; cur = -1;
+      if (options.onSelect) options.onSelect(null);
+      container.textContent = ''; showWait();
     }
 
     // Půltahy podle zápisu; tam, kde na papíře chybí tah, prázdné políčko k doplnění (Scoresheet.fillGaps)
     let gaps = true, secondPlies = [];
-    function layout() {
-      plies = Core.orderPlies(data.plies || []);
-      plies = gaps ? Core.fillGaps(plies, { Chess: ChessC, lang: langOf(data.notation) }) : plies.map((p, i) => Object.assign({}, p, { from: i }));
+    async function layout() {
+      const my = turn, read = Core.orderPlies(data.plies || []);
+      const list = gaps ? await run('fillGaps', read, langOf(data.notation)) : read;
+      if (my !== turn) return false;
+      plies = gaps ? list.slice() : list.map((p, i) => Object.assign({}, p, { from: i }));
       const other = data.second && data.second.plies;
       secondPlies = other ? plies.map(p => other[p.from] || Object.assign({}, p, { written: '', also: [], alternatives: [] })) : [];
+      return true;
     }
     // Žádný tah tu nechybí: zpět k pořadí na papíře, volby před první mezerou platí dál
     function noGaps() {
       const first = plies.findIndex(p => p.gap);
       gaps = false; tail = null;
       Object.keys(forced).forEach(k => { if (+k >= first) delete forced[k]; });
-      layout(); recompute(); cur = Math.max(0, firstProblem(first - 1)); render(); changed();
+      edit(async () => await layout() && recompute(), () => { cur = Math.max(0, firstProblem(first - 1)); });
     }
 
     // Konec partie u tahu i: zápis za ním (tahy navíc, výsledek, poznámky) se odloží a jde vrátit
@@ -228,16 +280,14 @@
     function endAfter(i) {
       if (i == null) { plies = plies.concat(tail || []); tail = null; }
       else { tail = plies.slice(i + 1).concat(tail || []); plies = plies.slice(0, i + 1); Object.keys(forced).forEach(k => { if (+k > i) delete forced[k]; }); }
-      recompute(); render(); changed();
+      edit(recompute);
     }
 
     function setForced(i, san) {
       if (san) forced[i] = san; else { delete forced[i]; delete rechecked[i]; }
       if (san && doubts[i]) rechecked[i] = san;
       // ruční volby za opraveným tahem, které už nejsou legální, se zahodí v reconcile (spadne na čtení)
-      recompute();
-      render();
-      changed();
+      return edit(recompute);
     }
 
     // Tahy přečtené Claudem z výřezu fotky: doplní se jako jeho čtení, ruční potvrzení zůstává na uživateli
@@ -248,10 +298,7 @@
         while (plies.length <= i) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
         plies[i] = Object.assign({}, plies[i], { san: r.san, claudeConfidence: r.confidence || 'low' });
       });
-      recompute();
-      if (res.stoppedAt >= 0) cur = res.stoppedAt;
-      render();
-      changed();
+      return edit(recompute, () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
     }
 
     function stats(from) {
@@ -340,7 +387,7 @@
 
       // Potvrzení hned pod přečteným textem: na telefonu je vidět spolu s výřezem fotky, bez posouvání pod šachovnici
       const acts = el('div', { class: 'ss-acts' });
-      if (p.san && (!forced[cur] || doubts[cur])) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => { setForced(cur, p.san); goNext(); } }, [doubts[cur] ? 'Platí ' + show(p.san) : 'Tah je správně']));
+      if (p.san && (!forced[cur] || doubts[cur])) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => pick(p.san) }, [doubts[cur] ? 'Platí ' + show(p.san) : 'Tah je správně']));
       if (other(doubts[cur])) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => pick(other(doubts[cur])) }, ['Platí ' + show(other(doubts[cur]))]));
       if (plies[cur].gap) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: noGaps }, ['Žádný tah tu nechybí']));
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
@@ -381,9 +428,9 @@
 
     // Volba tahu: potvrdit a rovnou přejít na další tah k ověření
     let picks = [];
-    function pick(san) { setForced(cur, san); goNext(); }
+    async function pick(san) { if (await setForced(cur, san)) goNext(); }
     if (typeof document !== 'undefined') document.addEventListener('keydown', e => {
-      if (!res || cur < 0 || e.ctrlKey || e.metaKey || e.altKey || !container.isConnected || !container.offsetParent) return;
+      if (!res || job || cur < 0 || e.ctrlKey || e.metaKey || e.altKey || !container.isConnected || !container.offsetParent) return;
       if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
       const n = +e.key;
       if ((n || e.key === 'Enter') && stale(e)) return;
@@ -396,7 +443,7 @@
 
     // Vybrat půltah (index); tahy za místem, kde se přepis zastavil, vybrat nejde
     function select(i) {
-      if (!res || i < 0 || i >= res.plies.length || i === cur || (res.stoppedAt >= 0 && i > res.stoppedAt)) return false;
+      if (!res || job || i < 0 || i >= res.plies.length || i === cur || (res.stoppedAt >= 0 && i > res.stoppedAt)) return false;
       cur = i; render(); scrollToCur();
       return true;
     }
@@ -416,7 +463,7 @@
       if (d && d.scrollIntoView) d.scrollIntoView({ block: d.offsetHeight > window.innerHeight ? 'start' : 'nearest' });
     }
 
-    // Přepočet stránku na chvíli zastaví a motor ji překreslí sám: klik nebo klávesa z té doby mířily na starou
+    // Stránka se může zaseknout a motor ji překreslí sám: klik nebo klávesa z té doby mířily na starou
     // obrazovku a zapsaly by jiný tah, proto se zahodí (timeStamp = kdy uživatel klikl, ne kdy se klik zpracoval)
     let drawn = -1000;
     const stale = e => e.isTrusted && e.timeStamp < drawn + 300;
@@ -428,6 +475,7 @@
       const HEAD_INPUTS = '.ss-head input, .ss-head select', act = document.activeElement;
       const typing = [...container.querySelectorAll(HEAD_INPUTS)].indexOf(act), caret = typing >= 0 && act.selectionStart;
       container.textContent = '';
+      if (job) showWait();
       if (!res) return;
       const wrap = el('div', { class: 'ss' });
       const s = stats();
@@ -487,6 +535,7 @@
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
       ]));
       container.append(wrap);
+      if (job) showWait(); // překreslení uprostřed přepočtu
       drawn = performance.now();
       if (typing >= 0) {
         const f = container.querySelectorAll(HEAD_INPUTS)[typing];
@@ -533,7 +582,7 @@
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, busy: () => analysing };
+    return { load, clear, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, busy: () => analysing };
   }
 
   root.ScoresheetReview = { create };

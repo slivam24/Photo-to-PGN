@@ -118,6 +118,7 @@ await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
 // tah je buď mezi návrhy (tlačítka), nebo v nabídce Jiný tah
 if (await page.$('.ss-detail select option[value="Nfd7"]')) await page.selectOption('.ss-detail select', 'Nfd7');
 else await page.click('.ss-detail .ss-opt:has-text("fd7")');
+await page.waitForSelector('.ss-wait', { state: 'detached' });
 pgn = await page.inputValue('#pgnOut');
 check(pgn.includes('Nfd7'), 'ruční oprava se promítne do PGN');
 
@@ -144,7 +145,7 @@ await page.evaluate(() => {
 });
 await page.evaluate(() => druha.settled());
 const suspect = () => page.locator('#druha .ss-detail p:has-text("Podezřelý tah")').count();
-const confirm = async () => { await page.waitForTimeout(350); await page.click('#druha .ss-btn.primary'); };
+const confirm = async () => { await page.waitForTimeout(350); await page.click('#druha .ss-btn.primary'); await page.evaluate(() => druha.settled()); };
 check((await page.evaluate(() => druha.getStats())).flagged === 1, 'dokud je v partii nejistý tah, druhá kontrola čeká');
 for (let i = 0; i < 12; i++) { if (await suspect()) break; await confirm(); }
 check(await suspect() === 1 && /^Tah 4\. bílý/.test(await page.textContent('#druha h4')), 'po projití partie se vrátí podezřelý tah: ' + await page.textContent('#druha h4'));

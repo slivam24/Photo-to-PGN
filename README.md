@@ -132,6 +132,7 @@ node scripts/e2e-mock.mjs
 | `web/tournament.js` | turnaj: přiřazení partiářů k partiím, doplnění tahů do PGN |
 | `web/sheet-grid.js` | najde na fotce tabulku tahů, vyřízne řádek kontrolovaného tahu a složí výřezy pro společné čtení |
 | `web/signatures.js` | schování podpisů na fotce, rozdělení dvou partiářů |
+| `web/compute.js` | skládání partie na pozadí (worker), aby stránka při přepočtu nezamrzla |
 | `web/engine.js` | šachový motor Stockfish ve workeru |
 | `web/transcript.js` | zadání pro vlastní model a čtení jeho odpovědi |
 | `testdata/` | správné partie k testovacím fotkám (fotky jen lokálně) |

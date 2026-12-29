@@ -307,6 +307,27 @@ await settled();
 check(/rozcházejí/.test((await rows())[0]) && await page.isDisabled('#readBtn'), 'nejistota přežije znovunačtení a nic se nečte znovu');
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 check((await rows()).length === 2 && (await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'dvě různé partie na jedné fotce se rozdělí: ' + (await rows()).join(' | '));
+// Pomalý přepočet: kolečko, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
+await page.click('#games tr:nth-child(1) button');
+await page.waitForSelector('#review .ss-detail');
+await page.waitForFunction(() => !/Šachový motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+await page.evaluate(() => {
+  const post = Worker.prototype.postMessage;
+  Worker.prototype.postMessage = function (m) { if (m.job === 'reconcile') setTimeout(() => post.call(this, m), 1500); else post.call(this, m); };
+  window.fast = () => { Worker.prototype.postMessage = post; };
+});
+await page.waitForTimeout(350); await page.click('text=Tah je správně');
+await page.waitForSelector('.ss-wait', { state: 'visible' });
+check(/Přepočítávám/.test(await page.textContent('.ss-wait')) && await page.evaluate(() => document.querySelector('#review .ss').inert) && await page.isDisabled('#downloadBtn'), 'při přepočtu se točí kolečko a nejde zadávat');
+await page.screenshot({ path: join(outDir, 'turnaj-prepocet.png') });
+await page.click('#games tr:nth-child(2) button');
+await page.waitForFunction(() => /Řeháček/.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-detail'));
+check(!await page.locator('.ss-mv.ok').count(), 'oprava nepřeskočí do jiné partie');
+await page.evaluate(() => fast());
+await settled();
+await page.click('#games tr:nth-child(1) button');
+await page.waitForFunction(() => /Jansa/i.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-detail'));
+check(await page.locator('.ss-mv.ok').count() === 1 && await page.isEnabled('#downloadBtn'), 'oprava zůstala u své partie');
 await joint('');
 check(await page.isHidden('#tableNote'), 'u fotky s tabulkou se nic neradí');
 check(pairs.length === 1 && shared.length === 2 && (await rows())[0].startsWith('bez nejistot, 33'), 'když společné čtení selže, přečte se každý zvlášť: ' + (await rows()).join(' | '));
@@ -323,11 +344,12 @@ await page.click('#doubtBtn');
 await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2);
 check(/^Tah 4\. bílý/.test(await page.textContent('#review h4')) && /Platí Dh3/.test(await page.textContent('#review .ss-acts')), 'procházení začne na podezřelém tahu, vidět jsou výřezy z obou partiářů');
 await page.screenshot({ path: join(outDir, 'turnaj-podezrele.png'), fullPage: true });
-for (const _ of found) { await page.waitForTimeout(350); await decide('Nevím'); }
+const calm = async () => { await page.waitForSelector('.ss-wait', { state: 'detached' }); await page.waitForTimeout(350); }; // klik hned po překreslení se zahazuje
+for (const _ of found) { await calm(); await decide('Nevím'); }
 await page.waitForFunction(() => document.querySelector('#result').hidden);
 check((await doubts()).length === found.length, 'nerozhodnuté tahy v přehledu zůstanou');
 await page.click('#doubtBtn');
-for (const _ of found) { await page.waitForTimeout(350); await page.click('#review .ss-acts .primary'); }
+for (const _ of found) { await calm(); await page.click('#review .ss-acts .primary'); }
 await page.waitForFunction(() => document.querySelector('#result').hidden && document.querySelector('#doubtBtn').disabled);
 check(!(await doubts()).length && /nezbývá/.test(await page.textContent('#doubtStatus')), 'po rozhodnutí z přehledu zmizí');
 check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'přehled nepřetéká');

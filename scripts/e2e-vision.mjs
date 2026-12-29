@@ -76,8 +76,14 @@ check(typeof r.request.body.vision === 'string' && r.request.body.vision.length 
 check(sans(r.pgn).join(' ') === read1.join(' '), 'stejné tahy jako s vlastním klíčem');
 
 // Výsledek partie tlačítkem: partii ukončit po 3. tahu černého, u posledního tahu se ukážou tlačítka
+// motor po dopočítání může vybrat jiný tah a klik hned po překreslení se zahazuje
+const calm = async () => { await r.page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 }); await r.page.waitForTimeout(350); };
+await calm();
 await r.page.click('.ss-mv[aria-label^="3. černý"]');
+await calm();
 await r.page.click('text=Partie skončila tímto tahem');
+await calm();
+if (!await r.page.locator('.ss-result').count()) { await r.page.click('.ss-mv[aria-label^="3. černý"]'); await calm(); }
 await r.page.click('.ss-result button:has-text("1-0")');
 check((await r.page.inputValue('#pgnOut')).trim().endsWith('1-0'), 'výsledek 1-0 tlačítkem');
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
