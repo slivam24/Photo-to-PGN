@@ -236,7 +236,10 @@
   // Pro suspicious(): zaměnitelné znaky cílového pole a o kolik musí podobný tah sedět s pokračováním líp (měřeno na 1.–4. kole srpnového turnaje)
   const LOOKALIKE = new Set(['27', '17', '14', '45', '49', '35', '56', '38', '68', 'ag', 'ce', 'bh', 'ef', 'cf', 'ad', 'dg', 'eg', 'af', 'ac', 'ae', 'fh', 'gh']);
   const FOLLOW_GAIN = 0.7, FOLLOW_STOP = Math.log(0.35);
-  const follow = x => Math.log(Math.max(0.1, x.s)); // jak zápis dalšího tahu sedí
+  const follow = x => Math.log(Math.max(0.1, x.s)) - (x.empty ? NO_CAPTURE : 0); // jak zápis dalšího tahu sedí
+  const TWIN_BACK = 40, NO_CAPTURE = 1; // jak daleko zpátky hledat druhou stejnou figuru; cena braní, které nemá co vzít
+  // Zbytek partie musí s druhou figurou sedět skoro přesně (100 partií: správný výběr −0,1, sedm chybných −1,8 a hůř)
+  const TWIN_FIT = -1;
   const followCache = new Map(); // tatáž partie se počítá na pozadí, po otevření i po každé opravě
 
   // Legální tahy a pozice po tahu se při každé opravě počítají znovu pro tytéž pozice; chess.js je na to pomalý.
@@ -585,9 +588,13 @@
     const ocrList = list.some(p => p.ocr);
     const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
+    // na papíře je braní figurou, ale tah nic nebere
+    const emptyCapture = (i, m) => list[i].trusted && !m.captured && (list[i].sheets || [list[i]]).some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''));
+
     // Nejpravděpodobnější cesta půltahy from..to-1 z pozice fen, před kterou se hrálo last0.
+    // twins: braní, které nemá co vzít, cestu zhorší; jen při hledání druhé figury, jinak rozhoduje zápis (hráč se mohl splést)
     // floor: jakmile žádná cesta nemůže mít součet follow() aspoň takový, vrátí null
-    function trace(fen, last0, from, to, evals, floor) {
+    function trace(fen, last0, from, to, evals, floor, twins) {
       let beams = [{ fen, logp: 0, q: 0, path: [] }];
       let done = [];
       for (let i = from; i < to; i++) {
@@ -619,7 +626,8 @@
           if (!scored.length) { done.push(b); continue; }
           const pmax = Math.max(...scored.map(x => x.p || 1));
           for (const x of scored) {
-            next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s * ((x.p || 1) / pmax)), q: b.q + follow(x), path: b.path.concat([{ san: x.m.san, s: x.s, m: x.m }]) });
+            x.empty = twins && emptyCapture(i, x.m);
+            next.push({ fen: fenAfter(ChessC, b.fen, x.m.san), logp: b.logp + Math.log(x.s * ((x.p || 1) / pmax)) - (x.empty ? NO_CAPTURE : 0), q: b.q + follow(x), path: b.path.concat([{ san: x.m.san, s: x.s, m: x.m, empty: x.empty }]) });
           }
         }
         if (!next.length) break;
@@ -636,9 +644,38 @@
       done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
       return done[0].path;
     }
+    /**
+     * Na stejné pole mohly dvě stejné figury a na papíře (nebo ve čtení) je ta špatná: pozná se to až později, když braní nemá co vzít
+     * nebo se přepis zastaví. Vrátí se proto zpátky, zkusí druhou figuru, a když s ní zbytek sedí skoro přesně a výrazně líp, vybere ji (twin: ukáže se ke kontrole).
+     */
+    function fixTwins(path) {
+      const last = list.length;
+      for (let t = 0; t <= path.length && t < last; t++) {
+        if (t < path.length && (forced[t] || !emptyCapture(t, path[t].m))) continue;
+        const to = Math.min(last, t + 21), from = Math.max(0, t - TWIN_BACK);
+        const fens = [options.start || START_FEN];
+        for (let i = 0; i < t; i++) fens.push(fenAfter(ChessC, fens[i], path[i].san));
+        const fits = (p, at) => { let q = 0; for (let k = at; k < to; k++) q += p[k - at] ? follow({ s: p[k - at].s, empty: emptyCapture(k, p[k - at].m) }) : FOLLOW_STOP; return q; };
+        let found = null;
+        for (let i = t - 1; i >= from; i--) {
+          const m = path[i].m;
+          if (forced[i] || m.piece === 'p') continue;
+          for (const v of legalMoves(ChessC, fens[i])) {
+            if (v.san === m.san || v.piece !== m.piece || v.to !== m.to) continue;
+            const now = fits(path.slice(i + 1), i + 1), rest = trace(fenAfter(ChessC, fens[i], v.san), v, i + 1, to, options.evals, Math.max(now + FOLLOW_GAIN, TWIN_FIT), true);
+            const fit = rest ? fits(rest, i + 1) : -Infinity, gain = fit >= TWIN_FIT ? fit - now : 0;
+            if (gain >= FOLLOW_GAIN && (!found || gain > found.gain)) found = { i, v, gain };
+          }
+        }
+        if (!found) continue;
+        const { i, v } = found, s = scoreMoves(legalMoves(ChessC, fens[i]), cands[i]).find(x => x.m.san === v.san).s;
+        path = path.slice(0, i).concat({ san: v.san, s, m: v, twin: true }, trace(fenAfter(ChessC, fens[i], v.san), v, i + 1, last, options.evals, undefined, true));
+      }
+      return path;
+    }
     // po kouscích (budget): cesta je pro všechny kousky stejná, dokud se nezmění zápis, opravy nebo rozbor motoru
     const same = options.budget && JSON.stringify([lang, forced, list, Object.keys(options.evals || {}).length]);
-    const best = { path: same && same === lastTrace.key ? lastTrace.path : trace(options.start || START_FEN, null, 0, list.length, options.evals) };
+    const best = { path: same && same === lastTrace.key ? lastTrace.path : (options.quick || !list.some(p => p.trusted) ? p => p : fixTwins)(trace(options.start || START_FEN, null, 0, list.length, options.evals)) };
     if (same) lastTrace = { key: same, path: best.path };
 
     /**
@@ -647,7 +684,7 @@
      */
     const deadline = options.budget ? Date.now() + options.budget : Infinity;
     function suspicious(i, fen, m, moves) {
-      if (!m.captured && (list[i].sheets || [list[i]]).some(x => /[KQRBNDVSJ].*[x:]/.test(x.written || ''))) return true;
+      if (emptyCapture(i, m)) return true;
       const similar = moves.filter(v => {
         if (v.san === m.san || v.piece !== m.piece) return false;
         if (v.to === m.to) return v.piece !== 'p' || v.san.length === m.san.length;
@@ -708,6 +745,7 @@
         }
         else item.flagged = !item.forced && (chosen.s < 0.9 || margin < 0.08 || p.confidence === 'low' || p.confidence === 'medium' || !!p.missing ||
           (p.san && normalizeWritten(p.san, 'english')[0] !== moveKeys(moves.find(m => m.san === chosen.san))[0][0]));
+        if (chosen.twin && !item.forced) item.flagged = true;
         if (!options.quick && !item.flagged && !item.forced && p.trusted) {
           const doubt = suspicious(i, g.fen(), chosen.m, moves);
           item.flagged = !!doubt || (!p.sheets && betterSlip(options.evals, g.fen(), chosen.m, moves));

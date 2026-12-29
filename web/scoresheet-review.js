@@ -81,6 +81,19 @@
 @media (prefers-reduced-motion: no-preference) { .ss-wait i { animation: ss-spin 1s linear infinite; } }
 @keyframes ss-show { from { visibility: hidden; } to { visibility: visible; } }
 @keyframes ss-spin { to { transform: rotate(360deg); } }
+.ss-board .own { touch-action: none; }
+.ss-board .drag { position: relative; z-index: 1; background-color: transparent; box-shadow: none; pointer-events: none; }
+/* Úzký displej: fotky partiáře se tlačítkem vysunou do horní poloviny obrazovky, šachovnice zůstane vidět pod nimi */
+.ss-peek { display: none; }
+@media (max-width: 899px) {
+  .ss-peek { display: block; position: fixed; right: 12px; bottom: 12px; z-index: 11; font: inherit; font-weight: 600; min-height: 48px; padding: 10px 18px; border: 1px solid var(--accent-fg); border-radius: 24px; background: var(--accent); color: var(--accent-fg); box-shadow: 0 2px 10px rgba(0,0,0,.35); cursor: pointer; }
+  [hidden] + .ss-peek { display: none; }
+  .ss-sheet.open { position: fixed; inset: 0 0 auto; z-index: 10; height: 45svh; overflow: auto; overscroll-behavior: contain; margin: 0; padding: 8px; border-radius: 0 0 10px 10px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+  .ss-sheet.open + .ss-peek { inset: 4px 4px auto auto; width: 44px; min-height: 44px; padding: 0; }
+  :root:has(.ss-sheet.open) .ss-end { display: none; } /* ať se pod partiář vejde potvrzení i šachovnice */
+  .ss-sheet.open summary { display: none; }
+  :root:has(.ss-sheet.open) { scroll-padding-top: calc(45svh + 8px); }
+}
 @media (max-width: 380px) { .ss-head { grid-template-columns: 1fr; } }
 `;
 
@@ -112,6 +125,7 @@
   /**
    * Vytvoří kontrolu partiáře v daném prvku.
    * options: { Chess, czech (zobrazit českou notaci), onSelect(půltah) – vybraný půltah při kontrole, run – vlastní ScoresheetCompute,
+   *   sheet – prvek s fotkami partiáře (<details>), který na úzkém displeji vysune tlačítko, onPeek() – vysunul se,
    *   onEdit() – uživatel něco změnil a partie se teprve přepočítává, onChange() – přepočítáno }
    */
   function create(container, options) {
@@ -133,6 +147,17 @@
     let onlyDoubts = false, skipped = {};
     const needsCheck = (p, i) => !p.san || (!!doubts[i] && !skipped[i]) || (!forced[i] && ((checkAll && !onlyDoubts) || p.flagged));
     let headers = {};
+
+    const sheet = options.sheet;
+    if (sheet) {
+      const peek = el('button', { class: 'ss-peek', type: 'button', 'aria-expanded': 'false', text: 'Partiář', onclick: () => {
+        const on = sheet.classList.toggle('open');
+        peek.textContent = on ? '✕' : 'Partiář'; peek.setAttribute('aria-label', on ? 'Schovat partiář' : 'Ukázat partiář'); peek.setAttribute('aria-expanded', String(on));
+        if (on) { sheet.open = true; sheet.scrollTop = 0; if (options.onPeek) options.onPeek(); }
+        scrollToCur();
+      } });
+      sheet.classList.add('ss-sheet'); sheet.after(peek);
+    }
 
     const show = san => (czech && san) ? san.replace(/[NBRQK]/g, c => CZ[c]) : (san || '');
 
@@ -336,11 +361,27 @@
     function renderBoard(fen, move, legal, onMove) {
       const b = el('div', { class: 'ss-board', 'aria-hidden': 'true' });
       const sel = boardSel && boardSel.cur === cur ? boardSel.square : null;
+      const play = (from, to) => {
+        const m = legal.filter(x => x.from === from && x.to === to);
+        if (m.length) { boardSel = null; onMove((m.find(x => x.promotion === 'q') || m[0]).san); } // shortcut: proměna vždy v dámu, jinou figuru vybrat v seznamu
+        return m.length > 0;
+      };
       const click = name => {
-        const m = sel && legal.filter(x => x.from === sel && x.to === name);
-        if (m && m.length) { boardSel = null; onMove((m.find(x => x.promotion === 'q') || m[0]).san); return; } // shortcut: proměna vždy v dámu, jinou figuru vybrat v seznamu
+        if (sel && play(sel, name)) return;
         boardSel = legal.some(x => x.from === name) && name !== sel ? { cur, square: name } : null;
         render();
+      };
+      // přetažení figury prstem nebo myší; puštění na jiné pole, kam táhnout nejde, nic neudělá
+      const drag = (d, name, e) => {
+        if (stale(e) || !e.isPrimary || e.button) return;
+        const move = v => { const x = v.clientX - e.clientX, y = v.clientY - e.clientY; if (Math.hypot(x, y) > 8) d.classList.add('drag'); d.style.transform = d.classList.contains('drag') ? 'translate(' + x + 'px,' + y + 'px)' : ''; };
+        const end = v => {
+          ['pointermove', 'pointerup', 'pointercancel'].forEach((t, k) => root.removeEventListener(t, k ? end : move));
+          const to = v.type === 'pointerup' && d.isConnected && d.classList.contains('drag') && document.elementFromPoint(v.clientX, v.clientY);
+          d.classList.remove('drag'); d.style.transform = '';
+          if (to && to.dataset.sq && b.contains(to) && to !== d) play(name, to.dataset.sq);
+        };
+        ['pointermove', 'pointerup', 'pointercancel'].forEach((t, k) => root.addEventListener(t, k ? end : move));
       };
       const rows = fen.split(' ')[0].split('/');
       rows.forEach((row, r) => {
@@ -358,7 +399,9 @@
         if (sel === name) cls += ' sel';
         if (sel && legal.some(x => x.from === sel && x.to === name)) cls += ' tgt';
         const d = el('div', { class: cls });
+        d.dataset.sq = name;
         if (legal) d.onclick = () => click(name);
+        if (legal && legal.some(x => x.from === name)) { d.classList.add('own'); d.onpointerdown = e => drag(d, name, e); }
         if (p) d.classList.add('p-' + (p === p.toUpperCase() ? 'w' : 'b') + p.toLowerCase());
         return d;
       }
@@ -413,7 +456,7 @@
       const nx = firstProblem(cur);
       if (onlyDoubts && doubts[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => { skipped[cur] = true; goNext(); } }, ['Nevím']));
       else acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, [checkAll && !onlyDoubts ? 'Přeskočit' : 'Další k ověření']));
-      if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
+      if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn ss-end', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
       if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
 
@@ -441,7 +484,7 @@
       // U posledního tahu výsledek jedním klepnutím (OCR velký ručně psaný výsledek často nepřečte)
       if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, ['Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
         el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(headers.result === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
-      box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (klik na figuru a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah, šipky přejdou na sousední tah. Tah vybereš i klepnutím do fotky partiáře. Po volbě se přejde na další tah k ověření.' }));
+      box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (přetáhni figuru, nebo klikni na ni a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah, šipky přejdou na sousední tah. Tah vybereš i klepnutím do fotky partiáře. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
 
@@ -478,6 +521,8 @@
     // Po přechodu na další tah držet na obrazovce šachovnici a návrhy (ne seznam tahů); když už jsou vidět, nic se neposune
     function scrollToCur() {
       const d = container.querySelector('.ss-detail');
+      // pod vysunutým partiářem začít potvrzením, ať se vejde i šachovnice
+      if (d && sheet && sheet.classList.contains('open') && getComputedStyle(sheet).position === 'fixed') { (d.querySelector('.ss-acts') || d).scrollIntoView({ block: 'start' }); const b = d.querySelector('.ss-board'); if (b) b.scrollIntoView({ block: 'nearest' }); return; }
       // vyšší než obrazovka (telefon): začátek s výřezem fotky a potvrzením
       if (d && d.scrollIntoView) d.scrollIntoView({ block: d.offsetHeight > window.innerHeight ? 'start' : 'nearest' });
     }

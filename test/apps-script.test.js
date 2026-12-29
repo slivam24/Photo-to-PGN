@@ -16,7 +16,7 @@ function load(props, reply = '{"responses":[{"fullTextAnnotation":{}}]}', code =
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => store[k] || null, setProperty: (k, v) => { store[k] = v; } }) },
     Utilities: { formatDate: () => '2026-12-17' },
     console: { error() {} },
-    UrlFetchApp: { fetch: (url, o) => { fetched.push({ url, o }); return { getResponseCode: () => code, getContentText: () => reply }; } }
+    UrlFetchApp: { fetch: (url, o) => { fetched.push({ url, o }); return { getResponseCode: () => code, getContentText: () => (typeof reply === 'function' ? reply(url) : reply) }; } }
   };
   const doPost = new Function(...Object.keys(g), src + '\nreturn doPost;')(...Object.values(g));
   const post = d => doPost({ postData: { contents: JSON.stringify(d) } }).text;
@@ -86,6 +86,24 @@ test('Apps Script: oba partiáře naráz, vlastní zadání, do limitu se počí
   assert.equal(JSON.parse(s.post({ pair: [img, img] })).error.code, 'limit'); // 199 + 2
   assert.equal(JSON.parse(s.post({ claude: img })).text, '1. e4 | e5');
   assert.equal(JSON.parse(s.post({ pair: [img, 'nesmysl'] })).error.code, 400);
-  assert.equal(s.post({ pair: Array(7).fill(img) }), 'chyba');
+  assert.equal(JSON.parse(s.post({ pair: Array(7).fill(img) })).error.code, 400);
   assert.equal(s.fetched.length, 2);
+});
+
+test('Apps Script: levnější čtení v dávce se odešle, počká a vyzvedne', () => {
+  const img = '/9j/' + 'A'.repeat(200), ok = { type: 'succeeded', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: '1. e4 | e5' }] } };
+  let state = 'in_progress';
+  const s = load({ CLAUDE_KEY: 'k', CLAUDE_COUNT: '2026-12-17|197' }, url => (/results$/.test(url) ? [{ custom_id: 'p1', result: ok }, { custom_id: 'p2-0', result: { type: 'expired' } }].map(x => JSON.stringify(x)).join('\n') + '\n' : JSON.stringify({ id: 'msgbatch_1', processing_status: state })));
+  assert.deepEqual(JSON.parse(s.post({ batch: [{ id: 'p1', pair: [img, img] }, { id: 'p2-0', claude: img, model: 'x' }] })), { batch: 'msgbatch_1' });
+  const { requests } = JSON.parse(s.fetched[0].o.payload), T = require('../web/transcript.js');
+  assert.deepEqual(requests.map(r => [r.custom_id, r.params.model, r.params.output_config.effort, r.params.messages[0].content.at(-1).text]), [['p1', 'claude-sonnet-5-6', 'low', T.PAIR_PROMPT], ['p2-0', 'claude-sonnet-5-6', 'medium', T.PROMPT]]);
+  assert.equal(JSON.parse(s.post({ batch: [{ id: 'p3', claude: img }] })).error.code, 'limit'); // 197 + 3 + 1
+  assert.deepEqual(JSON.parse(s.post({ batchResult: 'msgbatch_1' })), { waiting: true });
+  state = 'ended';
+  const { results } = JSON.parse(s.post({ batchResult: 'msgbatch_1' }));
+  assert.equal(results.p1.text, '1. e4 | e5');
+  assert.equal(results['p2-0'].error.code, 422);
+  const n = s.fetched.length;
+  for (const bad of [{ batch: [] }, { batch: [null] }, { batch: [{ id: 'p 1', claude: img }] }, { batch: [{ id: 'p1', claude: 'nesmysl' }] }, { batchResult: '../../models' }]) assert.equal(JSON.parse(s.post(bad)).error.code, 400);
+  assert.equal(s.fetched.length, n);
 });

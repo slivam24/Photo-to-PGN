@@ -134,6 +134,18 @@ a { color: var(--accent); }
     </div>
     <p class="status" id="readStatus" role="status"></p>
     <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a partie s oběma partiáři na jedné fotce stojí odhadem 0,05 USD bez daně, partiář vyfocený zvlášť 0,03 USD. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
+    <details id="batchBox">
+      <summary>Levnější čtení s čekáním</summary>
+      <div style="display:grid;gap:12px;margin-top:12px">
+        <p class="note">Stojí autora polovinu a čte stejně dobře, jen se na výsledek čeká: většinou do hodiny, nejdéle 24 hodin. Po odeslání můžeš stránku zavřít. Vrať se ve stejném prohlížeči a výsledek tady vyzvedni. Fotky zůstanou u Anthropic nejdéle 29 dní. S vlastním klíčem tohle čtení nejde.</p>
+        <div class="row">
+          <button class="btn" type="button" id="batchBtn"></button>
+          <button class="btn primary" type="button" id="batchGet" hidden></button>
+          <button class="btn" type="button" id="batchDrop" hidden>Nečekat na výsledek</button>
+        </div>
+        <p class="status" id="batchStatus" role="status"></p>
+      </div>
+    </details>
   </section>
 
   <section class="card" id="looseCard" aria-labelledby="hLoose" hidden>
@@ -224,7 +236,7 @@ a { color: var(--accent); }
   // Bez rozlosování: partie vznikají z partiářů, hlavička je v done[g].headers. Partie bez partiáře zůstane jen jako prázdné číslo.
   let own = true;
   const NO_DRAW = { white: '', black: '', round: '', result: '*' };
-  // photos: { id, name, blob, thumb, two, cut (0–1), ready, bad ([k] partiáře, na kterých se nenašla tabulka), unsure (možná otočená, uživatel ji neviděl), solo (společné čtení nejde), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
+  // photos: { id, name, blob, thumb, two, cut (0–1), ready, bad ([k] partiáře, na kterých se nenašla tabulka), unsure (možná otočená, uživatel ji neviděl), solo (společné čtení nejde), batch (id dávky, ve které fotka čeká na přečtení), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
   // pair: text je ze společného čtení obou partiářů; doubt: bylo nejisté, alone je pak čtení samotného partiáře
   // blob je do projití (ready) původní soubor jen v paměti; potom fotka se zakrytými podpisy, ta se ukládá a odesílá
   let photos = [];
@@ -300,7 +312,7 @@ a { color: var(--accent); }
     $('hideBtn').textContent = 'Schovat podpisy (zbývá ' + w + ')';
     $('photoList').replaceChildren(...photos.map((p, i) => {
       const read = p.sheets.filter(s => s.text).length, err = p.sheets.find(s => s.error);
-      const state = !p.ready ? 'podpisy neprojité' : err ? err.error : read ? 'přečteno' : p.unsure ? 'možná je otočená, klepni' : noTable(p) ? 'nevidím celou tabulku tahů (' + p.bad.map(k => ['vlevo', 'vpravo'][k]).join(' i ') + ')' : 'připraveno';
+      const state = !p.ready ? 'podpisy neprojité' : p.batch ? 'čeká na levnější čtení' : err ? err.error : read ? 'přečteno' : p.unsure ? 'možná je otočená, klepni' : noTable(p) ? 'nevidím celou tabulku tahů (' + p.bad.map(k => ['vlevo', 'vpravo'][k]).join(' i ') + ')' : 'připraveno';
       return el('button', { type: 'button', className: 'ph' + (p.ready ? '' : ' wait'), title: p.name, onclick: () => edit(i) },
         p.thumb ? el('img', { src: p.thumb, alt: '' }) : el('span', { className: 'none', textContent: 'schovat podpisy' }),
         el('b', { textContent: p.name }), el('small', { className: err || p.unsure || noTable(p) ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
@@ -342,8 +354,8 @@ a { color: var(--accent); }
       okText: waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo',
       onOk: async ({ rot, masks, two, cut }) => {
         const other = two !== p.two || (two && cut !== p.cut) || rot;
-        if (other && p.sheets.some(s => s.text) && !confirm('Fotka už je přečtená. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return false;
-        if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); }
+        if (other && (p.batch || p.sheets.some(s => s.text)) && !confirm('Fotka už je ' + (p.batch ? 'odeslaná ke čtení' : 'přečtená') + '. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return false;
+        if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); p.batch = ''; }
         try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
         renderPhotos();
         if (other) matchAll();
@@ -372,25 +384,52 @@ a { color: var(--accent); }
   $('apiKey').addEventListener('input', () => updateRead());
   let controller = null, sharedCount = 0, sharedKc = 0;
   // Co zbývá přečíst: { p } = oba partiáře z fotky naráz, { p, s, k } = jeden partiář
-  const todo = p => (p.two && !p.solo && p.sheets.every(s => !s.text) ? [{ p }] : p.sheets.map((s, k) => ({ p, s, k })).filter(x => !x.s.text || (x.s.doubt && !x.s.alone)));
+  const todo = p => (p.batch ? [] : p.two && !p.solo && p.sheets.every(s => !s.text) ? [{ p }] : p.sheets.map((s, k) => ({ p, s, k })).filter(x => !x.s.text || (x.s.doubt && !x.s.alone)));
   const unread = () => photos.filter(p => p.ready).flatMap(todo);
   const PAIR_KC = 1.2, SHEET_KC = 0.75; // cena čtení s DPH
+  const count = jobs => jobs.reduce((sum, x) => sum + (x.s ? 1 : 2), 0); // partiářů
   const price = jobs => jobs.reduce((sum, x) => sum + (x.s ? SHEET_KC : PAIR_KC), 0);
   function updateRead() {
-    const jobs = unread(), n = jobs.reduce((sum, x) => sum + (x.s ? 1 : 2), 0);
+    const jobs = unread(), n = count(jobs), wait = photos.filter(p => p.batch).length;
     $('readBtn').disabled = !n || !!controller;
     $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownKey() ? ', asi ' + (price(jobs) / 25).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(price(jobs)) + ' Kč)') : '');
     $('stopBtn').hidden = !controller;
+    $('batchBtn').disabled = !n || !!controller || !!ownKey();
+    $('batchBtn').textContent = 'Poslat k levnějšímu čtení' + (n ? ' (' + n + ', asi ' + Math.ceil(price(jobs) / 2) + ' Kč)' : '');
+    $('batchGet').hidden = $('batchDrop').hidden = !wait;
+    $('batchGet').disabled = $('batchDrop').disabled = !!controller;
+    $('batchGet').textContent = 'Vyzvednout výsledek (fotek: ' + wait + ')';
+    if (wait) $('batchBox').open = true;
   }
   // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
   const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
   // totéž zmenšené pro čtení
   const sheetImage = async (p, k) => ScoresheetReader.prepareFile(new File([await sheetBlob(p, k)], p.name, { type: 'image/jpeg' }));
+  // Zapíše přečtený text k partiáři; vrací, kolik partiářů přibylo
+  function useSheet(sheets, s, text) {
+    if (!Transcript.parse(text).plies.length) throw new Error('na fotce nejsou žádné tahy');
+    const fresh = s.text ? 0 : 1;
+    if (fresh) s.text = text; else s.alone = text;
+    s.error = '';
+    // na fotce jsou dvě různé partie: společné čtení je k ničemu
+    if (sheets.every(x => x.alone) && Tournament.different(...sheets.map(x => readOf(x, x.alone).plies))) sheets.forEach(x => Object.assign(x, { text: x.alone, alone: '', pair: false, doubt: false }));
+    return fresh;
+  }
+  // Totéž pro společné čtení; null = nejde, přečte se každý zvlášť
+  function usePair(p, sheets, pair) {
+    if (!pair) { p.solo = true; return 0; }
+    sheets.forEach((x, i) => Object.assign(x, { text: pair.texts[i], pair: true, doubt: pair.doubt, error: '' }));
+    return 2;
+  }
+  function tip(ok) {
+    sharedCount += ok; $('tipCard').hidden = false;
+    $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedKc) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.';
+  }
   $('readBtn').onclick = async () => {
     const apiKey = ownKey(), shared = !apiKey;
     saveKey();
     controller = new AbortController(); updateRead();
-    const queue = unread(), total = queue.reduce((sum, x) => sum + (x.s ? 1 : 2), 0), signal = controller.signal;
+    const queue = unread(), total = count(queue), signal = controller.signal;
     let ok = 0, running = 0, bad = 0, fatal = '', urgent = null; // null = na pokračování přes denní limit se ještě neptalo
     const progress = () => say('readStatus', 'Přečteno ' + ok + ' z ' + total + (bad ? ', nepovedlo se ' + bad : '') + '.' + (shared ? '' : ' Zatím ' + spent.toFixed(2) + ' USD.'));
     progress();
@@ -407,17 +446,13 @@ a { color: var(--accent); }
             const { data } = await image(k);
             const text = await paid(shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, image: data, urgent: !!urgent, signal }) }
               : await ScoresheetReader.readSheet({ apiKey, images: [data], prompt: Transcript.PROMPT, effort: 'medium', signal }), SHEET_KC);
-            if (!Transcript.parse(text).plies.length) throw new Error('na fotce nejsou žádné tahy');
-            if (s.text) s.alone = text; else { s.text = text; ok++; }
-            s.error = '';
-            // na fotce jsou dvě různé partie: společné čtení je k ničemu
-            if (sheets.every(x => x.alone) && Tournament.different(...sheets.map(x => readOf(x, x.alone).plies))) sheets.forEach(x => Object.assign(x, { text: x.alone, alone: '', pair: false, doubt: false }));
+            ok += useSheet(sheets, s, text);
           } else {
             const urls = [(await image(0)).preview, (await image(1)).preview];
             const pair = await ScoresheetReader.readPair(urls, async images => paid(shared ? { text: await ScoresheetReader.readShared({ url: SHARED_URL, pair: images, urgent: !!urgent, signal }) }
               : await ScoresheetReader.readSheet({ apiKey, images, prompt: Transcript.PAIR_PROMPT, effort: 'low', signal }), PAIR_KC));
             if (signal.aborted) break;
-            if (pair) { sheets.forEach((x, i) => Object.assign(x, { text: pair.texts[i], pair: true, doubt: pair.doubt, error: '' })); ok += 2; } else p.solo = true;
+            ok += usePair(p, sheets, pair);
             if (photos.includes(p) && p.sheets === sheets) queue.unshift(...todo(p)); // nejisté nebo nepovedené: ještě každý zvlášť
           }
         } catch (e) {
@@ -432,9 +467,82 @@ a { color: var(--accent); }
     }));
     controller = null; renderPhotos(); matchAll();
     say('readStatus', fatal || (signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + total + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod, klepni znovu na Přečíst)' : '') + '.' + (shared ? '' : ' Celkem ' + spent.toFixed(2) + ' USD.'), fatal || bad);
-    if (shared && ok) { sharedCount += ok; $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedKc) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.'; $('tipCard').hidden = false; }
+    if (shared && ok) tip(ok);
   };
   $('stopBtn').onclick = () => controller && controller.abort();
+
+  // Levnější čtení: Claude API dávky z cizí stránky nepovoluje, jdou proto jen přes Apps Script (klíčem autora)
+  const BATCH_CHARS = 15e6; // velikost jedné dávky v base64, ať ji Apps Script unese
+  $('batchBtn').onclick = async () => {
+    if (!await db) { say('batchStatus', 'Prohlížeč neumožňuje ukládání, výsledek by pak nešlo vyzvednout. Použij běžné čtení.', true); return; }
+    controller = new AbortController(); updateRead();
+    const signal = controller.signal, queue = unread(), total = count(queue);
+    let list = [], size = 0, sent = 0, urgent = false, error = '';
+    const send = async () => {
+      if (!list.length) return;
+      const ask = () => ScoresheetReader.callShared(SHARED_URL, { batch: list.map(x => x.body), urgent }); // bez signal: odeslaná dávka se platí, i když se na odpověď nečeká
+      let r;
+      try { r = await ask(); } catch (e) { if (!e.limit || !(urgent = ScoresheetReader.askUrgent())) throw e; r = await ask(); }
+      const ps = [...new Set(list.map(x => x.job.p))];
+      ps.forEach(p => { p.batch = r.batch; p.sheets.forEach(s => { s.error = ''; }); });
+      await savePhotos(ps);
+      sent += count(list.map(x => x.job)); list = []; size = 0; renderPhotos();
+    };
+    try {
+      while (queue.length && !signal.aborted) {
+        const job = queue.shift(), { p, s, k } = job;
+        say('batchStatus', 'Připravuji a odesílám: ' + (sent + count(list.map(x => x.job))) + ' z ' + total + '…');
+        let body;
+        if (s) body = { claude: (await sheetImage(p, k)).data };
+        else {
+          const pair = await ScoresheetReader.pairImages([(await sheetImage(p, 0)).preview, (await sheetImage(p, 1)).preview]);
+          if (!pair) { p.solo = true; queue.unshift(...todo(p)); continue; }
+          body = { pair };
+        }
+        const n = JSON.stringify(body).length;
+        // partiáře z jedné fotky patří do stejné dávky
+        if (size + n > BATCH_CHARS && list.length && list[list.length - 1].job.p !== p) await send();
+        list.push({ job, body: Object.assign({ id: 'p' + p.id + (s ? '-' + k : '') }, body) }); size += n;
+      }
+      if (!signal.aborted) await send();
+    } catch (e) { error = e.message; }
+    controller = null; renderPhotos();
+    say('batchStatus', (error ? error + ' ' : signal.aborted ? 'Zastaveno. ' : '') + 'Odesláno ' + sent + ' z ' + total + '.' + (sent ? ' Zkus výsledek vyzvednout asi za hodinu. Stránku můžeš zavřít.' : ''), error);
+  };
+  $('batchGet').onclick = async () => {
+    controller = new AbortController(); updateRead();
+    let ok = 0, bad = 0, wait = 0, error = '';
+    say('batchStatus', 'Zjišťuji, jestli je hotovo…');
+    try {
+      for (const id of new Set(photos.map(p => p.batch).filter(Boolean))) {
+        const r = await ScoresheetReader.callShared(SHARED_URL, { batchResult: id }), mine = photos.filter(p => p.batch === id);
+        if (r.waiting) { wait += mine.length; continue; }
+        for (const p of mine) {
+          const { sheets } = p, take = (key, kc, list, use) => {
+            const x = r.results[key];
+            if (!x) return;
+            try { if (!x.text) throw new Error((x.error && x.error.message) || 'Čtení se nepovedlo.'); sharedKc += kc / 2; ok += use(x.text); }
+            catch (e) { bad += list.length; list.forEach(s => { s.error = e.message; }); }
+          };
+          take('p' + p.id, PAIR_KC, sheets, text => usePair(p, sheets, ScoresheetReader.pairOf(text)));
+          sheets.forEach((s, k) => take('p' + p.id + '-' + k, SHEET_KC, [s], text => useSheet(sheets, s, text)));
+          p.batch = '';
+        }
+        await savePhotos(mine);
+      }
+    } catch (e) { error = e.message; }
+    controller = null; renderPhotos(); matchAll();
+    const rest = count(unread());
+    say('batchStatus', [error, ok ? 'Přečteno ' + ok + '.' : '', bad ? 'Nepovedlo se ' + bad + '.' : '', wait ? 'Fotek, které ještě čekají: ' + wait + '. Zkus to později.' : '',
+      ok && rest ? 'Zbývá ' + rest + ' (nepřečtené nebo nejisté, které se čtou ještě každý zvlášť): pošli je znovu, nebo použij běžné čtení.' : ''].filter(Boolean).join(' ') || 'Žádný výsledek.', error || bad);
+    if (ok) tip(ok);
+  };
+  $('batchDrop').onclick = () => {
+    if (!confirm('Opravdu na výsledek nečekat? Odeslané čtení se platí i tak a fotky se budou muset přečíst znovu.')) return;
+    const ps = photos.filter(p => p.batch);
+    ps.forEach(p => { p.batch = ''; }); savePhotos(ps);
+    say('batchStatus'); renderPhotos(); matchAll();
+  };
 
   /* ---------- 4. Přiřazení a partie ---------- */
   const allReads = () => photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text);
@@ -555,7 +663,7 @@ a { color: var(--accent); }
   // reread: přibylo čtení, partie s dvěma nejistými partiáři se spočítá znovu i při stejném počtu
   function matchAll(reread) {
     // pokračování se přiřazuje podle pořadí fotek, proto až když jsou přečtené všechny
-    const hold = controller || waiting().length || unread().length, list = allReads().filter(x => !hold || x.s.game != null || !isNext(x.s));
+    const hold = controller || waiting().length || unread().length || photos.some(p => p.batch), list = allReads().filter(x => !hold || x.s.game != null || !isNext(x.s));
     if (games.length || list.length) {
       const reads = list.map(x => Object.assign(readOf(x.s), { photo: x.p, next: isNext(x.s) })), found = own ? Tournament.group(reads, games.length) : Tournament.assign(games, reads);
       if (own) found.forEach(g => { while (games.length <= g) games.push(NO_DRAW); });
@@ -694,7 +802,7 @@ a { color: var(--accent); }
   }
   // Oprava se uloží hned; výsledek se dopočítá v kontrole, nebo v compute(), když uživatel mezitím otevře jinou partii
   function keep() { if (open >= 0) { saved[open] = review.getState(); done[open] = undefined; saveGame(open); $('downloadBtn').disabled = true; } }
-  const review = ScoresheetReview.create($('review'), { run: front, onEdit: keep, czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
+  const review = ScoresheetReview.create($('review'), { run: front, sheet: document.querySelector('.photos-card'), onEdit: keep, czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
   function title() {
     const h = review.getHeaders();
     $('hReview').textContent = 'Kontrola tahů: ' + (h.round ? h.round + ' ' : '') + (h.white || '?') + ' – ' + (h.black || '?');
