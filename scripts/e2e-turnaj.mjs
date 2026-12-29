@@ -358,15 +358,33 @@ check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWid
 await joint(reply('Máslo', 'Jansa', OPERA.filter((_, i) => i !== 20), '1-0'));
 await page.click('#games tr:nth-child(1) button');
 await page.waitForSelector('#crops canvas', { state: 'attached' });
-await page.waitForTimeout(350); await page.click('.ss-mv[aria-label^="11. bílý"]');
+await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
 check(await page.textContent('.ss-mv.cur') !== null && /„Sxb5\+“|nic \(prázdné/.test(await page.textContent('#review .ss-detail')), 'mezera v zápisu má prázdné políčko: ' + (await page.textContent('#review .ss-detail p')));
 await page.waitForFunction(() => !/Šachový motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
-await page.waitForTimeout(350); await page.click('.ss-mv[aria-label^="11. bílý"]');
+await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
 check(/nejspíš chybí tah/.test(await page.textContent('#review .ss-detail')) && await page.isHidden('#crops'), 'u chybějícího tahu to řekne a neukazuje cizí výřez');
 await page.locator('#review .ss-opts select').selectOption('Bxb5+').catch(() => page.locator('#review .ss-opt', { hasText: 'Sxb5+' }).first().click());
 await page.waitForFunction(() => /Rd8#|33/.test(document.querySelector('#games').textContent));
 const [gap] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
 check(/Vd8#|Rd8#/.test(readFileSync(await gap.path(), 'utf8')), 'po doplnění vynechaného tahu sedí partie až do matu');
+
+// Druhý hráč píše azbukou, listy se čtou každý zvlášť: notace se pozná sama
+await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+await page.uncheck('#twoAll');
+const cyrillic = OPERA.map(m => m.replace(/[DVSJ]/g, c => ({ D: 'Ф', V: 'Л', S: 'С', J: 'К' })[c]));
+for (const [moves, name] of [[OPERA, 'cesky.png'], [cyrillic, 'azbukou.png']]) {
+  pairAnswer = ''; answer = JSON.stringify({ text: reply('Máslo', 'Jansa', moves, '1-0') });
+  await page.setInputFiles('#photoInput', await file(name, ['#ffffff'], false));
+  await covered();
+  await page.click('#readBtn:not([disabled])');
+  await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+  await settled();
+}
+check((await rows()).length === 1 && /^bez nejistot, 33 půltahů$/.test((await rows())[0]), 'partiář psaný azbukou se spojí s českým a sedí: ' + (await rows()).join(' | '));
+await page.click('#games tr:nth-child(1) button');
+await page.waitForSelector('#review .ss-notes');
+check(/2\. partiář je psaný azbukou/.test(await page.textContent('#review .ss-notes')), 'kontrola řekne, že písmena figur převedla');
 
 // Pokračování na dalším listu: připojí se k partii a vidět je jen list s kontrolovaným tahem
 const { Chess } = require('../web/chess.js'), long = new Chess();

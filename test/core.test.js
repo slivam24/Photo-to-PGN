@@ -513,6 +513,27 @@ const longGame = plies => {
 };
 const paper = moves => S.orderPlies(moves.map((written, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written })), {}).map((p, i) => Object.assign(p, { at: i, trusted: true }));
 
+test('notace se pozná u každého listu zvlášť a převede na česká písmena', () => {
+  const letters = { english: 'QRBNK', czech: 'DVSJK', german: 'DTLSK', polish: 'HWGSK', russian: ['Ф', 'Л', 'С', 'К', 'Кр'], latin: ['F', 'L', 'C', 'K', 'Kp'] };
+  const write = (moves, l) => moves.map(m => m.replace(/[QRBNK]/g, c => letters[l]['QRBNK'.indexOf(c)]).replace(/O/g, '0'));
+  const czech = write(OPERA, 'czech');
+  for (const l in letters) for (const lang of ['czech', 'english', 'unknown']) {
+    const r = S.asCzech(paper(write(OPERA, l)), { Chess, lang });
+    assert.equal(r.lang, l === 'latin' ? 'russian' : l, l + ', zvoleno ' + lang);
+    assert.deepEqual(r.plies.map(p => p.written), czech);
+  }
+  // proměna, druhé možné čtení, sloupce psané azbukou; velké B může být i sloupec
+  const ply = S.toCzech([{ written: 'e8=D+', alternatives: ['Sf3'] }, { written: 'Sf3' }], 'german');
+  assert.deepEqual([ply[0].written, ply[0].alternatives, ply[1].written], ['e8=D+', ['Jf3'], 'Jf3']);
+  assert.equal(S.toCzech([{ written: 'Кс3' }], 'russian')[0].written, 'Jc3');
+  assert.deepEqual(S.toCzech([{ written: 'B4' }], 'english')[0].alternatives, ['B4']);
+  // málo tahů nebo prázdný list: platí zvolená notace
+  assert.equal(S.asCzech(paper(['e4', 'e5', 'Sf3']), { Chess, lang: 'czech' }).lang, 'czech');
+  assert.equal(S.asCzech([], { Chess, lang: 'german' }).lang, 'german');
+  assert.equal(S.notationNote(['czech', 'russian']), '2. partiář je psaný azbukou, písmena figur jsou převedená do češtiny');
+  assert.equal(S.notationNote(['czech', null]), '');
+});
+
 test('turnaj: pokračování na dalším listu se pozná a připojí, u každého hráče od jeho tahu', () => {
   const moves = longGame(140), first = moves.slice(0, 120), late = moves.filter((_, i) => i !== 50 && i !== 51); // druhý hráč vynechal řádek
   assert.ok(!Tour.isNext(paper(first), Chess) && !Tour.isNext(paper(OPERA.slice(0, 4)), Chess) && !Tour.isNext([], Chess));
