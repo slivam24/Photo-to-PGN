@@ -296,6 +296,53 @@
     return out;
   }
 
+  /* ---------- Notace každého listu zvlášť ---------- */
+
+  const CZECH = { K: 'K', Q: 'D', R: 'V', B: 'S', N: 'J' };
+  const LANG_CZ = { english: 'anglicky', german: 'německy', polish: 'polsky', hungarian: 'maďarsky', french: 'francouzsky', spanish: 'španělsky', italian: 'italsky', dutch: 'nizozemsky', russian: 'azbukou' };
+  // Azbuka přečtená latinkou; a naopak sloupce psané azbukou
+  const CYRILLIC = { K: 'К', C: 'С', F: 'Ф', L: 'Л' };
+  const CYRILLIC_FILES = { 'а': 'a', 'в': 'b', 'с': 'c', 'е': 'e' };
+  function czechText(text, lang) {
+    let t = String(text || '').trim();
+    if (lang === 'russian') t = t.replace(/^[КKк][рpРP]/, 'Кр').replace(/^[KCFL]/, c => CYRILLIC[c]).replace(/[авсе]/g, c => CYRILLIC_FILES[c]);
+    const map = LANGS[lang], piece = c => (map[c] ? CZECH[map[c]] : map[c]);
+    const own = lang === 'russian' && t.startsWith('Кр') ? 'Кр' : /^[a-h]/.test(t) ? '' : (t[0] || '').toUpperCase(); // malé a–h je sloupec
+    if (own in map) t = piece(own) + t.slice(own.length);
+    return t.replace(/([18][=/(]?)(\p{L})(?=\)?[+#!?]*$)/u, (all, rank, p) => (map[p.toUpperCase()] ? rank + piece(p.toUpperCase()) : all));
+  }
+  /** Zápis v notaci lang -> tentýž s českými písmeny figur. */
+  const toCzech = (plies, lang) => (lang === 'czech' || lang === 'slovak' ? plies : plies.map(p => {
+    const caps = /^[A-H]/.test(p.written || '') && !/[a-z]/.test(p.written); // B4, BXC4: u velkých písmen může být první i sloupec
+    return Object.assign({}, p, { written: czechText(p.written, lang), alternatives: (p.alternatives || []).map(x => czechText(x, lang)).concat(caps ? p.written : []) }, p.hint ? { hint: czechText(p.hint, lang) } : {});
+  }));
+
+  // Podíl písmen figur na listu, která v dané notaci něco znamenají
+  function lettersKnown(plies, lang) {
+    const known = Object.keys(LANGS[lang]).concat(lang === 'russian' ? Object.keys(CYRILLIC) : []);
+    const letters = plies.map(p => (p.written || '').trim()).filter(t => t && !/^[0OoОa-hавсе\P{L}]/u.test(t) && (/[a-z]/.test(t) || !/^[A-H]/.test(t))).map(t => (/^[КK][рp]/.test(t) ? 'Кр' : t[0].toUpperCase()));
+    return letters.length < 5 ? null : letters.filter(c => known.includes(c) || (c === 'Кр' && known.includes('K'))).length / letters.length;
+  }
+  const notationFit = (plies, lang, Chess) => reconcile(toCzech(plies.slice(0, 40), lang), { Chess, lang: 'czech', quick: true }).plies.reduce((sum, p) => sum + (p.san && p.written ? p.score : 0), 0);
+  const OTHER_NOTATION = 0.25; // o kolik víc písmen musí jiná notace znát, než zvolená
+
+  /**
+   * List jednoho hráče převedený na česká písmena figur -> { plies, lang }. lang je zvolená notace; když se podle písmen
+   * hodí výrazně líp jiná a partie s ní sedí aspoň stejně, použije se ta. Každý hráč může psát jinak.
+   */
+  function asCzech(plies, { Chess, lang }) {
+    const chosen = LANGS[lang] ? lang : 'czech', base = lettersKnown(plies, chosen);
+    let best = chosen;
+    if (base !== null) {
+      const share = {}; LANG_NAMES.forEach(l => { share[l] = lettersKnown(plies, l); });
+      const top = LANG_NAMES.reduce((a, b) => (share[b] > share[a] ? b : a), chosen);
+      if (share[top] >= base + OTHER_NOTATION && notationFit(plies, top, Chess) >= notationFit(plies, chosen, Chess)) best = top;
+    }
+    return { plies: toCzech(plies, best), lang: best };
+  }
+  /** Poznámka pro uživatele, že tahy ukazuje jinými písmeny, než jaká jsou na papíře. langs: notace listů. */
+  const notationNote = langs => langs.map((l, i) => (LANG_CZ[l] ? (langs.length > 1 ? (i + 1) + '. partiář' : 'partiář') + ' je psaný ' + LANG_CZ[l] + ', písmena figur jsou převedená do češtiny' : '')).filter(Boolean).join('; ');
+
   const unsureShare = plies => plies.filter(p => p.unsure).length / plies.length;
   const target = p => ((p.written || '').toLowerCase().match(/[a-h][1-8]/g) || []).pop(); // cílové pole tahu, na notaci nezáleží
   const sameTargets = (a, b) => a.filter((p, i) => target(p) && b[i] && target(p) === target(b[i])).length;
@@ -780,5 +827,5 @@
     return body + line;
   }
 
-  return { normalizeWritten, orderPlies, alignSheets, mergeSheets, fillGaps, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
+  return { normalizeWritten, asCzech, toCzech, notationNote, orderPlies, alignSheets, mergeSheets, fillGaps, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

@@ -126,7 +126,7 @@ footer { color: var(--muted); font-size: 12px; }
     <div class="thumbs" id="thumbs"></div>
     <p class="note">Celý list rovně shora, ostře a bez stínu. Čísla tahů a nadpisy Bílý/Černý musí být na fotce vidět, podle nich se pozná tabulka.</p>
     <p class="note" id="secondNote" hidden>Máš i partiář soupeře? Přidej ho jako druhou fotku, nebo vyfoť oba listy vedle sebe na jednu. Obě čtení se porovnají a tahů k opravě bude méně.</p>
-    <label class="field">Notace na partiáři
+    <label class="field">Notace na partiáři (jiná se většinou pozná sama)
       <select id="notation">
         <option value="czech">česká (K D V S J)</option>
         <option value="english">anglická (K Q R B N)</option>
@@ -481,6 +481,7 @@ footer { color: var(--muted); font-size: 12px; }
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
   // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
   // joint: společné čtení obou partiářů (figury píše česky); second = při nejistém čtení ještě každý partiář zvlášť
+  let readLang; // notace první fotky, pro dočítání Claudem
   async function showReading(reads, google, joint) {
     lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
     // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
@@ -488,7 +489,9 @@ footer { color: var(--muted); font-size: 12px; }
     const longest = k => reads.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
     const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
       date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
-    const merge = ([a, b], notation) => (b ? run('mergeSheets', a.plies, b.plies, notation) : a.plies);
+    // každý partiář může být v jiné notaci, dál se počítá s českými písmeny
+    const asCzech = list => list.map(x => Scoresheet.asCzech(x.plies, { Chess, lang: $('notation').value }));
+    const merge = ([a, b]) => (b ? run('mergeSheets', a.plies, b.plies, 'czech') : a.plies);
     const box = $('photos'); box.textContent = '';
     for (const k of sheets.keys()) {
       const cv = await uprightPhoto(k), shot = document.createElement('div');
@@ -497,10 +500,11 @@ footer { color: var(--muted); font-size: 12px; }
       const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
       shot.append(img, mark); box.append(shot);
     }
-    const notation = $('notation').value || 'unknown', second = joint && joint.second, main = joint ? 'czech' : notation;
-    await review.load({ headers, notation: main, plies: await merge(reads, main),
-      second: second && { plies: await merge(second, notation), notation },
-      notes: second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '' });
+    const second = joint && joint.second && asCzech(joint.second), main = joint ? reads : asCzech(reads);
+    readLang = main[0].lang;
+    await review.load({ headers, notation: 'czech', plies: await merge(main),
+      second: second && { plies: await merge(second), notation: 'czech' },
+      notes: [second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', Scoresheet.notationNote((second || (joint ? [] : main)).map(x => x.lang))].filter(Boolean).join(' ') });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
     $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true;
@@ -547,7 +551,7 @@ footer { color: var(--muted); font-size: 12px; }
     if (!plies.some(p => p[0])) { $('feedbackStatus').textContent = 'Není co odeslat: žádný tah nebyl přečtený z fotky.'; return; }
     feedbackSent = true; updateFeedbackBtn();
     try {
-      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: $('notation').value, plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
+      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: 'czech', plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
       const answer = await res.text(); // 'ok', 'plno' (denní limit) nebo 'chyba'
       if (answer !== 'ok') {
         feedbackSent = false; updateFeedbackBtn();
@@ -619,7 +623,7 @@ footer { color: var(--muted); font-size: 12px; }
         const image = cropRows(cv, from.move_number, 6);
         if (!image) break;
         claudeStatus('Claude čte od tahu ' + from.move_number + '… (zatím asi ' + cost.toFixed(2) + ' USD)', 'busy');
-        const r = await ScoresheetReader.readCells({ apiKey, image, sans: review.getSans().slice(0, st.unsure), from, notation: $('notation').value, signal: claudeCtl.signal });
+        const r = await ScoresheetReader.readCells({ apiKey, image, sans: review.getSans().slice(0, st.unsure), from, notation: readLang, signal: claudeCtl.signal });
         calls++; cost += ScoresheetReader.estimateCost(r.usage) || 0;
         await review.applyReadings(r.plies);
         // Další dotaz od prvního nejistého tahu za tím, co Claude přečetl; jeho nejisté čtení zůstane označené pro uživatele

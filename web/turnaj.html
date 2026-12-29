@@ -125,7 +125,7 @@ a { color: var(--accent); }
       <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     </label>
     <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
-    <label class="field">Notace na partiářích
+    <label class="field">Notace na partiářích (když některý hráč píše jinak, pozná se to samo)
       <select id="notation"><option value="czech">česká, slovenská (K D V S J)</option><option value="unknown">poznat samo</option><option value="english">anglická (K Q R B N)</option><option value="german">německá (K D T L S)</option><option value="polish">polská (K H W G S)</option></select>
     </label>
     <div class="row">
@@ -438,13 +438,20 @@ a { color: var(--accent); }
 
   /* ---------- 4. Přiřazení a partie ---------- */
   const allReads = () => photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text);
-  function readOf(s, text = s.text) { // přepis -> půltahy a hlavička
+  const langs = new Map(); // notace poznaná z textu, ať se nepočítá znovu
+  function readOf(s, text = s.text, chosen = $('notation').value) { // přepis -> půltahy s českými písmeny figur a hlavička
     const t = Transcript.parse(text), end = {}, from = Math.min(...t.plies.map(p => p.move_number));
     if (from > 20) t.plies.forEach(p => { p.move_number -= from - 1; }); // pokračování s přepsanými čísly (61, 62…): řádek na papíře je první
-    const rows = Math.max(0, ...t.plies.map(p => p.move_number), ...(from > 20 ? [] : (text.match(/^\s*\d+(?=\s*\.)/gm) || []).map(Number))), plies = Scoresheet.orderPlies(t.plies, end);
+    const rows = Math.max(0, ...t.plies.map(p => p.move_number), ...(from > 20 ? [] : (text.match(/^\s*\d+(?=\s*\.)/gm) || []).map(Number)));
+    let plies = Scoresheet.orderPlies(t.plies, end), lang = null;
+    if (!s.pair || text !== s.text) { // společné čtení píše figury vždy česky
+      const key = chosen + text;
+      if (!langs.has(key)) langs.set(key, Scoresheet.asCzech(plies, { Chess, lang: chosen }).lang);
+      lang = langs.get(key); plies = Scoresheet.toCzech(plies, lang);
+    }
     plies.forEach((p, i) => { p.trusted = true; p.at = i; }); // at: políčko na papíru, při vynechaném tahu se od pořadí v partii liší
     if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
-    return { headers: t.headers, plies, rows, game: s.game };
+    return { headers: t.headers, plies, rows, lang, game: s.game };
   }
   // Je na partiáři pokračování partie z předchozího listu?
   const nexts = new Map();
@@ -463,8 +470,10 @@ a { color: var(--accent); }
   const parts = x => (x.next ? [x.s, x.next.s] : [x.s]);
   // Celý zápis jednoho hráče, i když pokračuje na dalším listu; alone: přednost má čtení samotného partiáře
   function readAll(x, alone) {
-    const [a, b] = parts(x).map(s => readOf(s, (alone && s.alone) || s.text));
-    if (!b) return a;
+    const [s, next] = parts(x), text = s => (alone && s.alone) || s.text, a = readOf(s, text(s));
+    if (!next) return a;
+    const b = readOf(next, text(next), a.lang || undefined); // hráč píše na obou listech stejně
+    a.lang = a.lang || b.lang;
     Object.keys(b.headers).forEach(k => { a.headers[k] = k === 'result' ? b.headers[k] || a.headers[k] : a.headers[k] || b.headers[k]; });
     return Object.assign(a, { plies: Tournament.join(a.plies, a.rows, b.plies) });
   }
@@ -472,21 +481,20 @@ a { color: var(--accent); }
   // run: výpočet pro otevřenou partii (front), nebo pro partie na pozadí (back), ať na ně uživatel nečeká
   const front = ScoresheetCompute.create(), back = ScoresheetCompute.create();
   async function gameData(g, run) {
-    const players = sheetsOf(g), list = players.flatMap(parts), r = players.map(x => readAll(x)), a = r[0], b = r[1], official = games[g].result;
+    const players = sheetsOf(g), r = players.map(x => readAll(x)), a = r[0], b = r[1], official = games[g].result;
     const unsure = [0, 1].flatMap(i => { const both = players.map(x => parts(x)[i]); return b && both.every(s => s && s.doubt) ? both : []; }); // partiáře, u kterých bylo společné čtení nejisté
-    const doubt = !!unsure.length, alone = doubt && unsure.every(s => s.alone) ? players.map(x => readAll(x, true).plies) : null;
+    const doubt = !!unsure.length, alone = doubt && unsure.every(s => s.alone) ? players.map(x => readAll(x, true)) : null;
     const results = r.map(x => Scoresheet.normResult(x.headers.result)).filter(v => v !== '*');
     // hlavička z obou partiářů: delší čtení bývá úplnější, datum to platné
     const longest = k => r.map(x => x.headers[k] || '').sort((p, q) => q.length - p.length)[0];
     const head = own ? { white: longest('white'), black: longest('black'), event: longest('event'), date: r.map(x => x.headers.date || '').sort((p, q) => (Scoresheet.normDate(p) === '????.??.??') - (Scoresheet.normDate(q) === '????.??.??'))[0] }
       : { white: games[g].white, black: games[g].black, round: games[g].round };
     Object.assign(head, filled[g]);
-    // společné čtení píše figury vždy česky
-    const notation = list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value;
+    const notation = 'czech';
     return { headers: Object.assign(head, { result: official !== '*' ? official : results[0] || '' }),
       notation, plies: b ? await run('mergeSheets', a.plies, b.plies, notation) : a.plies, n: r.length,
-      second: alone && { plies: await run('mergeSheets', ...alone, $('notation').value), notation: $('notation').value },
-      notes: doubt ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', doubt,
+      second: alone && { plies: await run('mergeSheets', ...alone.map(x => x.plies), notation), notation },
+      notes: [doubt ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', Scoresheet.notationNote((alone || r).map(x => x.lang))].filter(Boolean).join(' '), doubt,
       sheets: b ? await run('alignSheets', a.plies, b.plies, notation) : [a.plies],
       clash: !!b && Tournament.different(a.plies, b.plies),
       other: results.find(v => v !== (official !== '*' ? official : results[0])) || '' };
