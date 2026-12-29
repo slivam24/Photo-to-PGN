@@ -202,6 +202,7 @@ footer { color: var(--muted); font-size: 12px; }
 <script src="transcript.js"></script>
 <script src="vision-ocr.js"></script>
 <script src="engine.js"></script>
+<script src="compute.js"></script>
 <script src="scoresheet-review.js"></script>
 <script src="scoresheet-reader.js"></script>
 <script src="signatures.js"></script>
@@ -257,7 +258,9 @@ footer { color: var(--muted); font-size: 12px; }
   $('pickFile').onclick = () => $('fileInput').click();
   ['cameraInput', 'fileInput'].forEach(id => $(id).addEventListener('change', e => { setFile(e.target.files[0]); e.target.value = ''; }));
 
-  const review = ScoresheetReview.create($('review'), { czech: true, onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
+  // onEdit: PGN a tlačítka pod kontrolou počkají, až se oprava přepočítá
+  const run = ScoresheetCompute.create(), waitPgn = on => ['pgnCard', 'feedbackBox'].forEach(id => { $(id).inert = on; });
+  const review = ScoresheetReview.create($('review'), { run, czech: true, onEdit: () => waitPgn(true), onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
   let shownCell = null;
   function showCell(p) {
@@ -319,7 +322,7 @@ footer { color: var(--muted); font-size: 12px; }
     }); });
     if (best) review.selectMove(best.n, best.color);
   });
-  function updatePgn() { $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
+  function updatePgn() { waitPgn(false); $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
@@ -446,7 +449,7 @@ footer { color: var(--muted); font-size: 12px; }
     const longest = k => reads.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
     const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
       date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
-    const merge = ([a, b], notation) => (b ? Scoresheet.mergeSheets(a.plies, b.plies, { Chess, lang: notation }) : a.plies);
+    const merge = ([a, b], notation) => (b ? run('mergeSheets', a.plies, b.plies, notation) : a.plies);
     const box = $('photos'); box.textContent = '';
     for (const k of sheets.keys()) {
       const cv = await uprightPhoto(k), shot = document.createElement('div');
@@ -456,8 +459,8 @@ footer { color: var(--muted); font-size: 12px; }
       shot.append(img, mark); box.append(shot);
     }
     const notation = $('notation').value || 'unknown', second = joint && joint.second, main = joint ? 'czech' : notation;
-    review.load({ headers, notation: main, plies: merge(reads, main),
-      second: second && { plies: merge(second, notation), notation },
+    await review.load({ headers, notation: main, plies: await merge(reads, main),
+      second: second && { plies: await merge(second, notation), notation },
       notes: second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '' });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
@@ -485,7 +488,7 @@ footer { color: var(--muted); font-size: 12px; }
       if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
       reads.push({ plies, h: t.headers });
     }
-    $('ownBtn').disabled = true;
+    $('ownBtn').disabled = true; ownStatus('Skládám partii…');
     try {
       // Fotky už přečtené Googlem zůstanou i s polohou políček, jinak se ukážou bez zvýraznění
       if (!sheets.length || !photos.length || !photos.every(p => sheets.some(s => s.preview === p.preview))) sheets = photos.map(p => ({ lay: {}, preview: p.preview }));
@@ -581,7 +584,7 @@ footer { color: var(--muted); font-size: 12px; }
         claudeStatus('Claude čte od tahu ' + from.move_number + '… (zatím asi ' + cost.toFixed(2) + ' USD)', 'busy');
         const r = await ScoresheetReader.readCells({ apiKey, image, sans: review.getSans().slice(0, st.unsure), from, notation: $('notation').value, signal: claudeCtl.signal });
         calls++; cost += ScoresheetReader.estimateCost(r.usage) || 0;
-        review.applyReadings(r.plies);
+        await review.applyReadings(r.plies);
         // Další dotaz od prvního nejistého tahu za tím, co Claude přečetl; jeho nejisté čtení zůstane označené pro uživatele
         const read = r.plies.filter(p => p.san).length;
         if (!read || review.getStats().stopped === st.unsure) break; // Claude tah, na kterém se přepis zastavil, nepřečetl
