@@ -292,43 +292,125 @@
     return out;
   }
 
-  /**
-   * Hráč někdy zapomene zapsat tah a zbytek jeho listu je posunutý. Do kratšího zápisu vloží prázdná místa,
-   * aby si stejné tahy odpovídaly. Porovnává jen cílová pole, listy můžou mít každý jinou notaci.
-   */
   const unsureShare = plies => plies.filter(p => p.unsure).length / plies.length;
+  const target = p => ((p.written || '').toLowerCase().match(/[a-h][1-8]/g) || []).pop(); // cílové pole tahu, na notaci nezáleží
+  const sameTargets = (a, b) => a.filter((p, i) => target(p) && b[i] && target(p) === target(b[i])).length;
+  const blanks = n => Array.from({ length: n }, () => ({ written: '', san: '', alternatives: [], confidence: 'low', missing: true }));
+  const renumber = plies => plies.map((p, i) => Object.assign({}, p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
+  // Jak dobře zápis sedí na hratelnou partii: shoda s tahem u každého půltahu, za místem, kde to dál nejde, 0
+  const fitScores = (plies, options, start) => reconcile(plies, { Chess: options.Chess, lang: options.lang, quick: true, start, beam: start && 2 }).plies.map(p => (p.san && p.written ? p.score : 0));
+  const sum = list => list.reduce((s, x) => s + x, 0);
+  const fit = (plies, options) => sum(fitScores(plies, options)) / plies.length;
+
+  /**
+   * Hráč někdy zapomene zapsat tah, nebo má řádek navíc, a zbytek jeho listu je posunutý. Vloží prázdná místa nebo vynechá
+   * řádky navíc, aby si stejné tahy odpovídaly. Posun nemusí platit do konce listu, hráč se může později srovnat.
+   * options { Chess, lang }: jestli tah chybí na jednom listu, nebo přebývá na druhém, rozhodne, s čím jde partie líp dohrát.
+   */
   const MIN_SHIFT_GAIN = 4; // o kolik shodných tahů víc musí posun přinést
-  function alignSheets(a, b) {
-    const target = p => ((p.written || '').toLowerCase().match(/[a-h][1-8]/g) || []).pop();
-    const hit = (x, y) => (x && x === y ? 1 : 0);
-    for (;;) {
+  const MAX_SHIFT = 4; // půltahy
+  const SURE_LEAD = 0.02; // 38 partií s uměle vynechaným nebo přidaným řádkem
+  function alignSheets(a, b, options) {
+    const start = [a, b], hit = (x, y) => (x && x === y ? 1 : 0);
+    for (let step = 0; step < 8; step++) {
       const x = a.map(target), y = b.map(target);
       let best = null;
-      for (const inA of [true, false]) for (const n of [1, 2]) {
+      for (const inA of [true, false]) for (let n = 1; n <= MAX_SHIFT; n++) {
         const [short, long] = inA ? [x, y] : [y, x];
         for (let i = short.length - 1, gain = 0; i >= 0; i--) {
-          gain += hit(short[i], long[i + n]) - hit(short[i], long[i]);
-          if (gain >= MIN_SHIFT_GAIN && (!best || gain > best.gain)) best = { gain, inA, n, i };
+          gain = Math.max(0, gain) + hit(short[i], long[i + n]) - hit(short[i], long[i]);
+          if (gain < MIN_SHIFT_GAIN) continue;
+          if (!best || gain > best.gain) best = { gain, inA, n, i, first: i };
+          else if (gain === best.gain && inA === best.inA && n === best.n) best.first = i; // posun mohl začít kdekoli mezi first a i
         }
       }
-      if (!best) return [a, b];
-      const [short, long] = best.inA ? [a, b] : [b, a], extra = long.slice(best.i, best.i + best.n);
-      // Celý řádek navíc, nečitelný a na hůř čitelném listu, je spíš zmatek v zápisu než tah, který druhý hráč zapomněl
-      const drop = best.n === 2 && extra.every(p => p.unsure) && unsureShare(long) > unsureShare(short);
-      const sheet = (drop ? long : short).slice();
-      if (drop) sheet.splice(best.i, 2);
-      else sheet.splice(best.i, 0, ...Array.from({ length: best.n }, () => ({ written: '', san: '', alternatives: [], confidence: 'low', missing: true })));
-      const fixed = sheet.map((p, i) => Object.assign({}, p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
-      if (best.inA !== drop) a = fixed; else b = fixed;
+      if (!best) break;
+      const { n } = best, [short, long] = best.inA ? [a, b] : [b, a];
+      let i = best.i, drop = false, tie = true;
+      if (options && options.Chess) {
+        // jak celé okolí posunu sedí na hratelnou partii: bez tahů navíc (row), nebo s nimi (gap, na druhém listu chybí)
+        const goesOn = (i, extra) => {
+          const before = mergeAligned(short.slice(0, i), long.slice(0, i)), after = mergeAligned(short.slice(i, best.i + 20), long.slice(i + n, best.i + n + 20));
+          const s = fitScores(renumber(before.concat(extra, after)), options).slice(best.first);
+          return sum(s) / s.length;
+        };
+        let row = -1, gap = -1, rowAt = i, gapAt = i;
+        for (let k = best.first; k <= best.i; k++) {
+          const without = goesOn(k, []), withExtra = goesOn(k, long.slice(k, k + n));
+          if (without > row + 0.01) { row = without; rowAt = k; }
+          if (withExtra > gap + 0.01) { gap = withExtra; gapAt = k; }
+        }
+        drop = row > gap + SURE_LEAD;
+        tie = Math.abs(row - gap) <= SURE_LEAD;
+        i = drop ? rowAt : gapAt;
+      }
+      // nerozhodně: celý řádek navíc, nečitelný a na hůř čitelném listu, je spíš zmatek v zápisu než tah, který druhý hráč zapomněl
+      if (tie && n === 2 && long.slice(i, i + n).every(p => p.unsure) && unsureShare(long) > unsureShare(short)) drop = true;
+      const fixed = (drop ? long : short).slice();
+      if (drop) fixed.splice(i, n); else fixed.splice(i, 0, ...blanks(n));
+      if (best.inA !== drop) a = renumber(fixed); else b = renumber(fixed);
     }
+    return sameTargets(a, b) > sameTargets(...start) ? [a, b] : start;
+  }
+
+  /**
+   * Tah, který hráč zapomněl zapsat a na druhém listu není (nebo druhý list není): zbytek zápisu pak nejde zahrát.
+   * Najde, kde chybí, a dá tam prázdné políčko (gap) k doplnění. from = pořadí půltahu v původním zápisu.
+   * Celý vynechaný řádek nehledá: partie jde většinou zahrát i bez něj a na 42 partiích přinesl hlavně falešné mezery.
+   * Jen pro přepis od Clauda (trusted), u slabšího OCR by hledal mezery všude.
+   */
+  const GAP_LOOK = 24, GAP_GAIN = 4, GAP_FIT = 0.7, GAP_AFTER = 0.79;
+  const gapCache = new Map(); // zápis -> místa mezer, partie se načítá opakovaně
+  function fillGaps(plies, options) {
+    let list = plies.map((p, i) => Object.assign({}, p, { from: i }));
+    if (!plies.some(p => p.trusted)) return list;
+    const insert = (l, j) => l.slice(0, j).concat(Object.assign(blanks(1)[0], { gap: true }), l.slice(j));
+    const key = options.lang + JSON.stringify(plies.map(p => [p.written, p.also, p.alternatives, p.sheets && p.sheets.map(s => s.written)]));
+    let gaps = gapCache.get(key);
+    if (!gaps) {
+      gaps = [];
+      for (let l = list; gaps.length < 4;) {
+        const read = reconcile(l, { Chess: options.Chess, lang: options.lang, quick: true }).plies, s = read.map(p => (p.san && p.written ? p.score : 0));
+        const bad = s.findIndex((x, i) => i <= s.length - 6 && sum(s.slice(i, i + 8)) / Math.min(8, s.length - i) < GAP_FIT);
+        if (bad < 0) break;
+        // hraje se od pozice kousek před místem, kde to přestalo sedět
+        const g = new (getChess(options))();
+        let first = 0;
+        while (first < bad - 8 && read[first].san) g.move(read[first++].san);
+        const part = l.slice(first, bad + GAP_LOOK), start = g.fen();
+        const tries = [], near = 10; // napřed jen kousek za mezeru, celý výhled jen pro tři nejlepší místa
+        for (let j = Math.max(0, bad - 4 - first); j <= Math.min(part.length - 4, bad + 6 - first); j++) tries.push({ j, v: sum(fitScores(insert(part.slice(0, bad + near - first), j), options, start)) });
+        tries.sort((x, y) => y.v - x.v).splice(3);
+        tries.forEach(t => { t.v = sum(fitScores(insert(part, t.j), options, start)); });
+        const best = tries.reduce((m, t) => (!m || t.v > m.v + 0.3 ? t : m), null);
+        if (!best || best.v < sum(fitScores(part, options, start)) + GAP_GAIN) break;
+        // za pravou mezerou sedí zápis hned; jinak je špatně přečtený některý dřívější tah a mezera by jen posunula zbytek
+        const after = fitScores(insert(part, best.j), options, start).slice(best.j + 1, best.j + 9);
+        if (sum(after) / after.length < GAP_AFTER) break;
+        gaps.push(first + best.j);
+        l = insert(l, first + best.j);
+      }
+      if (gapCache.size > 500) gapCache.clear();
+      gapCache.set(key, gaps);
+    }
+    gaps.forEach(j => { list = insert(list, j); });
+    return gaps.length ? renumber(list) : list;
   }
 
   /**
    * Dva partiáře téže partie (zápis bílého a černého): ke každému půltahu z prvního přidá čtení
    * z druhého (also). Prázdné políčko se vezme z druhého partiáře. Vstup i výstup jako orderPlies.
+   * Partiář, který se s druhým z větší části neshoduje a sám jde dohrát výrazně hůř, je nečitelný a vynechá se.
    */
-  function mergeSheets(a, b) {
-    [a, b] = alignSheets(a, b);
+  function mergeSheets(a, b, options) {
+    [a, b] = alignSheets(a, b, options);
+    if (options && options.Chess && sameTargets(a, b) < Math.max(a.length, b.length) / 2) {
+      const lead = fit(a, options) - fit(b, options);
+      if (Math.abs(lead) > 0.15) return lead > 0 ? a : b;
+    }
+    return mergeAligned(a, b);
+  }
+  function mergeAligned(a, b) {
     const out = [];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
@@ -430,6 +512,7 @@
    * Hlavní funkce: z přečtených půltahů složí nejpravděpodobnější platnou partii.
    * options: { Chess, lang, forced: { [indexPůltahu]: 'SAN' }, evals, second: { plies, lang } }
    * second = jiné čtení téže partie; tah, na kterém se obě neshodnou, se označí ke kontrole (quick: samo se nekontroluje).
+   * start = pozice, od které se hraje, když plies nejsou od začátku partie; beam = kolik cest sledovat (10).
    * Vrací { plies: [...], stoppedAt, fen } — stoppedAt je index prvního půltahu, který nešel
    * přiřadit k žádnému legálnímu tahu (nebo -1, když prošla celá partie).
    */
@@ -491,14 +574,14 @@
         next.sort((a, b) => b.logp - a.logp).forEach(n => { const k = n.fen.split(' ').slice(0, 4).join(' '); if (!seen.has(k)) seen.set(k, n); });
         // Varianty výrazně horší než nejlepší (víc než 10krát méně pravděpodobné) dál nesledovat
         const top = next[0].logp;
-        beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, 10);
+        beams = [...seen.values()].filter(n => n.logp >= top - 2.3).slice(0, options.beam || 10);
       }
       done = done.concat(beams);
       const total = b => b.logp + (to - from - b.path.length) * stopLog;
       done.sort((a, b) => (total(b) - total(a)) || (b.path.length - a.path.length));
       return done[0].path;
     }
-    const best = { path: trace(START_FEN, null, 0, list.length, options.evals) };
+    const best = { path: trace(options.start || START_FEN, null, 0, list.length, options.evals) };
 
     /**
      * Přepis od Clauda napíše i špatný tah s jistotou. Tah se proto ukáže ke kontrole, když je na papíře braní a tah nic nebere,
@@ -528,7 +611,7 @@
     }
 
     // Výsledek po půltazích, s nabídkou dalších tahů pro opravu
-    const g = new ChessC();
+    const g = new ChessC(options.start);
     const out = [];
     let lastMove = null;
     for (let i = 0; i < list.length; i++) {
@@ -584,6 +667,43 @@
     }
     const stoppedAt = out.findIndex(x => !x.san);
     return { plies: out, stoppedAt, fen: g.fen(), gameOver: g.game_over() };
+  }
+
+  /**
+   * Druhá kontrola hotové partie: tahy, které prošly, ale nejspíš jsou špatně. plies = výsledek reconcile(), evals = rozbor motoru.
+   * Vrací { [půltah]: důvod }:
+   *   paper: SAN    na papíře je jiný tah, který jde zahrát i se zbytkem partie, a zvolený tah nesedí na žádný zápis (options.lang)
+   *   better: SAN   tah lišící se jedním znakem je aspoň o pěšce lepší a zbytek partie s ním jde zahrát
+   *   missed: true  hrubá chyba, kterou soupeř přehlédl (sám hned ztratil aspoň 3 pěšce); špatně může být i dřívější tah
+   *   check: true   na papíře (stačí u jednoho hráče) je šach a tah ho nedává
+   * 87 správných partií: 0,7 zbytečných upozornění na partii a 0,3 kvůli šachu; z 522 podstrčených záměn upozorní na 57 % (na tah nebo do 6 půltahů za ním).
+   */
+  const DOUBT_LOSS = 100, MISSED_LOSS = 300, DECIDED = 1000;
+  function secondLook(plies, evals, options) {
+    const ChessC = getChess(options), g = new ChessC(), sans = plies.map(p => p.san), out = {};
+    let lost = 0;
+    for (let i = 0; i < plies.length; i++) {
+      const fen = g.fen(), moves = g.moves({ verbose: true }), m = g.move(sans[i]);
+      if (!m) break;
+      if (!/[+#]/.test(m.san) && [plies[i].written].concat(plies[i].also || []).some(w => /[+#]/.test(w || ''))) out[i] = { check: true };
+      const goesOn = v => { const t = new ChessC(fen); t.move(v.san); return sans.slice(i + 1).every(s => t.move(s, { sloppy: true })); };
+      const read = [plies[i].written].concat(plies[i].also || []).map(w => exactMoves(w || '', moves, options.lang));
+      const paper = !read.some(r => r.some(v => v.san === m.san)) && read.filter(r => r.length === 1).map(r => r[0]).find(goesOn);
+      if (paper) out[i] = { paper: paper.san };
+      const loss = engineLoss(evals, fen, m), before = lost;
+      lost = loss;
+      if (!(loss >= DOUBT_LOSS)) continue;
+      const best = Math.max.apply(null, Object.values(evals[fenKey(fen)]));
+      if (Math.abs(best) >= DECIDED && Math.abs(best - loss) >= DECIDED) continue; // rozhodnutá partie: ztráta nic neříká
+      const better = moves.map(v => ({ v, loss: engineLoss(evals, fen, v) }))
+        .filter(x => loss - x.loss >= DOUBT_LOSS && (x.v.piece === 'p') === (m.piece === 'p') && [...x.v.piece + x.v.to].filter((c, k) => c !== (m.piece + m.to)[k]).length === 1)
+        .sort((a, b) => a.loss - b.loss)
+        .find(x => goesOn(x.v));
+      if (paper) continue;
+      if (better) out[i] = { better: better.v.san };
+      else if (loss >= MISSED_LOSS && before >= MISSED_LOSS && !out[i - 1]) out[i - 1] = { missed: true };
+    }
+    return out;
   }
 
   /* ---------- PGN ---------- */
@@ -643,5 +763,5 @@
     return body + line;
   }
 
-  return { normalizeWritten, orderPlies, alignSheets, mergeSheets, reconcile, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
+  return { normalizeWritten, orderPlies, alignSheets, mergeSheets, fillGaps, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

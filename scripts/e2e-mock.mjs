@@ -39,7 +39,7 @@ function sse(text) {
 }
 
 // Malý server pro složku web/
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.wasm': 'application/wasm' };
 const server = createServer((req, res) => {
   const p = join('web', decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/$/, '/index.html'));
   if (!existsSync(p)) { res.writeHead(404); res.end(); return; }
@@ -132,6 +132,26 @@ await page.waitForTimeout(400);
 check(/^Tah 9\. bílý/.test(await now()), 'klik na starou obrazovku se zahodí: ' + await now());
 await page.click('.ss-mv[aria-label^="5. bílý"]'); await page.waitForTimeout(100);
 check(/^Tah 5\. bílý/.test(await now()), 'další klik už platí: ' + await now());
+
+// Druhá kontrola: 4. Dh3 místo Dg3 nechá dámu sebrat a soupeř to přehlédne; po projití celé partie se vrátí ke kontrole a po potvrzení už ne
+await page.addScriptTag({ url: new URL('engine.js', page.url()).href });
+await page.evaluate(() => {
+  localStorage.setItem('ss-check-all', '1');
+  const box = document.createElement('div'); box.id = 'druha'; document.body.prepend(box);
+  const sans = ['d4', 'd5', 'Nc3', 'Nf6', 'Qd3', 'c6', 'Qh3', 'a6', 'a3', 'e6', 'Nf3', 'Be7'];
+  window.druha = ScoresheetReview.create(box, { czech: true, engine: ChessEngine });
+  druha.load({ headers: {}, notation: 'english', plies: sans.map((san, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: san, san, alternatives: [], confidence: i === 11 ? 'low' : 'high' })) });
+});
+await page.evaluate(() => druha.settled());
+const suspect = () => page.locator('#druha .ss-detail p:has-text("Podezřelý tah")').count();
+const confirm = async () => { await page.waitForTimeout(350); await page.click('#druha .ss-btn.primary'); };
+check((await page.evaluate(() => druha.getStats())).flagged === 1, 'dokud je v partii nejistý tah, druhá kontrola čeká');
+for (let i = 0; i < 12; i++) { if (await suspect()) break; await confirm(); }
+check(await suspect() === 1 && /^Tah 4\. bílý/.test(await page.textContent('#druha h4')), 'po projití partie se vrátí podezřelý tah: ' + await page.textContent('#druha h4'));
+await page.locator('#druha').screenshot({ path: join(outDir, 'web-druha-kontrola.png') });
+await confirm(); await confirm(); // i navazující 5. a3, které dámu nechalo viset
+check(await suspect() === 0 && (await page.evaluate(() => druha.getStats())).flagged === 0, 'podruhé potvrzený tah se už nevrací');
+await page.evaluate(() => document.getElementById('druha').remove());
 
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });
