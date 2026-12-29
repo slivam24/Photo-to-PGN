@@ -139,15 +139,24 @@
     const langOf = n => (n && n !== 'unknown' && n !== 'figurine' ? n : null);
     let turn = 0; // pořadí přepočtu, platí jen výsledek posledního
     // Do konce výpočtu platí předchozí výsledek; vrátí false, když mezitím začal novější
-    async function recompute() {
+    // soon: tahy jsou spočítané hned, ale u dlouhé špatně čitelné partie trvá, než se u všech pozná, jestli je dát ověřit.
+    // Uživatel proto pokračuje, jakmile je hotový kousek před ním, zbytek se doplní na pozadí (finish).
+    async function recompute(soon) {
       const my = ++turn, lang = langOf(data.notation);
-      const r = await run('reconcile', plies, { lang, forced, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
-      if (my !== turn) return false;
+      let r, open;
+      do { // po kouscích, ať další oprava nečeká na dokončení celého výpočtu
+        while (piece) await piece.catch(() => {}); // ve frontě nesmí čekat kousek, který už nikdo nepotřebuje
+        if (my !== turn) return false;
+        piece = run('reconcile', plies, { lang, forced, budget: BUDGET, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
+        try { r = await piece; } finally { piece = null; }
+        if (my !== turn) return false;
+        open = r.plies.findIndex(p => p.pending);
+      } while (open >= 0 && !(soon && options.onEdit && !onlyDoubts && open > cur + AHEAD && r.plies.slice(cur + 1, open).some((p, i) => !forced[cur + 1 + i] && (checkAll || p.flagged))));
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
       Object.keys(forced).forEach(k => { if (!r.plies[k] || !r.plies[k].forced) delete forced[k]; });
       const need = unknown(r), found = {};
       // Druhá kontrola: když v partii není nic nejistého, vrátí podezřelé tahy, i ty už potvrzené (Scoresheet.secondLook)
-      if (!analysing && !need.length && r.plies.length && !r.plies.some((p, i) => !p.san || (p.flagged && !forced[i]))) {
+      if (open < 0 && !analysing && !need.length && r.plies.length && !r.plies.some((p, i) => !p.san || (p.flagged && !forced[i]))) {
         const key = r.plies.map(p => p.san + p.written + p.also).join() + !!engine;
         if (key !== lookKey) {
           const l = await run('secondLook', r.plies, lang);
@@ -158,7 +167,19 @@
       }
       res = r; doubts = found;
       if (need.length) analyse(need);
+      if (open >= 0) rest = finish(false);
       return true;
+    }
+    let piece = null;     // kousek, který se právě počítá
+    const BUDGET = 150, AHEAD = 10; // ms na jeden kousek; kolik půltahů před uživatelem musí být hotových
+    let rest = null;
+    const partial = () => !!res && res.plies.some(p => p.pending);
+    // Dopočítá partii na pozadí. finished: uživatel už ji měl projitou
+    async function finish(finished) {
+      if (!await recompute()) return; // otevírá se jiná partie, nebo mezitím uživatel něco změnil
+      if (finished && firstProblem(-1) >= 0) cur = firstProblem(-1); // rovnou na podezřelý tah
+      if (res.stoppedAt >= 0 && res.stoppedAt < cur) cur = res.stoppedAt; // vybraný tah už není dosažitelný: na tah, kde se přepis zastavil
+      render(); changed();
     }
 
     // Úprava od uživatele nebo nová partie: po dobu výpočtu nejde zadávat a točí se kolečko, pak after()
@@ -205,15 +226,13 @@
       }, () => { engine = null; }).then(async () => {
         analysing = false;
         while (job) await job.catch(() => {}); // úprava uživatele má přednost
-        if (!res || !await recompute()) return; // otevírá se jiná partie, nebo mezitím uživatel něco změnil
-        if (finished && firstProblem(-1) >= 0) cur = firstProblem(-1); // partie už byla projitá: rovnou na podezřelý tah
-        if (res.stoppedAt >= 0 && res.stoppedAt < cur) cur = res.stoppedAt; // vybraný tah už není dosažitelný: na tah, kde se přepis zastavil
-        render(); changed();
+        if (res) await finish(finished);
       });
     }
     // Až bude všechno spočítané, i motor
-    async function settled() { for (let w; w !== work || job;) { w = work; await w; await job; } }
-    function changed() { if (options.onChange) options.onChange(); }
+    async function settled() { for (let w, r; w !== work || r !== rest || job;) { w = work; r = rest; await w; await r; await job; } }
+    // dokud není hotová celá partie, stránka na výsledek dál čeká
+    function changed() { const f = partial() ? options.onEdit : options.onChange; if (f) f(); }
 
     function firstProblem(from) {
       if (!res) return -1;
@@ -243,7 +262,7 @@
       return start(async () => {
         if (!await layout()) return false;
         if (saved && saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
-        return recompute();
+        return recompute(true);
       }, () => {
         cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : firstProblem(-1);
         render();
@@ -272,7 +291,7 @@
       const first = plies.findIndex(p => p.gap);
       gaps = false; tail = null;
       Object.keys(forced).forEach(k => { if (+k >= first) delete forced[k]; });
-      edit(async () => await layout() && recompute(), () => { cur = Math.max(0, firstProblem(first - 1)); });
+      edit(async () => await layout() && recompute(true), () => { cur = Math.max(0, firstProblem(first - 1)); });
     }
 
     // Konec partie u tahu i: zápis za ním (tahy navíc, výsledek, poznámky) se odloží a jde vrátit
@@ -280,14 +299,14 @@
     function endAfter(i) {
       if (i == null) { plies = plies.concat(tail || []); tail = null; }
       else { tail = plies.slice(i + 1).concat(tail || []); plies = plies.slice(0, i + 1); Object.keys(forced).forEach(k => { if (+k > i) delete forced[k]; }); }
-      edit(recompute);
+      edit(() => recompute(true));
     }
 
     function setForced(i, san) {
       if (san) forced[i] = san; else { delete forced[i]; delete rechecked[i]; }
       if (san && doubts[i]) rechecked[i] = san;
       // ruční volby za opraveným tahem, které už nejsou legální, se zahodí v reconcile (spadne na čtení)
-      return edit(recompute);
+      return edit(() => recompute(true));
     }
 
     // Tahy přečtené Claudem z výřezu fotky: doplní se jako jeho čtení, ruční potvrzení zůstává na uživateli
@@ -298,7 +317,7 @@
         while (plies.length <= i) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
         plies[i] = Object.assign({}, plies[i], { san: r.san, claudeConfidence: r.confidence || 'low' });
       });
-      return edit(recompute, () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
+      return edit(() => recompute(), () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
     }
 
     function stats(from) {
@@ -491,6 +510,7 @@
       } else {
         sum = el('p', { class: 'ss-sum' }, ['Přečteno ', el('b', { text: s.done + ' půltahů' }), ', všechny tahy odpovídají pravidlům.']);
       }
+      if (partial()) sum.append(' Zbytek partie se ještě kontroluje.');
       wrap.append(sum);
       const confirmed = res.plies.filter((p, i) => p.san && forced[i]).length;
       if (!onlyDoubts) wrap.append(el('label', { class: 'ss-all' }, [el('input', { type: 'checkbox', checked: checkAll, onchange: e => {
@@ -582,7 +602,7 @@
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, clear, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, busy: () => analysing };
+    return { load, clear, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, partial, busy: () => analysing };
   }
 
   root.ScoresheetReview = { create };

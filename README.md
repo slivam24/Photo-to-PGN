@@ -2,9 +2,9 @@
 
 Přepis šachového partiáře z fotky do PGN.
 
-Hlavní verze (`web/index.html`) je **zdarma**: text z fotky rozpozná **Google Cloud Vision** (prvních 1000 fotek měsíčně zdarma) a aplikace ho sama přiřadí k tahům a ověří podle pravidel šachu. Co nejde přečíst, doplníš ručně. Zbytek zápisu je v PGN jako komentář, takže partii dokončíš v editoru.
+Na hlavní stránce (`web/index.html`) se nahoře přepíná, čím partiář přečíst. První volba je **zdarma**: text z fotky rozpozná **Google Cloud Vision** (prvních 1000 fotek měsíčně zdarma) a aplikace ho sama přiřadí k tahům a ověří podle pravidel šachu. Co nejde přečíst, doplníš ručně. Zbytek zápisu je v PGN jako komentář, takže partii dokončíš v editoru. Druhá volba je **Claude**: čte výrazně přesněji a platí ho autor aplikace, do společného denního limitu. Kdo chce, zadá v oddílu Vlastní klíče svůj klíč ke Google Cloud Vision nebo Claude API.
 
-Starší verze s čtením přes Claude API (`web/claude.html`) čte rukopis výrazně lépe, ale je placená (kolem 0,10 až 0,30 USD za partiář).
+Starší verze s vlastním klíčem ke Claude API (`web/claude.html`) je placená (kolem 0,10 až 0,30 USD za partiář).
 
 Novější samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z auditu) je uložená ve větvi [`claude-verze`](../../tree/claude-verze). Na `main` se nepoužívá, je tam schovaná pro případ, že ji budeme chtít vrátit.
 

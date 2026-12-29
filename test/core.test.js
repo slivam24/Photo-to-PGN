@@ -562,6 +562,16 @@ test('společné čtení obou partiářů: rozdělení odpovědi, pochybnost a k
   assert.deepEqual(flags('1. a4 | a5\n2. Va3 | h6\n3. Vh3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5'), []);
 });
 
+test('kontrola po kouscích: tahy jsou hned, na co nezbyl čas, má pending, a nakonec vyjde totéž', () => {
+  const plies = S.orderPlies(T.parse('1. a4 | a5\n2. Va3 | h6\n3. Vb3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5\n6. c3 | e5').plies).map(p => Object.assign(p, { trusted: true }));
+  const go = budget => S.reconcile(plies, { Chess, lang: 'czech', budget }).plies;
+  const part = go(-1), whole = go(), again = go(-1); // -1: čas už vypršel
+  assert.ok(part.some(p => p.pending && p.san === 'Rb3'));
+  assert.deepEqual(part.map(p => p.san), whole.map(p => p.san));
+  assert.ok(whole.some(p => p.flagged && p.san === 'Rb3') && !whole.some(p => p.pending));
+  assert.deepEqual(again, whole);
+});
+
 test('druhá kontrola: podobně psaný výrazně lepší tah, přehlédnutá hrubka a šach, který tah nedává', () => {
   const line = (sans, extra) => sans.map((san, i) => Object.assign({ san, written: san, also: [san] }, (extra || {})[i]));
   // rozbor: všechny tahy za 0, jen u vyjmenovaných půltahů jinak
