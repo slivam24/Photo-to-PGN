@@ -337,7 +337,7 @@ a { color: var(--accent); }
     let bad = 0, turned = 0;
     for (const [i, p] of list.entries()) {
       say('photoStatus', 'Připravuji fotku ' + (i + 1) + ' z ' + list.length + '…');
-      try { const r = await Signatures.turn(p.blob, p.two); await bake(p, r || 0, [], r === null); if (r) turned++; } catch (e) { bad++; }
+      try { const r = await Signatures.turn(p.blob, p.two); if (p.two) p.cut = await Signatures.gap(p.blob, r || 0) || p.cut; await bake(p, r || 0, [], r === null); if (r) turned++; } catch (e) { bad++; }
     }
     $('coveredBtn').disabled = $('hideBtn').disabled = false;
     say('photoStatus', (bad ? 'Fotky, které nejde otevřít: ' + bad + ', odeber je. ' : '') + (turned ? 'Otočené fotky: ' + turned + '. Mrkni na náhledy; kdyby některá stála špatně, klepni na ni a otoč ji.' : ''), bad); renderPhotos();
