@@ -74,31 +74,86 @@
   // Změřeno na 8 partiářích: tatáž partie aspoň 0,60 (Sonnet), různé partie nejvýš 0,10
   const SAME_GAME = 0.4;
 
+  /* ---------- Pokračování na dalším listu ---------- */
+
+  /**
+   * Je list pokračováním partie? Čísla tahů má zase od 1, ale jeho tahy ze základního postavení zahrát nejdou.
+   * Změřeno na srpnovém turnaji: 238 prvních listů aspoň 0,85, 12 pokračování nejvýš 0,59.
+   */
+  function isNext(plies, Chess) {
+    const start = plies.slice(0, 8);
+    if (start.filter(p => p.written).length < 2) return false;
+    return Scoresheet.reconcile(start, { Chess, quick: true }).plies.reduce((sum, p) => sum + (p.san && p.written ? p.score : 0), 0) / start.length < 0.7;
+  }
+
+  /** Půltahy obou listů jednoho hráče za sebou; part = na kterém listu tah je. rows: kolik řádků má první list. */
+  function join(first, rows, next) {
+    const out = first.map(p => Object.assign({}, p, { part: 0 }));
+    // nečitelný konec prvního listu se doplní prázdnými tahy; delší prázdno znamená, že hráč list nedopsal
+    const end = 2 * (rows - Math.ceil(first.length / 2) <= 2 ? Math.max(rows, Math.ceil(first.length / 2)) : Math.ceil(first.length / 2));
+    while (out.length < end) out.push({ written: '', san: '', alternatives: [], confidence: 'low', missing: true, at: out.length, part: 0 });
+    return out.concat(next.map(p => Object.assign({}, p, { part: 1 }))).map((p, i) => Object.assign(p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
+  }
+
+  /** Ke kterému prvnímu listu partie pokračování patří: pole indexů do firsts (-1 = žádný nezbyl). Listy { photo, k } podle pořadí fotek (order). */
+  function pairNext(firsts, nexts, order) {
+    const used = new Set(), at = x => order.indexOf(x.photo);
+    return nexts.map(n => {
+      const free = firsts.map((f, i) => i).filter(i => !used.has(i));
+      const before = free.filter(i => at(firsts[i]) < at(n));
+      let i = free.find(i => firsts[i].photo === n.photo);
+      if (i == null && nexts.some(m => m !== n && m.photo === n.photo)) i = free.find(i => firsts[i].k === n.k && firsts.some((f, j) => j !== i && f.photo === firsts[i].photo));
+      if (i == null && before.length && firsts.some(f => at(f) > at(n))) i = before[before.length - 1]; // fotky jdou po hráčích
+      if (i == null) i = free[0];
+      if (i == null) return -1;
+      used.add(i);
+      return i;
+    });
+  }
+
+  const LONG = 50; // na dalším listu pokračuje jen partie, která má na prvním aspoň tolik půltahů
+  // Pokračování patří k partii z předchozí fotky, jinak k jediné dlouhé partii, které chybí; jinak vybere člověk
+  function placeNexts(reads, out, byName) {
+    reads.forEach((r, i) => {
+      if (!r.next || out[i] != null) return;
+      const at = g => reads.filter((q, j) => out[j] === g), room = g => {
+        const firsts = at(g).filter(q => !q.next);
+        return firsts.some(q => q.plies.length >= LONG) && at(g).length - firsts.length < firsts.length;
+      };
+      const near = reads.findIndex(q => !q.next && q.photo === r.photo), before = reads.map((q, j) => (j < i && !q.next ? j : -1)).filter(j => j >= 0).pop();
+      const named = byName(r), last = out[near >= 0 ? near : before], all = [...new Set(out)].filter(g => g != null && g >= 0 && room(g));
+      if (named != null) { if (room(named)) out[i] = named; }
+      else if (last != null && last >= 0 && room(last)) out[i] = last;
+      else if (all.length === 1) out[i] = all[0];
+    });
+    return out;
+  }
+
   /**
    * Doplní partii k nepřiřazeným čtením. reads: [{ headers: { white, black }, plies, game }], game = index partie nebo null.
-   * Vrací nové pole hodnot game (null = nejisté, vybere člověk).
+   * Pokračování na dalším listu má next: true. Vrací nové pole hodnot game (null = nejisté, vybere člověk).
    */
   function assign(games, reads) {
     const out = reads.map(r => (r.game == null ? null : r.game));
-    const free = g => out.filter(x => x === g).length < SHEETS_PER_GAME;
+    const free = g => out.filter((x, i) => x === g && !reads[i].next).length < SHEETS_PER_GAME;
     const scores = reads.map((r, i) => (out[i] != null ? null : games.map(g => [nameScore(r.headers.white, g.white), nameScore(r.headers.black, g.black)])));
     const pick = list => { // jasně nejlepší partie, jinak null
       const s = list.map(([w, b], g) => [(w + b) / 2, g]).sort((x, y) => y[0] - x[0]);
       return s.length && s[0][0] >= 0.7 && (s.length < 2 || s[0][0] - s[1][0] >= 0.1) ? s[0][1] : null;
     };
     const put = (i, g) => { if (g == null || out[i] != null || !free(g)) return false; out[i] = g; return true; };
-    reads.forEach((r, i) => { if (out[i] == null) put(i, pick(scores[i])); });
+    reads.forEach((r, i) => { if (out[i] == null && !r.next) put(i, pick(scores[i])); });
     // Jména nestačila: stejné tahy jako jiný partiář
     for (let again = true; again;) {
       again = false;
       reads.forEach((r, i) => reads.forEach((q, j) => {
-        if (i === j || out[i] != null || q.game === -1 || !(agreement(r.plies, q.plies) >= SAME_GAME)) return;
+        if (i === j || out[i] != null || r.next || q.next || q.game === -1 || !(agreement(r.plies, q.plies) >= SAME_GAME)) return;
         if (out[j] != null) { again = put(i, out[j]) || again; return; }
         const g = pick(scores[i].map(([w, b], k) => [Math.max(w, scores[j][k][0]), Math.max(b, scores[j][k][1])])); // z každého listu čitelnější jméno
         if (put(i, g)) { put(j, g); again = true; }
       }));
     }
-    return out;
+    return placeNexts(reads, out, r => pick(scores[reads.indexOf(r)]));
   }
 
   const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < 0.2; };
@@ -110,13 +165,13 @@
   function group(reads, next) {
     const out = reads.map(r => (r.game == null ? null : r.game));
     reads.forEach((r, i) => {
-      if (out[i] != null) return;
-      const free = j => out[j] != null && out[j] >= 0 && out.filter(x => x === out[j]).length < SHEETS_PER_GAME;
+      if (out[i] != null || r.next) return;
+      const free = j => !reads[j].next && out[j] != null && out[j] >= 0 && out.filter((x, k) => x === out[j] && !reads[k].next).length < SHEETS_PER_GAME;
       let j = reads.findIndex((q, k) => free(k) && agreement(r.plies, q.plies) >= SAME_GAME && agreement(r.plies, q.plies, true) >= SAME_GAME);
       if (j < 0) j = reads.findIndex((q, k) => free(k) && q.photo === r.photo && !different(r.plies, q.plies));
       out[i] = j < 0 ? next++ : out[j];
     });
-    return out;
+    return placeNexts(reads, out, () => null);
   }
 
   /* ---------- Doplnění PGN ---------- */
@@ -137,5 +192,5 @@
     return games.map((g, i) => (done[i] && done[i].sans.length ? fill(g, done[i]) : g.raw)).join('\n\n') + '\n';
   }
 
-  return { decode, parse, different, assign, group, build, SHEETS_PER_GAME };
+  return { decode, parse, different, isNext, join, pairNext, assign, group, build, SHEETS_PER_GAME };
 });

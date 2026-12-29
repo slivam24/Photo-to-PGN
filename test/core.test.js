@@ -505,6 +505,46 @@ test('turnaj bez rozlosování: partiáře téže partie k sobě, ostatní zvlá
   assert.deepEqual(Tour.group([read(1, OPERA, 4), read(1, OPERA, 4), read(1, OPERA), read(2, OPERA, -1)], 7), [4, 4, 7, -1]); // třetí se nepřidá, ruční volba platí
 });
 
+// Dlouhá partie z náhodných tahů (pokaždé stejná): 60 řádků na prvním listu, zbytek na dalším
+const longGame = plies => {
+  const g = new Chess();
+  for (let seed = 7; g.history().length < plies;) { seed = (seed * 1103515245 + 12345) % 2147483648; const m = g.moves(); g.move(m[(seed >> 8) % m.length]); if (g.game_over()) g.undo(); }
+  return g.history();
+};
+const paper = moves => S.orderPlies(moves.map((written, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written })), {}).map((p, i) => Object.assign(p, { at: i, trusted: true }));
+
+test('turnaj: pokračování na dalším listu se pozná a připojí, u každého hráče od jeho tahu', () => {
+  const moves = longGame(140), first = moves.slice(0, 120), late = moves.filter((_, i) => i !== 50 && i !== 51); // druhý hráč vynechal řádek
+  assert.ok(!Tour.isNext(paper(first), Chess) && !Tour.isNext(paper(OPERA.slice(0, 4)), Chess) && !Tour.isNext([], Chess));
+  assert.ok(Tour.isNext(paper(moves.slice(120)), Chess) && Tour.isNext(paper(late.slice(120)), Chess));
+  const a = Tour.join(paper(first), 60, paper(moves.slice(120))), b = Tour.join(paper(late.slice(0, 120)), 60, paper(late.slice(120)));
+  assert.deepEqual([a.length, a[120].part, a[120].at, a[120].move_number, a[119].part], [140, 1, 0, 61, 0]);
+  const [x, y] = S.alignSheets(a, b, { Chess });
+  assert.deepEqual([x.findIndex(p => p.part === 1), y.findIndex(p => p.part === 1)], [120, 122]); // přechod je u každého jinde
+  assert.deepEqual(S.reconcile(S.mergeSheets(a, b, { Chess }), { Chess }).plies.map(p => p.san), moves);
+  // poslední řádek prvního listu nečitelný: pokračování se neposune; nedopsaný list: naváže se hned
+  assert.equal(Tour.join(paper(first.slice(0, 118)), 60, paper(moves.slice(120))).findIndex(p => p.part), 120);
+  assert.equal(Tour.join(paper(first.slice(0, 99)), 60, paper(moves.slice(100))).findIndex(p => p.part), 100);
+});
+
+test('turnaj: pokračování patří k partii z předchozí fotky, jinak vybere člověk', () => {
+  const long = i => OPERA.concat(OPERA).map(m => i + m), read = (photo, moves, next, game = null) => Object.assign(sheetRead('', '', moves), { photo, next, game });
+  const more = photo => read(photo, ['Kg1', 'Kg8'], true);
+  assert.deepEqual(Tour.group([read(1, long(1)), read(1, long(1)), more(2), more(2), read(3, long(3)), more(4)], 0), [0, 0, 0, 0, 1, 1]);
+  assert.deepEqual(Tour.group([read(1, long(1)), read(2, OPERA), more(3)], 0), [0, 1, 0]); // předchozí partie je krátká, dlouhá je jediná
+  assert.deepEqual(Tour.group([read(1, long(1)), read(2, long(2)), read(3, OPERA), more(4)], 0), [0, 1, 2, null]);
+  assert.deepEqual(Tour.group([read(1, long(1)), more(2), more(3)], 0), [0, 0, null]); // jeden hráč, dvě pokračování
+  const g = Tour.parse(DRAW);
+  assert.deepEqual(Tour.assign(g, [sheetRead('Máslo', 'Jansa', long(1)), sheetRead('Wichs', 'Řeháček O', long(2)), Object.assign(sheetRead('Máslo', 'Jansa', ['Kg1', 'Kg8']), { next: true })]), [0, 1, 0]); // jména mají přednost
+  // který list komu: strana společné fotky, jinak pořadí fotek
+  const f = (photo, k = 0) => ({ photo, k }), order = [1, 2, 3, 4];
+  assert.deepEqual(Tour.pairNext([f(1, 0), f(1, 1)], [f(2, 1), f(2, 0)], order), [1, 0]);
+  assert.deepEqual(Tour.pairNext([f(1), f(2)], [f(3), f(4)], order), [0, 1]);
+  assert.deepEqual(Tour.pairNext([f(1), f(3)], [f(2), f(4)], order), [0, 1]);
+  assert.deepEqual(Tour.pairNext([f(1), f(3)], [f(4)], order), [0]);
+  assert.deepEqual(Tour.pairNext([f(1)], [f(2), f(3)], order), [0, -1]);
+});
+
 test('jediný partiář: podobný tah, který je podle motoru aspoň o pěšce lepší, je ke kontrole', () => {
   const g = new Chess(); ['e4', 'e5', 'Nf3', 'Nc6'].forEach(m => g.move(m));
   const flag = (last, best, gain) => {

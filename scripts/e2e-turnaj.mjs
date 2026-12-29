@@ -368,6 +368,32 @@ await page.waitForFunction(() => /Rd8#|33/.test(document.querySelector('#games')
 const [gap] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
 check(/Vd8#|Rd8#/.test(readFileSync(await gap.path(), 'utf8')), 'po doplnění vynechaného tahu sedí partie až do matu');
 
+// Pokračování na dalším listu: připojí se k partii a vidět je jen list s kontrolovaným tahem
+const { Chess } = require('../web/chess.js'), long = new Chess();
+for (let seed = 7; long.history().length < 130;) { seed = (seed * 1103515245 + 12345) % 2147483648; const m = long.moves(); long.move(m[(seed >> 8) % m.length]); if (long.game_over()) long.undo(); }
+const czech = long.history().map(m => m.replace(/[QRBN]/g, c => ({ Q: 'D', R: 'V', B: 'S', N: 'J' })[c]).replace(/O/g, '0'));
+await joint(reply('Máslo', 'Jansa', czech.slice(0, 120), ''));
+pairAnswer = reply('', '', czech.slice(120), '1-0');
+await page.setInputFiles('#photoInput', await table('pokracovani.png', ['#ffffff', '#ff80ff']));
+await covered();
+await page.click('#readBtn:not([disabled])');
+await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+await settled();
+check((await rows()).length === 1 && (await names())[0] === 'Máslo – Jansa' && !await page.locator('.loose').count(), 'pokračování se připojí ke své partii: ' + (await rows()).join(' | '));
+await page.click('#games tr:nth-child(1) button');
+await page.waitForFunction(() => document.querySelectorAll('#photos .sheet').length === 4 && document.querySelector('#crops canvas'));
+const sheetsAt = async move => { await calm(); await page.click('.ss-mv[aria-label^="' + move + '"]'); return (await page.$$eval('#photos .sheet', l => l.map(x => (x.hidden ? 0 : 1)).join(''))) + ' ' + (await page.locator('#crops div').allTextContents()).join(', '); };
+const seen = [await sheetsAt('60. černý'), await sheetsAt('61. bílý')];
+check(seen.join('; ') === '1010 1. partiář, 2. partiář; 0101 1. partiář, pokračování, 2. partiář, pokračování', 'u každého hráče je vidět jen list s tahem: ' + seen.join('; '));
+await page.screenshot({ path: join(outDir, 'turnaj-pokracovani.png'), fullPage: true });
+await page.click('#bothBtn');
+check(await page.locator('#photos .sheet:visible').count() === 4, 'druhý list je na jedno klepnutí');
+await page.click('#bothBtn');
+await page.setViewportSize({ width: 390, height: 844 });
+check(await page.locator('#photos .sheet:visible').count() === 2 && !await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'pokračování na telefonu nepřetéká');
+await page.locator('.photos-card').screenshot({ path: join(outDir, 'turnaj-pokracovani-mobil.png') });
+await page.setViewportSize({ width: 1200, height: 900 });
+
 // fotka na boku se otočí sama
 const side = await file('x.png', ['#ffffff']);
 side.buffer = Buffer.from(await page.evaluate(async src => {
