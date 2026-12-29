@@ -166,6 +166,14 @@ a { color: var(--accent); }
     <p class="note">Rozdělaná práce se ukládá v tomto prohlížeči, i fotky (už se schovanými podpisy). Až budeš hotov(a), smaž ji.</p>
   </section>
 
+  <section class="card" id="doubtCard" aria-labelledby="hDoubt" hidden>
+    <h2 id="hDoubt">Podezřelé tahy</h2>
+    <p class="note">Tahy, které jdou zahrát, ale motoru nebo zápisu neodpovídají. Hledají se jen v partiích, kde už není nic nejistého. U každého porovnej výřezy z partiářů a rozhodni.</p>
+    <table class="games"><thead><tr><th>Partie</th><th>Tah</th><th>Proč</th><th></th></tr></thead><tbody id="doubts"></tbody></table>
+    <div class="row"><button class="btn primary" type="button" id="doubtBtn">Projít podezřelé tahy</button></div>
+    <p class="status" id="doubtStatus" role="status"></p>
+  </section>
+
   <div class="result" id="result" hidden>
     <section class="card" aria-labelledby="hReview">
       <h2 id="hReview">Kontrola tahů</h2>
@@ -219,7 +227,7 @@ a { color: var(--accent); }
   let photos = [];
   const saved = {}; // ruční práce na partii { index: stav kontroly tahů }
   const filled = {}; // hromadně vyplněná hlavička { index: { event, date, round } }
-  let done = [];    // výsledek partie { n (počet partiářů), sans, comments, tail, result, headers, unsure, stopped, clash, other }, null bez partiáře, undefined čeká na výpočet
+  let done = [];    // výsledek partie { n (počet partiářů), sans, comments, tail, result, headers, unsure, stopped, clash, other, looked (prošla druhou kontrolou), doubts (podezřelé tahy) }, null bez partiáře, undefined čeká na výpočet
 
   /* ---------- Uložení v prohlížeči ---------- */
   const db = new Promise(resolve => {
@@ -444,21 +452,22 @@ a { color: var(--accent); }
     const head = own ? { white: longest('white'), black: longest('black'), event: longest('event'), date: r.map(x => x.headers.date || '').sort((p, q) => (Scoresheet.normDate(p) === '????.??.??') - (Scoresheet.normDate(q) === '????.??.??'))[0] }
       : { white: games[g].white, black: games[g].black, round: games[g].round };
     Object.assign(head, filled[g]);
+    // společné čtení píše figury vždy česky
+    const notation = list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value, how = lang => ({ Chess, lang });
     return { headers: Object.assign(head, { result: official !== '*' ? official : results[0] || '' }),
-      // společné čtení píše figury vždy česky
-      notation: list.every(s => s.pair) ? 'czech' : list.some(s => s.pair) ? 'unknown' : $('notation').value, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies) : a.plies, n: r.length,
-      second: alone && { plies: Scoresheet.mergeSheets(...alone), notation: $('notation').value },
+      notation, plies: b ? Scoresheet.mergeSheets(a.plies, b.plies, how(notation)) : a.plies, n: r.length,
+      second: alone && { plies: Scoresheet.mergeSheets(...alone, how($('notation').value)), notation: $('notation').value },
       notes: doubt ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', doubt,
-      sheets: b ? Scoresheet.alignSheets(a.plies, b.plies) : [a.plies],
+      sheets: b ? Scoresheet.alignSheets(a.plies, b.plies, how(notation)) : [a.plies],
       clash: !!b && Tournament.different(a.plies, b.plies),
       other: results.find(v => v !== (official !== '*' ? official : results[0])) || '' };
   }
   // Výsledek z kontroly tahů (ruční opravy i motor), jinak jen podle pravidel
-  const hidden = ScoresheetReview.create(document.createElement('div'), {});
+  const hidden = ScoresheetReview.create(document.createElement('div'), { czech: true });
   // Uloží výsledek partie; state jen když na ní někdo pracoval
   function remember(g, rev, d, state) {
     const st = rev.getStats();
-    done[g] = { n: d.n, texts: texts(g), sans: rev.getSans(), comments: rev.getComments(), tail: rev.getRest(), result: rev.getHeaders().result, headers: rev.getHeaders(), unsure: st.flagged, stopped: st.stopped, clash: d.clash, other: state ? '' : d.other, doubt: d.doubt && !state };
+    done[g] = { n: d.n, texts: texts(g), sans: rev.getSans(), comments: rev.getComments(), doubts: rev.getDoubts(), tail: rev.getRest(), result: rev.getHeaders().result, headers: rev.getHeaders(), unsure: st.flagged, stopped: st.stopped, clash: d.clash, other: state ? '' : d.other, doubt: d.doubt && !state, looked: rev !== hidden && !rev.busy() };
     if (state) saved[g] = state;
     saveGame(g);
   }
@@ -481,6 +490,25 @@ a { color: var(--accent); }
       await new Promise(ok => setTimeout(ok));
     }
     computing = false; renderGames();
+    lookAgain();
+  }
+  // Druhá kontrola motorem i u partií, které nikdo neotevřel: po jedné na pozadí (asi 10 s na partii)
+  const second = ScoresheetReview.create(document.createElement('div'), { czech: true, engine: ChessEngine });
+  const unlooked = () => done.reduce((n, d, g) => n + (d && !d.looked && g !== open ? 1 : 0), 0);
+  let looking = false;
+  async function lookAgain() {
+    if (looking) return;
+    looking = true;
+    for (let g; (g = done.findIndex((d, i) => d && !d.looked && i !== open)) >= 0;) {
+      const was = done[g], state = saved[g], d = gameData(g);
+      second.load(d, state);
+      await second.settled();
+      if (done[g] !== was || saved[g] !== state || g === open) continue; // mezitím se změnila nebo ji někdo otevřel
+      remember(g, second, d, state);
+      if (rows[g] && rows[g].isConnected) { const tr = row(g); rows[g].replaceWith(tr); rows[g] = tr; }
+      renderInfo();
+    }
+    looking = false;
   }
   // reread: přibylo čtení, partie s dvěma nejistými partiáři se spočítá znovu i při stejném počtu
   function matchAll(reread) {
@@ -515,8 +543,9 @@ a { color: var(--accent); }
   }
   function renderInfo() {
     const list = shown(), st = list.map(state), wait = list.filter(g => done[g] === undefined).length, have = list.filter(g => done[g] !== null).length;
-    say('gamesInfo', (own ? 'Partie: ' + list.length : 'Partiář má ' + have + ' z ' + games.length + ' partií') + ', z toho k ověření ' + st.filter(s => s[1]).length + (wait ? ', počítá se ještě ' + wait : '') + '.');
+    say('gamesInfo', (own ? 'Partie: ' + list.length : 'Partiář má ' + have + ' z ' + games.length + ' partií') + ', z toho k ověření ' + st.filter(s => s[1]).length + (wait ? ', počítá se ještě ' + wait : '') + (unlooked() ? '. Motor ještě hledá podezřelé tahy, zbývá partií: ' + unlooked() : '') + '.');
     $('downloadBtn').disabled = !!wait;
+    renderDoubts();
   }
   let rows = []; // řádek tabulky podle partie; při výpočtu se mění jen ten hotový, ať klepnutí nemine tlačítko
   function row(i) {
@@ -598,26 +627,53 @@ a { color: var(--accent); }
     if (key === cropKey) return; // motor překresluje kontrolu i beze změny tahu
     cropKey = key;
     const kids = !selected ? [] : shots.flatMap(({ img, grid }, k) => {
-      const p = openData.sheets[k][selected.index];
+      const p = openData.sheets[k][selected.from];
       const c = grid && p && p.at != null && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
       return c ? [el('div', {}, (k + 1) + '. partiář', c)] : [];
     });
     $('crops').replaceChildren(...kids);
     $('crops').hidden = !kids.length;
   }
-  const review = ScoresheetReview.create($('review'), { czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
+  const review = ScoresheetReview.create($('review'), { czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
   function title() {
     const h = review.getHeaders();
     $('hReview').textContent = 'Kontrola tahů: ' + (h.round ? h.round + ' ' : '') + (h.white || '?') + ' – ' + (h.black || '?');
     if (own) document.querySelectorAll('#photos option[value="' + open + '"]').forEach(o => { o.textContent = (h.round || '') + '  ' + label(open); });
   }
+  // Přehled podezřelých tahů ze všech partií a jejich procházení jednoho po druhém
+  const doubtful = () => shown().filter(g => done[g] && (done[g].doubts || []).length);
+  let walked = null, doubtKey = ''; // partie, které už procházení ukázalo
+  function renderDoubts() {
+    const list = doubtful().flatMap(g => done[g].doubts.map(d => ({ g, d }))), key = JSON.stringify(list.map(x => [label(x.g), x]));
+    if (key === doubtKey) return;
+    doubtKey = key;
+    if (list.length) $('doubtCard').hidden = false; // po vyřešení zůstane vidět, že už nic nezbývá
+    $('doubtBtn').disabled = !list.length;
+    say('doubtStatus', list.length ? 'Podezřelých tahů: ' + list.length + '.' : 'Žádný podezřelý tah nezbývá.');
+    $('doubts').replaceChildren(...list.map(({ g, d }) => el('tr', {}, el('td', { textContent: (head(g).round ? head(g).round + ' ' : '') + label(g) }), el('td', { textContent: d.move }), el('td', { textContent: d.text }),
+      el('td', {}, el('button', { type: 'button', className: 'btn', textContent: 'Rozhodnout', ariaLabel: 'Rozhodnout ' + d.move + ', ' + label(g), onclick: () => { walked = new Set([g]); openGame(g, true, d.i); } })))));
+  }
+  $('doubtBtn').onclick = () => { walked = new Set(); nextGame(); };
+  function nextGame() {
+    const g = doubtful().find(x => !walked.has(x));
+    if (g == null) { walked = null; closeGame(); renderGames(); $('doubtCard').scrollIntoView({ block: 'start' }); return; }
+    walked.add(g); openGame(g, true, done[g].doubts[0].i);
+  }
+  // V partii už nic nezbývá. Po opravě může motor ještě najít další tah, proto se na něj počká.
+  async function nextDoubt() {
+    const g = open;
+    await review.settled();
+    if (open === g && walked && !review.selectNext()) nextGame();
+  }
   function closeGame() { open = -1; $('result').hidden = true; }
-  async function openGame(g, scroll) {
+  // doubt: pořadí podezřelého tahu, na kterém procházení začne
+  async function openGame(g, scroll, doubt) {
     open = g;
     shots = []; cropKey = '';
     const d = gameData(g);
     openData = d;
-    review.load(d, saved[g]);
+    if (doubt == null) walked = null;
+    review.load(d, saved[g], { onlyDoubts: doubt != null, at: doubt });
     $('result').classList.toggle('draw', !own);
     title();
     $('result').hidden = false;
@@ -631,6 +687,7 @@ a { color: var(--accent); }
       await img.decode().catch(() => {});
       found.push({ img, grid: img.naturalWidth ? SheetGrid.detect(img) : null });
     }
+    lookAgain(); // předchozí partie, kterou motor nestihl
     if (open !== g || openData !== d) return; // mezitím se otevřela jiná partie
     $('photos').replaceChildren(...kids);
     shots = found; cropKey = ''; renderCrops();

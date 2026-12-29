@@ -28,5 +28,7 @@
       go();
     });
   }
-  root.ChessEngine = engine;
+  // jeden motor pro celou stránku: dotazy jdou po sobě
+  let last = Promise.resolve();
+  root.ChessEngine = fens => (last = last.catch(() => {}).then(() => engine(fens)));
 })(typeof self !== 'undefined' ? self : this);

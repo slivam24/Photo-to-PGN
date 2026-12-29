@@ -446,7 +446,7 @@ footer { color: var(--muted); font-size: 12px; }
     const longest = k => reads.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
     const headers = { white: longest('white'), black: longest('black'), event: longest('event'), site: pick('site'), round: pick('round'),
       date: pick('date', v => Scoresheet.normDate(v) !== '????.??.??'), result: pick('result') };
-    const plies = reads.length > 1 ? Scoresheet.mergeSheets(reads[0].plies, reads[1].plies) : reads[0].plies;
+    const merge = ([a, b], notation) => (b ? Scoresheet.mergeSheets(a.plies, b.plies, { Chess, lang: notation }) : a.plies);
     const box = $('photos'); box.textContent = '';
     for (const k of sheets.keys()) {
       const cv = await uprightPhoto(k), shot = document.createElement('div');
@@ -455,9 +455,9 @@ footer { color: var(--muted); font-size: 12px; }
       const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
       shot.append(img, mark); box.append(shot);
     }
-    const notation = $('notation').value || 'unknown', second = joint && joint.second;
-    review.load({ headers, notation: joint ? 'czech' : notation, plies,
-      second: second && { plies: Scoresheet.mergeSheets(second[0].plies, second[1].plies), notation },
+    const notation = $('notation').value || 'unknown', second = joint && joint.second, main = joint ? 'czech' : notation;
+    review.load({ headers, notation: main, plies: merge(reads, main),
+      second: second && { plies: merge(second, notation), notation },
       notes: second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '' });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;

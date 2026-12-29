@@ -149,6 +149,8 @@ page = await context.newPage(); watch(page);
 await page.goto(url);
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3);
 await settled();
+await page.waitForFunction(() => !/Motor ještě hledá/.test(document.querySelector('#gamesInfo').textContent), null, { timeout: 60000 });
+check(await page.evaluate(() => new Promise(ok => { indexedDB.databases().then(l => { const r = indexedDB.open(l[0].name); r.onsuccess = () => { const s = r.result.transaction(r.result.objectStoreNames).objectStore(r.result.objectStoreNames[0]), k = s.getAllKeys(), v = s.getAll(); v.onsuccess = () => { ok(k.result.every((x, i) => x[0] !== 'g' || !v.result[i].done || v.result[i].done.looked)); r.result.close(); }; }; }); })), 'motor projde na pozadí i neotevřené partie');
 const [d] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
 const pgn = readFileSync(await d.path(), 'utf8');
 check(d.suggestedFilename() === 'rapid-s-tahy.pgn' && (pgn.match(/\[Event /g) || []).length === 3, 'po znovunačtení se stáhne celý turnaj');
@@ -309,6 +311,41 @@ await joint('');
 check(await page.isHidden('#tableNote'), 'u fotky s tabulkou se nic neradí');
 check(pairs.length === 1 && shared.length === 2 && (await rows())[0].startsWith('bez nejistot, 33'), 'když společné čtení selže, přečte se každý zvlášť: ' + (await rows()).join(' | '));
 check(looked > 0 && !await page.locator('.ph .err').count(), 'fotku, u které nepozná natočení, dá zkontrolovat: ' + looked);
+// Podezřelé tahy: 4. Dh3 nechá dámu sebrat a soupeř to přehlédne; přehled je ukáže a projde i bez otevírání partie
+const engineDone = () => page.waitForFunction(() => /^(?!.*Motor ještě hledá)/.test(document.querySelector('#gamesInfo').textContent), null, { timeout: 60000 });
+const BLUNDER = 'd4 d5 Jc3 Jf6 Dd3 c6 Dh3 a6 a3 e6 Jf3 Se7'.split(' ');
+await joint(reply('Máslo', 'Jansa', BLUNDER, '1-0'));
+await engineDone();
+const doubts = () => page.locator('#doubts tr td:nth-child(2)').allTextContents(), decide = text => page.locator('#review .ss-acts button', { hasText: text }).click();
+const found = await doubts();
+check(found.length > 0 && found[0] === '4. Dh3', 'přehled ukáže podezřelé tahy: ' + found.join(', '));
+await page.click('#doubtBtn');
+await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2);
+check(/^Tah 4\. bílý/.test(await page.textContent('#review h4')) && /Platí Dh3/.test(await page.textContent('#review .ss-acts')), 'procházení začne na podezřelém tahu, vidět jsou výřezy z obou partiářů');
+await page.screenshot({ path: join(outDir, 'turnaj-podezrele.png'), fullPage: true });
+for (const _ of found) { await page.waitForTimeout(350); await decide('Nevím'); }
+await page.waitForFunction(() => document.querySelector('#result').hidden);
+check((await doubts()).length === found.length, 'nerozhodnuté tahy v přehledu zůstanou');
+await page.click('#doubtBtn');
+for (const _ of found) { await page.waitForTimeout(350); await page.click('#review .ss-acts .primary'); }
+await page.waitForFunction(() => document.querySelector('#result').hidden && document.querySelector('#doubtBtn').disabled);
+check(!(await doubts()).length && /nezbývá/.test(await page.textContent('#doubtStatus')), 'po rozhodnutí z přehledu zmizí');
+check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'přehled nepřetéká');
+
+// Vynechaný tah: 10. tah bílého na papíře chybí, zbytek partie zůstane na svém místě a výřezy ukazují správná políčka
+await joint(reply('Máslo', 'Jansa', OPERA.filter((_, i) => i !== 20), '1-0'));
+await page.click('#games tr:nth-child(1) button');
+await page.waitForSelector('#crops canvas', { state: 'attached' });
+await page.waitForTimeout(350); await page.click('.ss-mv[aria-label^="11. bílý"]');
+check(await page.textContent('.ss-mv.cur') !== null && /„Sxb5\+“|nic \(prázdné/.test(await page.textContent('#review .ss-detail')), 'mezera v zápisu má prázdné políčko: ' + (await page.textContent('#review .ss-detail p')));
+await page.waitForFunction(() => !/Šachový motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+await page.waitForTimeout(350); await page.click('.ss-mv[aria-label^="11. bílý"]');
+check(/nejspíš chybí tah/.test(await page.textContent('#review .ss-detail')) && await page.isHidden('#crops'), 'u chybějícího tahu to řekne a neukazuje cizí výřez');
+await page.locator('#review .ss-opts select').selectOption('Bxb5+').catch(() => page.locator('#review .ss-opt', { hasText: 'Sxb5+' }).first().click());
+await page.waitForFunction(() => /Rd8#|33/.test(document.querySelector('#games').textContent));
+const [gap] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
+check(/Vd8#|Rd8#/.test(readFileSync(await gap.path(), 'utf8')), 'po doplnění vynechaného tahu sedí partie až do matu');
+
 // fotka na boku se otočí sama
 const side = await file('x.png', ['#ffffff']);
 side.buffer = Buffer.from(await page.evaluate(async src => {

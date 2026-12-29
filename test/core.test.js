@@ -312,6 +312,37 @@ test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => 
   assert.ok(!r.plies[7].flagged);
 });
 
+test('druhá kontrola: na papíře je jiný tah, který jde zahrát i se zbytkem partie', () => {
+  const plies = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'].map((san, i) => ({ san, written: ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'Jf6'][i], also: i === 5 ? ['Jh6'] : [] }));
+  assert.deepEqual(S.secondLook(plies, {}, { Chess, lang: 'czech' }), { 4: { paper: 'Bb5' } });
+});
+
+test('tah, který na papíře chybí nebo přebývá, nerozhodí zbytek partie', () => {
+  const opt = { Chess, lang: 'czech' }, written = OPERA.map(toCzech);
+  const read = list => S.orderPlies(list.map((w, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: w, ocr: true, trusted: true })));
+  const without = i => written.filter((_, k) => k !== i);
+  // jediný list, chybí tah bílého nebo černého: prázdné políčko a za ním všechno na svém místě
+  for (const i of [9, 20]) {
+    const plies = S.fillGaps(read(without(i)), opt), at = plies.findIndex(p => p.gap);
+    assert.equal(plies.length, OPERA.length);
+    assert.equal(at, i);
+    assert.deepEqual(plies.slice(i + 2).map(p => [p.written, p.from]), written.slice(i + 2).map((w, k) => [w, i + 1 + k]));
+    const r = S.reconcile(plies, { ...opt, forced: { [at]: OPERA[at] } });
+    assert.deepEqual(r.plies.map(p => p.san), OPERA);
+  }
+  // celý zápis zůstane, jak je, a u slabšího OCR se mezery nehledají
+  assert.ok(!S.fillGaps(read(written), opt).some(p => p.gap));
+  assert.ok(!S.fillGaps(read(without(9)).map(p => ({ ...p, trusted: false })), opt).some(p => p.gap));
+  // řádek navíc (hráč zapsal dva tahy podruhé), i čitelný, se vynechá; dobrý list se neposune
+  const extra = read([...written.slice(0, 14), 'Db3', 'De7', ...written.slice(14)]);
+  for (const pair of [[extra, read(written)], [read(written), extra]]) {
+    assert.deepEqual(S.reconcile(S.mergeSheets(...pair, opt), opt).plies.map(p => p.san), OPERA);
+  }
+  // hráč se srovnal: řádek vynechaný ve 4. tahu a jiný navíc v 11. tahu
+  const back = read([...written.slice(0, 6), ...written.slice(8, 20), 'Jxb5', 'cxb5', ...written.slice(20)]);
+  assert.deepEqual(S.reconcile(S.mergeSheets(back, read(written), opt), opt).plies.map(p => p.san), OPERA);
+});
+
 test('dva partiáře: vynechaný tah posune zbytek listu, jisté čtení má přednost, slovo není tah', () => {
   const read = text => S.orderPlies(T.parse(text).plies).map(p => Object.assign(p, { trusted: true }));
   const rows = list => list.reduce((s, m, i) => s + (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m), '');
@@ -529,4 +560,20 @@ test('společné čtení obou partiářů: rozdělení odpovědi, pochybnost a k
   // Vb3 místo Vh3 (b a h se pletou): z b3 se na h6 brát nedá
   assert.ok(flags('1. a4 | a5\n2. Va3 | h6\n3. Vb3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5').includes('Rb3'));
   assert.deepEqual(flags('1. a4 | a5\n2. Va3 | h6\n3. Vh3 | d6\n4. Vxh6 | Jxh6\n5. d3 | Jf5'), []);
+});
+
+test('druhá kontrola: podobně psaný výrazně lepší tah, přehlédnutá hrubka a šach, který tah nedává', () => {
+  const line = (sans, extra) => sans.map((san, i) => Object.assign({ san, written: san, also: [san] }, (extra || {})[i]));
+  // rozbor: všechny tahy za 0, jen u vyjmenovaných půltahů jinak
+  const evalsOf = (sans, vals) => { const g = new Chess(), out = {}; sans.forEach((s, i) => { out[S.fenKey(g.fen())] = Object.assign(Object.fromEntries(g.moves({ verbose: true }).map(m => [m.from + m.to, 0])), vals[i]); g.move(s); }); return out; };
+  const look = (sans, vals, extra) => S.secondLook(line(sans, extra), evalsOf(sans, vals), { Chess });
+  const sans = ['e4', 'e5', 'Bc4', 'Nf6', 'Nc3', 'Nc6', 'd3', 'd6'], bad = { b1c3: -900, g1f3: 50 };
+  assert.deepEqual(look(sans, { 4: bad }), { 4: { better: 'Nf3' } });
+  assert.deepEqual(look(sans, { 4: { b1c3: -900, g1f3: -850, g1h3: -850, b1a3: -850, c2c3: -850 } }), {}, 'podobný tah není lepší');
+  assert.deepEqual(look(sans, { 4: { b1c3: -50 } }), {});
+  assert.deepEqual(look(sans.concat('Nd5'), { 4: bad }), {}, 'zbytek partie by s podobným tahem nešel zahrát');
+  assert.deepEqual(look(sans.concat('Nd5'), { 4: bad, 5: { b8c6: -900, b8a6: -900, c7c6: -900 } }), { 4: { missed: true } });
+  assert.deepEqual(look(sans, {}, { 6: { written: 'd3+', also: ['d3+'] } }), { 6: { check: true } });
+  assert.deepEqual(look(sans, {}, { 6: { also: ['d3+'] } }), { 6: { check: true } }, 'šach napsal jen jeden hráč');
+  assert.deepEqual(S.secondLook(line(sans), {}, { Chess }), {}, 'bez motoru');
 });
