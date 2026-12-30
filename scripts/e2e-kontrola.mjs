@@ -186,6 +186,19 @@ const own = await page.inputValue('#pgnOut');
 check(/1\. e4 e5 2\. Nf3 d6/.test(own) && await page.locator('#crops canvas').count() === 1, 'vlastní čtečka přečte nakreslený partiář: ' + await page.textContent('#status') + ' ' + own.split('\n\n')[1]);
 check(await page.evaluate(() => performance.getEntriesByType('resource').some(e => /tahy\.onnx/.test(e.name))), 'zápis z vlastní čtečky skládá model obvyklých tahů');
 
+// Skládání po kouscích: konec partie nejde přečíst, ale dokud se skládá, není to zastavení (hodiny napřed: každý kousek je jeden půltah)
+const partly = await page.evaluate(async sans => {
+  const box = document.createElement('div'), now = Date.now, review = ScoresheetReview.create(box, { czech: true, onEdit() {} });
+  const plies = sans.map((t, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: i < 26 ? t : 'xx', texts: [[i < 26 ? t : 'xx', -0.01]], confidence_value: 0.99, ocr: true, san: '', alternatives: [] }));
+  let t = now(); Date.now = () => (t += 200);
+  try { await review.load({ plies, notation: 'czech' }); } finally { Date.now = now; }
+  const first = { partial: review.partial(), st: review.getStats(), text: box.querySelector('.ss-sum').textContent };
+  await review.settled();
+  return { first, end: review.getStats(), partial: review.partial() };
+}, OPERA.map(cz));
+check(partly.first.partial && partly.first.st.stopped < 0 && partly.first.st.done === OPERA.length && !/zastavil/.test(partly.first.text), 'rozdělané skládání se nehlásí jako zastavené: ' + JSON.stringify(partly.first));
+check(!partly.partial && partly.end.stopped < 0 && partly.end.flagged >= 7, 'na pozadí se doskládá celá partie a nečitelné tahy dá ověřit: ' + JSON.stringify(partly.end));
+
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });
 await page.screenshot({ path: join(outDir, 'web-mobil.png'), fullPage: false });

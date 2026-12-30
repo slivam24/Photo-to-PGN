@@ -219,6 +219,7 @@
           p.forced = forced[i] === p.san;
           p.flagged = !p.san || (!p.forced && made.unsure[i]);
         });
+        if (made && !made.done && r.stoppedAt >= made.sans.length) r.stoppedAt = -1; // zbytek se teprve skládá, nezastavil se
         open = r.plies.findIndex(p => p.pending);
       } while (!made && open >= 0 && !enough(open, i => r.plies[i].flagged));
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
@@ -406,8 +407,9 @@
       return edit(() => recompute(), () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
     }
 
+    const blocked = i => (res.stoppedAt >= 0 && i > res.stoppedAt) || (res.plies[i].pending && !res.plies[i].san); // tah bez známé pozice
     function stats(from) {
-      const done = res.plies.filter(p => p.san).length;
+      const done = res.plies.filter(p => p.san || p.pending).length;
       const flagged = res.plies.filter((p, i) => p.san && (doubts[i] || (p.flagged && !forced[i]))).length;
       const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && (!p.san || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
       return { done, total: res.plies.length, flagged, stopped: res.stoppedAt, unsure };
@@ -571,7 +573,7 @@
 
     // Vybrat půltah (index); tahy za místem, kde se přepis zastavil, vybrat nejde
     function select(i) {
-      if (!res || job || i < 0 || i >= res.plies.length || i === cur || (res.stoppedAt >= 0 && i > res.stoppedAt)) return false;
+      if (!res || job || i < 0 || i >= res.plies.length || i === cur || blocked(i)) return false;
       cur = i; render(); scrollToCur();
       return true;
     }
@@ -655,8 +657,7 @@
         if (i === cur) cls += ' cur';
         const kids = [p.san ? show(p.san) : (p.written || '—')];
         if (p.san && (doubts[i] || (p.flagged && !forced[i])) && p.written) kids.push(el('small', { text: p.written }));
-        const blocked = res.stoppedAt >= 0 && i > res.stoppedAt;
-        moves.append(el('button', { class: cls, type: 'button', role: 'listitem', disabled: blocked,
+        moves.append(el('button', { class: cls, type: 'button', role: 'listitem', disabled: blocked(i),
           'aria-label': moveLabel(p) + ': ' + (p.san ? show(p.san) : 'nepřečteno') + (doubts[i] || (p.flagged && !forced[i]) ? ', k ověření' : ''),
           onclick: () => { cur = i; render(); } }, kids));
       });
