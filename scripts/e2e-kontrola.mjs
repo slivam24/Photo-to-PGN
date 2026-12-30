@@ -60,6 +60,7 @@ await page.screenshot({ path: join(outDir, 'web-vysledek.png'), fullPage: true }
 
 // Oprava tahu ručně: u 11... vybrat Jfd7 místo Jbd7
 await page.click('.ss-mv[aria-label^="11. černý"]');
+await page.waitForFunction(() => !/motor prochází/.test(document.querySelector('.ss-detail').textContent), null, { timeout: 60000 }); // motor by stránku překreslil uprostřed klikání
 await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
 // tah je buď mezi návrhy (tlačítka), nebo v nabídce Jiný tah
 if (await page.$('.ss-detail select option[value="Nfd7"]')) await page.selectOption('.ss-detail select', 'Nfd7');
