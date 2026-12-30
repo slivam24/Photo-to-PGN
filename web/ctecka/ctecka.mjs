@@ -3,7 +3,7 @@
 import * as ort from './ort.wasm.min.mjs';
 
 const H = 64, W = 192, T = 48, CHARS = 'KDVSJNBRQabcdefgh12345678x0-', C = CHARS.length + 1;
-const SURE = .9; // čtení s menší jistotou dostane otazník a aplikace ho dá ke kontrole; s touto hranicí je čtečka změřená
+const SURE = .9; // čtení s menší jistotou je nejisté: u dvou listů má přednost jisté a nejisté tahy za koncem partie se vynechají
 
 ort.env.wasm.wasmPaths = new URL('./', import.meta.url).href;
 ort.env.wasm.proxy = true; // počítá mimo stránku, aby nezamrzla
@@ -57,7 +57,29 @@ export function decode(d, o) {
   return [ids.map(c => CHARS[c - 1]).join(''), a.at(-1) + (a.at(-2) || 0)];
 }
 
-/** Políčka z fit -> [[text, jistota]]; prázdné políčko má text ''. */
+/** Nejpravděpodobnější texty políčka (hledání po předponách, CTC): [[text, logaritmus pravděpodobnosti]], nejlepší první. */
+export function texts(d, o, width = 24, keep = 16) {
+  const add = (x, y) => { const m = Math.max(x, y); return m === -Infinity ? m : m + Math.log1p(Math.exp(Math.min(x, y) - m)); };
+  let beams = new Map([['', [0, -Infinity]]]); // text -> [končí mezerou, končí znakem]
+  for (let t = 0; t < T; t++) {
+    const row = Array.from(d.subarray(o + t * C, o + (t + 1) * C)), top = Math.max(...row), norm = top + Math.log(row.reduce((s, v) => s + Math.exp(v - top), 0));
+    const p = row.map(v => v - norm), next = new Map(), at = k => next.get(k) || next.set(k, [-Infinity, -Infinity]).get(k);
+    for (const [text, [blank, char]] of beams) {
+      const all = add(blank, char), same = at(text);
+      same[0] = add(same[0], all + p[0]);
+      for (let c = 1; c < C; c++) {
+        if (p[c] < -9) continue;
+        const ch = CHARS[c - 1], longer = at(text + ch), twice = text.endsWith(ch);
+        if (twice) same[1] = add(same[1], char + p[c]); // stejný znak znovu jen přes mezeru
+        longer[1] = add(longer[1], (twice ? blank : all) + p[c]);
+      }
+    }
+    beams = new Map([...next].sort((a, b) => add(...b[1]) - add(...a[1])).slice(0, width));
+  }
+  return [...beams].map(([text, v]) => [text, Math.round(add(...v) * 100) / 100]).filter(x => x[0]).slice(0, keep);
+}
+
+/** Políčka z fit -> [[text, jistota, texts]]; prázdné políčko má text ''. */
 export async function read(cells, onProgress, batch = 8) {
   const session = await load(), out = [];
   for (let k = 0; k < cells.length; k += batch) {
@@ -66,7 +88,7 @@ export async function read(cells, onProgress, batch = 8) {
     const { tah, prazdne } = await session.run({ x: new ort.Tensor('float32', x, [part.length, 1, H, W]) });
     part.forEach((_, i) => {
       const blank = decode(prazdne.data, i * T * C);
-      out.push(blank[0] ? decode(tah.data, i * T * C) : blank);
+      out.push(blank[0] ? [...decode(tah.data, i * T * C), texts(tah.data, i * T * C)] : blank);
     });
     if (onProgress) onProgress(out.length / cells.length);
   }
@@ -89,14 +111,14 @@ function cut(SheetGrid, img, grid, number, color) {
 /**
  * Přečte jeden list natočený nastojato. img = <img> nebo <canvas>, grid = SheetGrid.detect(img).
  * Vrací popsaná políčka ve tvaru pro Scoresheet.orderPlies.
- * at = pořadí políčka v nalezené mřížce (pro SheetGrid.crop), confidence_value = jistota 0..1.
+ * at = pořadí políčka v nalezené mřížce (pro SheetGrid.crop), confidence_value = jistota 0..1, texts = i další možná čtení.
  */
 export async function readSheet(SheetGrid, img, grid, onProgress) {
   const at = Array.from({ length: grid.rows * grid.blocks.length * 2 }, (_, i) => i);
   const got = await read(at.map(i => fit(cut(SheetGrid, img, grid, (i >> 1) + 1, i % 2 ? 'b' : 'w'))), onProgress);
   return at.map(i => ({
     move_number: Math.floor((i >> 1) / grid.rows) * 20 + (i >> 1) % grid.rows + 1, // blok má vždy 20 řádků, i když se jich našlo méně
-    color: i % 2 ? 'b' : 'w', written: got[i][0], san: '', alternatives: [], ocr: true, unsure: got[i][1] < SURE, at: i, confidence_value: got[i][1],
+    color: i % 2 ? 'b' : 'w', written: got[i][0], san: '', alternatives: [], ocr: true, unsure: got[i][1] < SURE, at: i, confidence_value: got[i][1], texts: got[i][2],
   })).filter(p => p.written);
 }
 
