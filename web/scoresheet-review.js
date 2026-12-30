@@ -60,15 +60,24 @@
 .ss-board .p-br { background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik05IDM5aDI3di0zSDl2M3ptMy41LTdsMS41LTIuNWgxN2wxLjUgMi41aC0yMHptLS41IDR2LTRoMjF2NEgxMnoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTE0IDI5LjV2LTEzaDE3djEzSDE0eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMTQgMTYuNUwxMSAxNGgyM2wtMyAyLjVIMTR6TTExIDE0VjloNHYyaDVWOWg1djJoNVY5aDR2NUgxMXoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTEyIDM1LjVoMjFtLTIwLTRoMTltLTE4LTJoMTdtLTE3LTEzaDE3TTExIDE0aDIzIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiIHN0cm9rZS13aWR0aD0iMSIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjwvZz48L3N2Zz4='); }
 .ss-board .p-bq { background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxnIHN0cm9rZT0ibm9uZSI+PGNpcmNsZSBjeD0iNiIgY3k9IjEyIiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMTQiIGN5PSI5IiByPSIyLjc1Ii8+PGNpcmNsZSBjeD0iMjIuNSIgY3k9IjgiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzMSIgY3k9IjkiIHI9IjIuNzUiLz48Y2lyY2xlIGN4PSIzOSIgY3k9IjEyIiByPSIyLjc1Ii8+PC9nPjxwYXRoIGQ9Ik05IDI2YzguNS0xLjUgMjEtMS41IDI3IDBsMi41LTEyLjVMMzEgMjVsLS4zLTE0LjEtNS4yIDEzLjYtMy0xNC41LTMgMTQuNS01LjItMTMuNkwxNCAyNSA2LjUgMTMuNSA5IDI2eiIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNOSAyNmMwIDIgMS41IDIgMi41IDQgMSAxLjUgMSAxIC41IDMuNS0xLjUgMS0xLjUgMi41LTEuNSAyLjUtMS41IDEuNS41IDIuNS41IDIuNSA2LjUgMSAxNi41IDEgMjMgMCAwIDAgMS41LTEgMC0yLjUgMCAwIC41LTEuNS0xLTIuNS0uNS0yLjUtLjUtMiAuNS0zLjUgMS0yIDIuNS0yIDIuNS00LTguNS0xLjUtMTguNS0xLjUtMjcgMHoiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTExIDM4LjVhMzUgMzUgMSAwIDAgMjMgMCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9ImJ1dHQiLz48cGF0aCBkPSJNMTEgMjlhMzUgMzUgMSAwIDEgMjMgMG0tMjEuNSAyLjVoMjBtLTIxIDNhMzUgMzUgMSAwIDAgMjIgMG0tMjMgM2EzNSAzNSAxIDAgMCAyNCAwIiBmaWxsPSJub25lIiBzdHJva2U9IiNlY2VjZWMiLz48L2c+PC9zdmc+'); }
 .ss-board .p-bk { background-image: url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0NSIgaGVpZ2h0PSI0NSI+PGcgZmlsbD0ibm9uZSIgZmlsbC1ydWxlPSJldmVub2RkIiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMS41IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPjxwYXRoIGQ9Ik0yMi41IDExLjYzVjYiIHN0cm9rZS1saW5lam9pbj0ibWl0ZXIiLz48cGF0aCBkPSJNMjIuNSAyNXM0LjUtNy41IDMtMTAuNWMwIDAtMS0yLjUtMy0yLjVzLTMgMi41LTMgMi41Yy0xLjUgMyAzIDEwLjUgMyAxMC41IiBmaWxsPSIjMDAwIiBzdHJva2UtbGluZWNhcD0iYnV0dCIgc3Ryb2tlLWxpbmVqb2luPSJtaXRlciIvPjxwYXRoIGQ9Ik0xMS41IDM3YzUuNSAzLjUgMTUuNSAzLjUgMjEgMHYtN3M5LTQuNSA2LTEwLjVjLTQtNi41LTEzLjUtMy41LTE2IDRWMjd2LTMuNWMtMy41LTcuNS0xMy0xMC41LTE2LTQtMyA2IDUgMTAgNSAxMFYzN3oiIGZpbGw9IiMwMDAiLz48cGF0aCBkPSJNMjAgOGg1IiBzdHJva2UtbGluZWpvaW49Im1pdGVyIi8+PHBhdGggZD0iTTMyIDI5LjVzOC41LTQgNi4wMy05LjY1QzM0LjE1IDE0IDI1IDE4IDIyLjUgMjQuNWwuMDEgMi4xLS4wMS0yLjFDMjAgMTggOS45MDYgMTQgNi45OTcgMTkuODVjLTIuNDk3IDUuNjUgNC44NTMgOSA0Ljg1MyA5IiBzdHJva2U9IiNlY2VjZWMiLz48cGF0aCBkPSJNMTEuNSAzMGM1LjUtMyAxNS41LTMgMjEgMG0tMjEgMy41YzUuNS0zIDE1LjUtMyAyMSAwbS0yMSAzLjVjNS41LTMgMTUuNS0zIDIxIDAiIHN0cm9rZT0iI2VjZWNlYyIvPjwvZz48L3N2Zz4='); }
+/* Souřadnice v krajních polích */
+.ss-board div { position: relative; }
+.ss-board [data-rank]::before, .ss-board [data-file]::after { position: absolute; font: 600 10px/1 var(--font-ui, inherit); pointer-events: none; color: #4b6634; }
+.ss-board .d::before, .ss-board .d::after { color: #fff; }
+.ss-board [data-rank]::before { content: attr(data-rank); left: 2px; top: 2px; }
+.ss-board [data-file]::after { content: attr(data-file); right: 2px; bottom: 2px; }
+.ss-board .drag::before, .ss-board .drag::after { content: none; }
 .ss-opts { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 160px; align-content: flex-start; }
 .ss-opt { font: inherit; font-family: var(--font-mono); font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
 .ss-opt kbd { font: 11px var(--font-ui, inherit); color: var(--muted); margin-right: 6px; }
 .ss-opt[aria-pressed="true"] kbd { color: inherit; }
 .ss-hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
 @media (pointer: coarse) { .ss-hint { display: none; } .ss-opt { min-width: 64px; min-height: 44px; font-size: 16px; } .ss-opt kbd { display: none; } }
-.ss-opt small { color: var(--muted); font-family: var(--font-ui, inherit); font-size: 11px; margin-left: 4px; }
+/* Jak moc se návrh podobá zápisu: délka proužku */
+.ss-picks { display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start; width: 100%; }
+.ss-bar { display: block; height: 4px; margin-top: 3px; border-radius: 2px; background: linear-gradient(currentColor, currentColor) no-repeat 0 0 / calc(var(--p) * 100%) 100%, color-mix(in srgb, currentColor 18%, transparent); }
+.ss-say { display: grid; gap: 6px; align-content: start; }
 .ss-opt[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.ss-opt[aria-pressed="true"] small { color: inherit; }
 .ss-detail select { font: inherit; font-family: var(--font-mono); color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .ss-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ss-btn { font: inherit; font-weight: 500; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 38px; }
@@ -93,6 +102,23 @@
   :root:has(.ss-sheet.open) .ss-end { display: none; } /* ať se pod partiář vejde potvrzení i šachovnice */
   .ss-sheet.open summary { display: none; }
   :root:has(.ss-sheet.open) { scroll-padding-top: calc(45svh + 8px); }
+}
+/* Široký displej: šachovnice | tahy | (fotky na stránce vedle). Vše má pevné místo, při přepočtu se mění jen obsah. */
+@media (min-width: 1280px) {
+  .ss { --board: clamp(320px, min(23vw, 100vh - 400px), 480px); grid-template-columns: auto minmax(0, 1fr); }
+  .ss > * { grid-column: 1 / -1; }
+  .ss > .ss-detail { grid-column: 1; width: calc(var(--board) + 228px); align-content: start; }
+  .ss-detail + .ss-moves { grid-column: 2; height: 0; min-height: 100%; overflow: auto; align-content: start; padding: 3px; }
+  .ss-head { grid-template-columns: repeat(4, 1fr); }
+  .ss-say { height: 104px; overflow: auto; }
+  .ss-acts { height: 84px; align-content: flex-start; }
+  .ss-row { flex-wrap: nowrap; }
+  .ss-board { width: var(--board); }
+  .ss-opts { min-width: 0; height: var(--board); }
+  .ss-picks { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 36px; height: 204px; }
+  .ss-opts .ss-opt { padding: 4px 8px; text-align: left; white-space: nowrap; }
+  .ss-opts .ss-eng .ss-opt { padding: 4px 6px; font-size: 13px; }
+  .ss-opts select { width: 100%; }
 }
 @media (max-width: 380px) { .ss-head { grid-template-columns: 1fr; } }
 `;
@@ -406,6 +432,8 @@
         if (sel && legal.some(x => x.from === sel && x.to === name)) cls += ' tgt';
         const d = el('div', { class: cls });
         d.dataset.sq = name;
+        if (f === 0) d.dataset.rank = 8 - r;
+        if (r === 7) d.dataset.file = name[0];
         if (legal) d.onclick = () => click(name);
         if (legal && legal.some(x => x.from === name)) { d.classList.add('own'); d.onpointerdown = e => drag(d, name, e); }
         if (p) d.classList.add('p-' + (p === p.toUpperCase() ? 'w' : 'b') + p.toLowerCase());
@@ -438,20 +466,21 @@
       const line = el('p', null, [p.ocr ? 'Přečteno: ' : 'Na papíře: ', w]);
       if (p.also && p.also.length) line.append(', na partiáři soupeře: ', el('span', { class: 'ss-written', text: '„' + p.also[0] + '“' }));
       if (p.claude && Core.normalizeWritten(p.claude, 'english')[0] !== Core.normalizeWritten(p.san || '', 'english')[0]) line.append(', Claude četl ' + show(p.claude));
-      box.append(line);
+      const say = el('div', { class: 'ss-say' }, [line]);
+      box.append(say);
       if (!g) {
         box.append(el('p', { text: 'Nejdřív oprav dřívější tah, u kterého se přepis zastavil.' }));
         return box;
       }
       const legal = g.moves({ verbose: true });
       const chosen = p.san ? legal.find(m => m.san === p.san) : null;
-      if (plies[cur].gap && !forced[cur]) box.append(el('p', { text: 'Na papíře tu nejspíš chybí tah: další zápis bez něj nejde zahrát. Vyber, co se hrálo, zbytek partie pak zůstane na svém místě.' }));
-      else if (!p.san) box.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
-      else if (doubts[cur]) box.append(el('p', { text: 'Podezřelý tah, porovnej ho ještě jednou s fotkou. ' + doubtText(doubts[cur]) }));
-      else if (forced[cur]) box.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
-      else if (p.flagged) box.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
-      else if (checkAll && !onlyDoubts) box.append(el('p', { text: 'Porovnej tah s fotkou a potvrď ho.' }));
-      if (analysing) box.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
+      if (plies[cur].gap && !forced[cur]) say.append(el('p', { text: 'Na papíře tu nejspíš chybí tah: další zápis bez něj nejde zahrát. Vyber, co se hrálo, zbytek partie pak zůstane na svém místě.' }));
+      else if (!p.san) say.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
+      else if (doubts[cur]) say.append(el('p', { text: 'Podezřelý tah, porovnej ho ještě jednou s fotkou. ' + doubtText(doubts[cur]) }));
+      else if (forced[cur]) say.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
+      else if (p.flagged) say.append(el('p', { text: 'Čtení není jisté. Zkontroluj tah podle fotky.' }));
+      else if (checkAll && !onlyDoubts) say.append(el('p', { text: 'Porovnej tah s fotkou a potvrď ho.' }));
+      if (analysing) say.append(el('p', { class: 'ss-hint', text: 'Šachový motor prochází partii, návrhy se ještě můžou upřesnit.' }));
 
       // Potvrzení hned pod přečteným textem: na telefonu je vidět spolu s výřezem fotky, bez posouvání pod šachovnici
       const acts = el('div', { class: 'ss-acts' });
@@ -467,15 +496,17 @@
       box.append(acts);
 
       // Návrhy pro opravu jedním ťuknutím (nebo klávesou 1–9): vybraný tah, pak tahy podle textu a obvyklosti
-      const opts = el('div', { class: 'ss-opts' });
+      const opts = el('div', { class: 'ss-opts' }), list = el('div', { class: 'ss-picks' });
       const score = new Map((p.options || []).map(o => [o.san, o.score]));
       const order = [p.san, other(doubts[cur])].concat(p.ranked || (p.options || []).map(o => o.san)).filter((s, k, a) => s && a.indexOf(s) === k);
       picks = order.slice(0, 9);
       picks.forEach((san, k) => {
         const kids = [el('kbd', { text: String(k + 1) }), show(san)];
-        if (score.get(san) > 0.05) kids.push(el('small', { text: Math.round(score.get(san) * 100) + ' %' }));
-        opts.append(el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, kids));
+        const like = score.get(san) > 0.05 && Math.round(score.get(san) * 100) + ' %';
+        if (like) kids.push(el('span', { class: 'ss-bar', style: '--p:' + Math.min(1, score.get(san)) }));
+        list.append(el('button', { class: 'ss-opt', type: 'button', title: like && 'Podobnost se zápisem ' + like, 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, kids));
       });
+      opts.append(list);
       const rest = order.slice(9).concat(legal.map(m => m.san).filter(s => !order.includes(s)));
       const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { if (e.target.value) pick(e.target.value); } },
         [el('option', { value: '', text: 'Jiný tah…' })].concat(rest.map(s => el('option', { value: s, text: show(s) }))));
@@ -544,6 +575,7 @@
       // motor překresluje na pozadí: políčko hlavičky, do kterého se zrovna píše, si nechá kurzor (jinak by číslice vybíraly tahy)
       const HEAD_INPUTS = '.ss-head input, .ss-head select', act = document.activeElement;
       const typing = [...container.querySelectorAll(HEAD_INPUTS)].indexOf(act), caret = typing >= 0 && act.selectionStart;
+      const old = container.querySelector('.ss-moves'), scrolled = old ? old.scrollTop : 0;
       container.textContent = '';
       if (job) showWait();
       if (!res) return;
@@ -607,6 +639,13 @@
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
       ]));
       container.append(wrap);
+      // seznam tahů s vlastním posuvníkem (široký displej): zůstane, kde byl, jen vybraný tah musí být vidět
+      const at = moves.querySelector('.cur');
+      if (moves.scrollHeight > moves.clientHeight) {
+        moves.scrollTop = scrolled;
+        const m = moves.getBoundingClientRect(), c = at && at.getBoundingClientRect();
+        if (c && (c.top < m.top || c.bottom > m.bottom)) moves.scrollTop += c.top - m.top - m.height / 3;
+      }
       if (job) showWait(); // překreslení uprostřed přepočtu
       drawn = performance.now();
       if (typing >= 0) {

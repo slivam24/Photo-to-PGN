@@ -69,6 +69,16 @@ pgn = await page.inputValue('#pgnOut');
 check(pgn.includes('Nfd7'), 'ruční oprava se promítne do PGN');
 check(await guarded(), 'po opravě stažené partie zase varuje');
 
+// Široký displej: šachovnice vedle tahů, při potvrzování se nic neposune a vybraný tah je v seznamu vidět
+await page.setViewportSize({ width: 1400, height: 800 });
+const places = () => page.evaluate(() => { const [d, ...r] = ['.ss-detail', '.ss-board', '.ss-acts', '.ss-opts select', '.ss-moves', '.ss-mv.cur'].map(q => document.querySelector(q).getBoundingClientRect()), m = r[3], c = r.pop();
+  return { at: r.map(x => [x.left - d.left, x.top - d.top, x.width, x.height].map(Math.round).join()).join(' '), ok: m.left >= d.right && c.top >= m.top && c.bottom <= m.bottom && document.documentElement.scrollWidth <= innerWidth }; });
+const spots = [];
+for (const move of ['1. bílý', '7. bílý', '16. černý', '2. černý']) { await page.click('.ss-mv[aria-label^="' + move + '"]'); await page.waitForTimeout(350); spots.push(await places()); }
+check(spots.every(x => x.ok && x.at === spots[0].at), 'tři sloupce: všechno drží na místě: ' + [...new Set(spots.map(x => x.at))].join(' | '));
+check(await page.locator('.ss-board [data-file]').count() === 8 && await page.locator('.ss-board [data-rank]').count() === 8, 'souřadnice na šachovnici');
+await page.setViewportSize({ width: 1200, height: 900 });
+
 // Klik do stojící stránky: než se provede, stránka se překreslí na jiný tah, a nesmí zapsat nic
 await page.waitForTimeout(3000); // motor dopočítá
 const now = () => page.textContent('.ss-detail h4');
@@ -162,6 +172,7 @@ check(!overflow, 'na telefonu nic nepřetéká do strany');
 // Chyba při přípravě fotky: hlášku je vidět a tlačítko jde zmáčknout znovu
 await page.goto(`http://localhost:${port}/index.html`);
 await page.setInputFiles('#fileInput', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; return c.toDataURL().split(',')[1]; }), 'base64') });
+await page.waitForSelector('#sharedBtn:not([disabled])', { state: 'attached' });
 await page.evaluate(() => document.getElementById('sharedBtn').click()); // otevře jen okno na podpisy, čte se až po jeho potvrzení
 await page.waitForSelector('#okBtn:not([disabled])');
 await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = () => { throw new Error('zkouška'); }; HTMLCanvasElement.prototype.toDataURL = HTMLCanvasElement.prototype.toBlob; });

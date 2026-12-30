@@ -28,8 +28,25 @@ jobs:
       - run: npm ci
       - run: npm test
 
+  # Zkoušky v prohlížeči, každá zvlášť, ať běží naráz (e2e-vision.mjs tu není: potřebuje fotku, která do veřejného repozitáře nesmí)
+  prohlizec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        zkouska: [kontrola, turnaj]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/e2e-${{ matrix.zkouska }}.mjs
+
   deploy:
-    needs: test
+    needs: [test, prohlizec]
     if: github.event_name != 'pull_request'
     permissions:
       contents: read

@@ -61,6 +61,13 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 }
+/* Široký displej: šachovnice a tahy (scoresheet-review.js) | fotky; šířka přes celé okno, ne jen přes sloupec stránky */
+@media (min-width: 1280px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .result { width: min(1800px, 100vw - 48px); justify-self: center; grid-template-columns: minmax(814px, 1.5fr) minmax(0, 1fr); }
+  .crops canvas { aspect-ratio: 10 / 3; object-fit: contain; background: var(--bg); } /* stejná výška u všech tahů */
+  .crops[hidden]:not(:empty) { display: grid !important; visibility: hidden; } /* tah bez výřezu: místo zůstane, ať fotka neposkočí */
+}
 details.photos-card summary { cursor: pointer; font-weight: 600; }
 footer { color: var(--muted); font-size: 12px; }
 a { color: var(--accent); }
@@ -799,7 +806,7 @@ a { color: var(--accent); }
       const c = grid && p && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
       return c ? [el('div', {}, (k + 1) + '. partiář' + (p.part ? ', pokračování' : ''), c)] : [];
     });
-    $('crops').replaceChildren(...kids);
+    if (kids.length) $('crops').replaceChildren(...kids);
     $('crops').hidden = !kids.length;
     showSheets();
   }
@@ -844,7 +851,7 @@ a { color: var(--accent); }
     const my = ++opening;
     if (doubt == null) walked = null;
     review.clear(); // než se data připraví, nesmí oprava předchozí partie spadnout do téhle
-    shots = []; cropKey = ''; bothSheets = false; $('bothBtn').hidden = true;
+    shots = []; cropKey = ''; bothSheets = false; $('bothBtn').hidden = true; $('crops').replaceChildren();
     $('result').classList.toggle('draw', !own);
     $('hReview').textContent = 'Kontrola tahů: ' + label(g);
     $('result').hidden = false;
