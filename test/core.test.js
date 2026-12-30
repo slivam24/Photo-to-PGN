@@ -248,6 +248,32 @@ test('dva partiáře téže partie: čtení se doplní a shoda rozhodne', () => 
   assert.ok(!r.plies[7].flagged);
 });
 
+test('čtečka: rozhodnou i další možná čtení a vymyšlené tahy za koncem se vynechají', async () => {
+  const cell = (i, texts) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: texts[0][0], ocr: true, texts, confidence_value: Math.exp(texts[0][1]), unsure: texts[0][1] < Math.log(0.9) });
+  const sure = (list, from = 0) => list.map((t, i) => cell(i + from, [[t, -0.01]]));
+  // Jf4 zahrát nejde; podobnější e4 ani f4 čtečka nenabízí, Vg1 ano
+  const list = S.orderPlies([...sure(['e4', 'e5', 'Jf3', 'Jc6']), cell(4, [['Jf4', -0.5], ['Vg1', -1]]), ...sure(['Jf6'], 5), cell(8, [['h6', -0.7]])]);
+  assert.equal(list.length, 6);
+  const r = S.reconcile(list, { Chess, lang: 'czech' }).plies;
+  assert.deepEqual(r.map(p => p.san), ['e4', 'e5', 'Nf3', 'Nc6', 'Rg1', 'Nf6']);
+  assert.deepEqual(r.map(p => p.flagged), [false, false, false, false, false, false]);
+  // dvě čtení, která jdou obě zahrát, jsou ke kontrole; druhý partiář rozhodne
+  const doubt = S.orderPlies([cell(0, [['d4', -0.6], ['e4', -0.8]])]), other = S.orderPlies(sure(['e4']));
+  assert.ok(S.reconcile(doubt, { Chess, lang: 'czech' }).plies[0].flagged);
+  const both = S.reconcile(S.mergeSheets(doubt, other), { Chess, lang: 'czech' }).plies[0];
+  assert.equal(both.san, 'e4');
+  assert.ok(!both.flagged);
+
+  // výstup sítě: 48 kroků po 29 znacích (0 = nic); „d4“ a méně pravděpodobné „d6“
+  globalThis.self = globalThis;
+  const { texts, decode } = await import('../web/ctecka/ctecka.mjs'), chars = ' KDVSJNBRQabcdefgh12345678x0-', out = new Float32Array(48 * 29).fill(-20);
+  for (let t = 0; t < 48; t++) out[t * 29] = 0;
+  const put = (t, c, v) => { out[t * 29 + chars.indexOf(c)] = v; };
+  put(10, 'd', 5); put(20, '4', 3); put(20, '6', 2);
+  assert.deepEqual(texts(out, 0).slice(0, 2).map(x => x[0]), ['d4', 'd6']);
+  assert.ok(Math.abs(Math.exp(texts(out, 0)[0][1]) - decode(out, 0)[1]) < 0.01);
+});
+
 test('druhá kontrola: na papíře je jiný tah, který jde zahrát i se zbytkem partie', () => {
   const plies = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'].map((san, i) => ({ san, written: ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'Jf6'][i], also: i === 5 ? ['Jh6'] : [] }));
   assert.deepEqual(S.secondLook(plies, {}, { Chess, lang: 'czech' }), { 4: { paper: 'Bb5' } });

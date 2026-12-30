@@ -10,9 +10,8 @@ Samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z 
 
 1. **Hledání tabulky** (`findSheets` ve `web/ctecka/ctecka.mjs`, `web/sheet-grid.js`): podle linek se najde tabulka tahů, fotka se sama otočí, a když na ní leží dva listy vedle sebe, rozdělí se. Na 151 původních fotkách z telefonu to vyšlo správně u 149. Bez viditelné tabulky (zmačkaný list) čtečka nečte a poradí, jak list vyfotit.
 2. **Čtení políček** (`readSheet`): každé políčko se vyřízne a přečte ho malá naučená síť (`web/ctecka/ctecka.onnx`, spouští ji onnxruntime-web). Poprvé se stáhne asi 14 MB. Jeden list trvá na počítači asi 10 s, na telefonu s Androidem 15 s.
-3. **Jistota:** tah přečtený s jistotou pod 0,9 dostane otazník a nabídne se ke kontrole. Hlavičku (jména, datum) čtečka neumí, doplní se ručně.
-4. **Typické záměny** (`web/scoresheet-core.js`): „g“ a „9“, „b“ a „6“ a podobně. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami.
-5. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
+3. **Jistota:** čtečka dá ke každému políčku až 16 možných čtení s pravděpodobností. Kontrola vybere tah podle pravidel, motoru a pokračování partie a ke kontrole nabídne ten, který jasně nevede nad ostatními hratelnými tahy. U dvou partiářů se pravděpodobnosti obou čtení násobí. Hlavičku (jména, datum) čtečka neumí, doplní se ručně.
+4. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
 
 Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe. Když je na druhém listu pokračování partie, připojí se, a jiná partie se vynechá (`photoSheets`). Obě čtení se porovnají. Tah, který mají oba přesně stejně, se neoznačuje ke kontrole; se zapnutým motorem ani tah, který má jeden přesně a druhý s jednou běžnou záměnou (Se2 místo Se7).
 
@@ -58,7 +57,7 @@ node scripts/chyby.mjs
 
 Nástroj přečte fotky vlastní čtečkou v prohlížeči stejně jako aplikace (výsledek uloží do `testdata/<název>.ctecka.json`, `--znovu` je přečte znovu), vypíše nejčastější záměny znaků a změří, kolik tahů by bylo nutné v aplikaci opravit ručně a kolik z nich stačí vybrat jedním klepnutím mezi návrhy. Názvem jde vybrat jen některé fotky: `node scripts/chyby.mjs fotka-01`. Stejně jako aplikace bere v úvahu šachový motor Stockfish (ohodnocení pozic se ukládá do `scripts/out/stockfish.json`, první běh trvá asi 2 minuty na fotku; `--bez-motoru` ho vypne). Fotky a přečtené tahy se do repozitáře nedávají, jen PGN.
 
-Výsledek na 11 fotkách turnajových partií od cizích hráčů (1 038 půltahů): čtečka přečte přesně 63 % tahů a ručně je potřeba opravit 258 půltahů (25 %), z toho 97 % jedním klepnutím na návrh. S Google Cloud Vision to bylo 492 oprav a 12 % přesně. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 11 špatných tahů aplikace neoznačí k ověření. Správnou délku partie zná měření předem; v aplikaci můžou za koncem partie zbýt tahy navíc, které ukončí tlačítko „Partie skončila tímto tahem“. Slabiny: anglický zápis, slabá tužka a zápis samými velkými písmeny.
+Výsledek na 11 fotkách turnajových partií od cizích hráčů (1 038 půltahů): čtečka přečte přesně 63 % tahů a ručně je potřeba opravit 177 půltahů (17 %), z toho 95 % jedním klepnutím na návrh. S Google Cloud Vision to bylo 492 oprav a 12 % přesně. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 1 špatný tah aplikace neoznačí k ověření. Bez dalších možných čtení to bylo 258 oprav a 11 neoznačených chyb. Správnou délku partie zná měření předem; v aplikaci můžou za koncem partie zbýt tahy navíc, které ukončí tlačítko „Partie skončila tímto tahem“. Slabiny: anglický zápis, slabá tužka a zápis samými velkými písmeny.
 
 ## Jak funguje čtení přes Claude
 

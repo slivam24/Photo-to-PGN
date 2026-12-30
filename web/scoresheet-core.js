@@ -194,8 +194,9 @@
 
   /* ---------- Hodnocení legálních tahů v pozici ---------- */
 
-  // Kandidáti jednoho půltahu: [{ keys: [...], weight }]
+  // Kandidáti jednoho půltahu: [[klíč, váha, jen přesná shoda]]
   function plyCandidates(ply, lang) {
+    if (ply.texts) return readerCandidates(ply, lang);
     const best = new Map(); // stejné klíče sloučit, ponechat nejvyšší váhu
     const push = (keys, w) => keys.forEach(k => { if (!best.has(k) || best.get(k) < w) best.set(k, w); });
     if (ply.san) push(normalizeWritten(ply.san, 'english'), 1);
@@ -213,9 +214,26 @@
     });
     return [...best.entries()];
   }
+
+  // Vlastní čtečka dává ke každému políčku víc možných čtení s logaritmem pravděpodobnosti (texts, z druhého partiáře alsoTexts).
+  // Pravděpodobnosti obou listů se násobí. TEXT_WEIGHT zmenšuje rozdíly, ať může rozhodnout pokračování partie:
+  // na 25 srpnových listech dalo 0,1 nejméně oprav (0,05 i 0,15 víc).
+  const TEXT_WEIGHT = 0.1;
+  function readerCandidates(ply, lang) {
+    const sheets = [ply.texts, ply.alsoTexts].filter(Boolean).map(list => {
+      const keys = new Map();
+      list.forEach(([t, l]) => normalizeWritten(t, lang).forEach(k => { if (!(keys.get(k) >= l)) keys.set(k, l); }));
+      return { keys, other: Math.min(...keys.values()) - 1 }; // čtení, které mezi možnými není, je ještě méně pravděpodobné
+    });
+    const chance = k => sum(sheets.map(s => (s.keys.has(k) ? s.keys.get(k) : s.other)));
+    const all = new Set(sheets.flatMap(s => [...s.keys.keys()])), top = Math.max(...[...all].map(chance));
+    // podobné tahy se hledají jen k hlavnímu čtení z každého listu, ostatní čtení platí jen přesně
+    const main = new Set([ply.written].concat(ply.also || []).flatMap(t => normalizeWritten(t, lang)));
+    return [...new Set([...main, ...all])].map(k => [k, 0.98 * Math.exp(TEXT_WEIGHT * (chance(k) - top)), !main.has(k)]);
+  }
   const candCache = new Map();
   function cachedCandidates(p, lang) {
-    const k = [lang, p.san, p.written, !!p.ocr, (p.alternatives || []).join(","), (p.also || []).join(",")].join("|");
+    const k = [lang, p.san, p.written, !!p.ocr, (p.alternatives || []).join(","), (p.also || []).join(","), p.texts, p.alsoTexts].join("|");
     if (candCache.size > 5000) candCache.clear();
     if (!candCache.has(k)) candCache.set(k, plyCandidates(p, lang));
     return candCache.get(k);
@@ -224,13 +242,20 @@
     return moves.map(m => {
       const keys = moveKeys(m);
       let s = 0;
-      for (const [k, w] of cands) {
+      for (const [k, w, only] of cands) {
         if (w <= s) continue;
-        const v = w * similarity(k, keys);
+        const v = w * (only ? Math.max(0, ...keys.filter(x => x[0] === k).map(x => x[1])) : similarity(k, keys));
         if (v > s) s = v;
       }
       return { m, s };
     }).sort((a, b) => b.s - a.s);
+  }
+
+  // Čtečka: jaký díl pravděpodobnosti všech tahů, které jdou v pozici zahrát, připadá na tah m (0 až 1)
+  function readShare(p, m, moves, lang) {
+    const sheets = [p.texts, p.alsoTexts].filter(Boolean).map(list => list.map(([t, l]) => [normalizeWritten(t, lang), Math.exp(l), t.includes('x')]));
+    const value = v => { const keys = moveKeys(v).filter(x => x[1] >= 0.9); return sheets.reduce((s, list) => s * (1e-4 + sum(list.filter(([t, , takes]) => (!takes || v.captured) && keys.some(x => t.includes(x[0]))).map(x => x[1]))), 1); };
+    return value(m) / sum(moves.map(value));
   }
 
   // Pro suspicious(): zaměnitelné znaky cílového pole a o kolik musí podobný tah sedět s pokračováním líp (měřeno na 1.–4. kole srpnového turnaje)
@@ -290,6 +315,11 @@
       if (filled(out[i])) { gap = 0; continue; }
       if (++gap >= 4 && out.slice(i + 1, cut).filter(filled).length <= 2) { cut = i - gap + 1; break; }
     }
+    // Čtečka si v prázdných políčkách občas vymyslí tah: za prázdným řádkem nejvýš 3 popsaná políčka a všechna nejistá (160 listů: ubylo 33 tahů navíc, jeden skutečný)
+    for (let i = 1; i < cut - 1; i++) {
+      const rest = out.slice(i + 2, cut).filter(filled);
+      if (!filled(out[i]) && !filled(out[i + 1]) && rest.length <= 3 && rest.every(p => p.texts && p.unsure)) cut = i;
+    }
     out.length = cut;
     // Výsledek rozdělený do dvou políček (0 a 1) nebo nečitelný na konci
     const tail = [];
@@ -317,7 +347,7 @@
   /** Zápis v notaci lang -> tentýž s českými písmeny figur. */
   const toCzech = (plies, lang) => (lang === 'czech' || lang === 'slovak' ? plies : plies.map(p => {
     const caps = /^[A-H]/.test(p.written || '') && !/[a-z]/.test(p.written); // B4, BXC4: u velkých písmen může být první i sloupec
-    return Object.assign({}, p, { written: czechText(p.written, lang), alternatives: (p.alternatives || []).map(x => czechText(x, lang)).concat(caps ? p.written : []) });
+    return Object.assign({}, p, { written: czechText(p.written, lang), texts: p.texts && p.texts.map(([t, l]) => [czechText(t, lang), l]), alternatives: (p.alternatives || []).map(x => czechText(x, lang)).concat(caps ? p.written : []) });
   }));
 
   // Podíl písmen figur na listu, která v dané notaci něco znamenají
@@ -511,9 +541,9 @@
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
       if (a[i] && q && (q.written || '').trim()) {
         p.sheets = [a[i], q];
-        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, alternatives: q.alternatives, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
-        else if (p.unsure && !q.unsure) Object.assign(p, { written: q.written, alternatives: q.alternatives, confidence: q.confidence, unsure: false, also: [p.written] }); // jisté čtení na druhém listu má přednost
-        else p.also = [q.written];
+        if (!(p.written || '').trim()) Object.assign(p, { written: q.written, texts: q.texts, confidence_value: q.confidence_value, alternatives: q.alternatives, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
+        else if (p.unsure && !q.unsure) Object.assign(p, { written: q.written, texts: q.texts, confidence_value: q.confidence_value, alternatives: q.alternatives, confidence: q.confidence, unsure: false, also: [p.written], alsoTexts: p.texts }); // jisté čtení na druhém listu má přednost
+        else Object.assign(p, { also: [q.written], alsoTexts: q.texts });
         p.ocr = p.ocr || q.ocr;
       }
       out.push(p);
@@ -771,6 +801,9 @@
         // Text z OCR: bez ověření jen tah s jasným náskokem před druhým (měřeno na 11 fotkách: náskok 0,3 a víc je správně v 96 %)
         // nebo když text sedí na tah nejlíp, motor ho bere a druhý tah podle textu hrubě ztrácí (11 fotek: o 26 % méně kontrol, správně v 95 %)
         else if (sheetsAgree(p, chosen.m, moves, lang, engineLoss(options.evals, g.fen(), chosen.m) != null)) item.flagged = false;
+        // Vlastní čtečka: tah ke kontrole, když jasně nevede nad ostatními hratelnými tahy, nebo je jeho text sám velmi nejistý.
+        // 25 listů na ladění, 24 na ověření: o 9 % méně kontrol než podle odstupu jako u OCR a tichých chyb 31 místo 34
+        else if (p.texts) item.flagged = !item.forced && (p.confidence_value < 0.5 || readShare(p, chosen.m, moves, lang) < 0.99);
         else if (p.ocr) {
           const lc = engineLoss(options.evals, g.fen(), chosen.m), alt = next && next.s > 0.05 ? engineLoss(options.evals, g.fen(), next.m) : null;
           const engineSure = chosen.s >= 0.2 && margin >= 0.02 && lc != null && lc <= 30 && (!next || next.s <= 0.05 || (alt != null && alt - lc >= 200));

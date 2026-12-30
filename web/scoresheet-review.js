@@ -340,7 +340,7 @@
       if (my !== turn) return false;
       plies = gaps ? list.slice() : list.map((p, i) => Object.assign({}, p, { from: i }));
       const other = data.second && data.second.plies;
-      secondPlies = other ? plies.map(p => other[p.from] || Object.assign({}, p, { written: '', also: [], alternatives: [] })) : [];
+      secondPlies = other ? plies.map(p => other[p.from] || Object.assign({}, p, { written: '', also: [], alternatives: [], texts: undefined, alsoTexts: undefined })) : [];
       return true;
     }
     // Žádný tah tu nechybí: zpět k pořadí na papíře, volby před první mezerou platí dál
