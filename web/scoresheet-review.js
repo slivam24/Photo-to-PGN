@@ -210,7 +210,7 @@
     async function recompute(soon) {
       const my = ++turn, lang = langOf(data.notation);
       // hotové jsou tahy před open: uživatel může pokračovat, když je mezi nimi další k potvrzení
-      const enough = (open, doubt) => soon && options.onEdit && !onlyDoubts && open > cur + AHEAD && plies.slice(cur + 1, open).some((p, i) => !forced[cur + 1 + i] && (checkAll || doubt(cur + 1 + i)));
+      const enough = (open, ahead, doubt) => soon && options.onEdit && !onlyDoubts && open > cur + ahead && plies.slice(cur + 1, open).some((p, i) => !forced[cur + 1 + i] && (checkAll || doubt(cur + 1 + i)));
       if (composed !== plies) { composed = plies; compose = composer(plies); }
       const own = await compose;
       if (my !== turn) return false;
@@ -222,21 +222,23 @@
         try { made = await piece; } catch (e) { made = null; break; } finally { piece = null; }
         if (!document.hidden) await new Promise(ok => setTimeout(ok)); // skládá se v hlavním vlákně: mezi kousky pustit klepnutí a překreslení
         if (my !== turn) return false;
-      } while (!made.done && !enough(made.sans.length, i => made.unsure[i]));
+      } while (!made.done && !enough(made.sans.length, 2, i => made.unsure[i]));
+      const ready = made && !made.done ? made.sans.length : plies.length; // zbytek se teprve skládá, hledat v něm tahy podle pravidel by jen zdržovalo
       do { // po kouscích, ať další oprava nečeká na dokončení celého výpočtu
         while (piece) await piece.catch(() => {}); // ve frontě nesmí čekat kousek, který už nikdo nepotřebuje
         if (my !== turn) return false;
-        piece = run('reconcile', plies, { lang, forced: made ? Object.assign({}, forced, made.sans) : forced, budget: BUDGET, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
+        piece = run('reconcile', plies.slice(0, ready), { lang, forced: made ? Object.assign({}, forced, made.sans) : forced, budget: BUDGET, second: data.second && { plies: secondPlies.slice(0, ready), lang: langOf(data.second.notation) } });
         try { r = await piece; } finally { piece = null; }
         if (my !== turn) return false;
         if (made) r.plies.forEach((p, i) => {
-          if (i >= made.sans.length) { p.pending = !made.done; return; }
+          if (i >= made.sans.length) return;
           p.forced = forced[i] === p.san;
           p.flagged = !p.san || (!p.forced && made.unsure[i]);
         });
-        if (made && !made.done && r.stoppedAt >= made.sans.length) r.stoppedAt = -1; // zbytek se teprve skládá, nezastavil se
+        // was = tah z předchozího výsledku, ať seznam neproblikne
+        for (let i = ready; i < plies.length; i++) { const q = plies[i], old = res && res.plies[i]; r.plies.push({ index: i, move_number: q.move_number, color: q.color, written: q.written || '', san: null, was: old && (old.san || old.was), pending: true, options: [], legal: [] }); }
         open = r.plies.findIndex(p => p.pending);
-      } while (!made && open >= 0 && !enough(open, i => r.plies[i].flagged));
+      } while (!made && open >= 0 && !enough(open, AHEAD, i => r.plies[i].flagged));
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
       if (!made || made.done) Object.keys(forced).forEach(k => { if (!r.plies[k] || !r.plies[k].forced) delete forced[k]; });
       const need = unknown(r), found = {};
@@ -251,7 +253,7 @@
         Object.keys(looked).forEach(i => { if (rechecked[i] !== r.plies[i].san) found[i] = looked[i]; });
       }
       res = r; doubts = found;
-      if (need.length) analyse(need);
+      if (need.length && ready === plies.length) analyse(need); // motor až na celou partii, ať nebere výkon skládání
       if (open >= 0) rest = finish(false);
       return true;
     }
@@ -416,7 +418,8 @@
       // Jen potvrzený tah partii nemění: další tah k ověření se ukáže hned a zbytek se přepočítá na pozadí
       if (san && san === p.san) {
         p.forced = true; p.flagged = false; delete doubts[i];
-        if (firstProblem(i) >= 0) {
+        const nx = firstProblem(i);
+        if (nx >= 0 && !waits(nx)) {
           if (options.onEdit) options.onEdit();
           rest = finish(false);
           return Promise.resolve(true);
@@ -441,11 +444,12 @@
       return edit(() => recompute(), () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
     }
 
-    const blocked = i => (res.stoppedAt >= 0 && i > res.stoppedAt) || (res.plies[i].pending && !res.plies[i].san); // tah bez známé pozice
+    const waits = i => !!res.plies[i].pending && !res.plies[i].san; // ještě není složený
+    const blocked = i => (res.stoppedAt >= 0 && i > res.stoppedAt) || waits(i); // tah bez známé pozice
     function stats(from) {
       const done = res.plies.filter(p => p.san || p.pending).length;
       const flagged = res.plies.filter((p, i) => p.san && (doubts[i] || (p.flagged && !forced[i]))).length;
-      const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && (!p.san || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
+      const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && ((!p.san && !p.pending) || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
       return { done, total: res.plies.length, finished: !partial() && firstProblem(-1) < 0, flagged, stopped: res.stoppedAt, unsure };
     }
 
@@ -556,7 +560,7 @@
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
       const nx = firstProblem(cur);
       if (onlyDoubts && doubts[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => { skipped[cur] = true; goNext(); } }, ['Nevím']));
-      else acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur, onclick: goNext }, [checkAll && !onlyDoubts ? 'Přeskočit' : 'Další k ověření']));
+      else acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur || waits(nx), onclick: goNext }, [checkAll && !onlyDoubts ? 'Přeskočit' : 'Další k ověření']));
       if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn ss-end', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
       if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
@@ -613,7 +617,7 @@
       return true;
     }
     // Vybere další tah k ověření; false, když už žádný není
-    function selectNext() { const nx = firstProblem(cur); if (nx >= 0 && nx !== cur) { cur = nx; render(); scrollToCur(); } return nx >= 0; }
+    function selectNext() { const nx = firstProblem(cur); if (nx >= 0 && nx !== cur && !waits(nx)) { cur = nx; render(); scrollToCur(); } return nx >= 0; }
     function selectMove(n, color) { return select(res ? res.plies.findIndex(p => p.move_number === n && p.color === color) : -1); }
 
     function goNext() {
@@ -683,14 +687,14 @@
           if (p.color === 'b') moves.append(el('span'));
         }
         let cls = 'ss-mv';
-        if (!p.san) cls += ' stop';
+        if (!p.san) cls += p.pending ? '' : ' stop';
         else if (forced[i] && !doubts[i]) cls += ' ok';
         else if (p.flagged || doubts[i]) cls += ' flag';
         if (i === cur) cls += ' cur';
-        const kids = [p.san ? show(p.san) : (p.written || '—')];
+        const kids = [p.san || p.was ? show(p.san || p.was) : (p.written || '—')];
         if (p.san && (doubts[i] || (p.flagged && !forced[i])) && p.written) kids.push(el('small', { text: p.written }));
         moves.append(el('button', { class: cls, type: 'button', role: 'listitem', disabled: blocked(i),
-          'aria-label': moveLabel(p) + ': ' + (p.san ? show(p.san) : 'nepřečteno') + (doubts[i] || (p.flagged && !forced[i]) ? ', k ověření' : ''),
+          'aria-label': moveLabel(p) + ': ' + (p.san ? show(p.san) : p.pending ? 'dopočítává se' : 'nepřečteno') + (doubts[i] || (p.flagged && !forced[i]) ? ', k ověření' : ''),
           onclick: () => { cur = i; render(); } }, kids));
       });
       if (cur >= 0 && detail) wrap.append(detail);
