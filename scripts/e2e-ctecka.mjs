@@ -1,8 +1,7 @@
-// Zkouška hlavní stránky (web/index.html) v prohlížeči bez volání Google Cloud Vision:
-// odpověď Vision se nahradí uloženou skutečnou odpovědí z testdata/fotka-12.vision.json.
-// Projde čtení s vlastním klíčem (přímo Vision) i bez klíče (přes Apps Script aplikace).
+// Zkouška hlavní stránky (web/index.html) s vlastní čtečkou na skutečných fotkách z testdata/:
+// jeden partiář, oba partiáře na dvou fotkách, partiář s pokračováním na jedné fotce. Ven nesmí odejít nic než opravy se souhlasem.
 // Fotky jsou jen lokálně (.gitignore), bez nich se zkouška přeskočí.
-// Spuštění: node scripts/e2e-vision.mjs [složka pro snímky]
+// Spuštění: node scripts/e2e-ctecka.mjs [složka pro snímky]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -13,12 +12,13 @@ const { chromium } = require('playwright');
 const outDir = process.argv[2] || 'scripts/out';
 mkdirSync(outDir, { recursive: true });
 const ID = 'fotka-12';
-if (!['jpg', 'vision.json', 'pgn'].every(e => existsSync(`testdata/${ID}.${e}`))) { console.log('Chybí testdata/' + ID + '.jpg, .vision.json nebo .pgn, zkouška se přeskakuje.'); process.exit(0); }
-const vision = readFileSync(`testdata/${ID}.vision.json`, 'utf8');
+const FILES = ['fotka-12.jpg', 'fotka-12.pgn', 'fotka-01.webp', 'fotka-02.webp', 'fotka-01.pgn', 'fotka-09.webp', 'fotka-09.pgn', 'fotka-10.webp'];
+if (!FILES.every(f => existsSync('testdata/' + f))) { console.log('Chybí ' + FILES.join(', ') + ' v testdata/, zkouška se přeskakuje.'); process.exit(0); }
 const sans = pgn => (pgn.split(/\r?\n\r?\n/)[1] || '').replace(/\{[^}]*\}/g, ' ').split(/\s+/).filter(t => /^[a-hKQRBNO]/.test(t));
-const truth = sans(readFileSync(`testdata/${ID}.pgn`, 'utf8'));
+const truthOf = id => sans(readFileSync(`testdata/${id}.pgn`, 'utf8')), truth = truthOf(ID);
+const exact = (pgn, id) => { const t = truthOf(id), got = sans(pgn); const n = t.findIndex((m, i) => got[i] !== m); return n < 0 ? t.length : n; }; // kolik půltahů od začátku sedí
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm' };
 const server = createServer((req, res) => {
   const p = join('web', decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/$/, '/index.html'));
   if (!existsSync(p)) { res.writeHead(404); res.end(); return; }
@@ -29,43 +29,39 @@ const server = createServer((req, res) => {
 const check = (cond, msg) => { if (!cond) { console.error('CHYBA: ' + msg); process.exitCode = 1; } else console.log('ok  ' + msg); };
 const browser = await chromium.launch();
 
-const sheetCount = body => (body.ocr || []).filter(t => t.length).length;
-let reply = null; // jiná odpověď Apps Scriptu než přečtená fotka
-// Přečte fotku na nové stránce; vrátí zachycený požadavek a PGN
-async function read(key) {
+let reply = 'ok'; // odpověď Apps Scriptu na odeslané opravy
+async function read(files) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
-  const errors = [];
+  const errors = [], sent = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  let request = null;
-  const answer = async route => {
-    request = { url: route.request().url(), headers: route.request().headers(), body: JSON.parse(route.request().postData()) };
-    await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: reply || vision });
-  };
-  await page.route('https://vision.googleapis.com/**', answer);
-  await page.route('https://script.google.com/**', answer);
+  await page.route(/^https:/, async route => {
+    sent.push(route.request().url());
+    await route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: reply });
+  });
   await page.goto(`http://localhost:${server.address().port}/`);
-  if (key) { await page.click('#keyBox summary'); await page.fill('#apiKey', key); }
-  await page.setInputFiles('#fileInput', `testdata/${ID}.jpg`);
-  await page.waitForSelector('#readBtn:not([disabled])');
-  await page.click('#readBtn');
-  await page.waitForSelector('#result:not([hidden])', { timeout: 60000 });
-  await page.waitForFunction(() => document.querySelector('#pgnOut').value.length > 0);
-  return { page, get request() { return request; }, errors, pgn: await page.inputValue('#pgnOut') };
+  for (const [i, f] of files.entries()) { await page.setInputFiles('#fileInput', 'testdata/' + f); await page.waitForFunction(n => document.querySelectorAll('.thumb').length === n, i + 1); }
+  const t = Date.now();
+  await page.click('#readBtn:not([disabled])');
+  await page.waitForFunction(() => /Přečteno|^$/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 180000 });
+  return { page, errors, sent, seconds: Math.round((Date.now() - t) / 1000), status: await page.textContent('#status'), pgn: await page.inputValue('#pgnOut') };
 }
 
-// 1. Vlastní klíč: přímo Google Cloud Vision
-let r = await read('AIza-test');
-check(r.request.url.startsWith('https://vision.googleapis.com/'), 's vlastním klíčem jde fotka přímo do Vision');
-check(r.request.headers['x-goog-api-key'] === 'AIza-test', 'klíč v záhlaví X-Goog-Api-Key');
-check(r.request.body.requests[0].features[0].type === 'DOCUMENT_TEXT_DETECTION', 'rozpoznání ručně psaného textu');
+// Každé čtení na vlastní stránce, dvě naráz
+let [r, pair] = await Promise.all([read([ID + '.jpg']), read(['fotka-01.webp', 'fotka-02.webp'])]);
+const [next, none] = await Promise.all([read(['fotka-09.webp']), read(['fotka-10.webp'])]);
+check(!pair.errors.length && await pair.page.locator('.shot').count() === 2 && exact(pair.pgn, 'fotka-01') > 20, 'oba partiáře ze dvou fotek: ' + exact(pair.pgn, 'fotka-01') + ' půltahů od začátku správně, ' + pair.seconds + ' s, ' + pair.status);
+check(!next.errors.length && await next.page.locator('.shot').count() === 2 && !/obou hráčů/.test(next.status), 'pokračování na druhém listu se připojí: ' + next.status);
+check(/Na fotce není vidět celá tabulka/.test(none.status) && !none.errors.length, 'zmačkaný list bez tabulky: srozumitelná hláška');
+check(![r, pair, next, none].some(x => x.sent.length), 'při čtení neodejde z prohlížeče nic');
+for (const x of [pair, next, none]) await x.page.close();
 const read1 = sans(r.pgn);
-// Přesnost čtení měří scripts/chyby.mjs; tady jen, že stránka z odpovědi Vision složí partii a nejisté tahy označí
+// Přesnost čtení měří scripts/chyby.mjs; tady jen, že stránka složí partii a nejisté tahy označí
 check(read1.length >= 10 && read1[0] === truth[0], `stránka složila partii (${read1.length} půltahů, 1. ${read1[0]})`);
 const flagged = await r.page.$$eval('.ss-mv.flag, .ss-mv.stop', els => els.length);
 check(flagged > 0, `nejisté tahy označené k ověření (${flagged})`);
-check(r.pgn.includes('[Date "2026.11.01"]'), 'datum z hlavičky');
-await r.page.screenshot({ path: join(outDir, 'vision-klic.png'), fullPage: true });
+check(await r.page.locator('.shot .mark').isVisible() || await r.page.click('.ss-mv >> nth=0').then(() => r.page.locator('.shot .mark').isVisible()), 'políčko tahu je na fotce zvýrazněné');
+await r.page.screenshot({ path: join(outDir, 'ctecka.png'), fullPage: true });
 // Tah přetažením figury: 1. tah zahrát znovu, jen myší
 const still = async () => { await r.page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 }); await r.page.waitForTimeout(350); };
 await still();
@@ -77,13 +73,15 @@ await r.page.mouse.move(...mid(from)); await r.page.mouse.down(); await r.page.m
 await still();
 check(await r.page.locator('.ss-mv >> nth=0').evaluate(e => e.classList.contains('ok')), 'přetažení figury potvrdí tah');
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
-await r.page.close();
-
-// 2. Bez klíče: přes Apps Script aplikace, se stejným výsledkem
-r = await read('');
-check(r.request.url.startsWith('https://script.google.com/'), 'bez klíče jde fotka přes Apps Script');
-check(typeof r.request.body.vision === 'string' && r.request.body.vision.length > 100000 && !r.request.body.requests, 'Apps Script dostane jen fotku');
-check(sans(r.pgn).join(' ') === read1.join(' '), 'stejné tahy jako s vlastním klíčem');
+// Klepnutí do fotky vybere tah
+const markAt = () => r.page.locator('.shot .mark').evaluate(m => ({ x: m.offsetLeft + m.offsetWidth / 2, y: m.offsetTop + m.offsetHeight / 2 }));
+await still(); await r.page.click('.ss-mv[aria-label^="3. černý"]'); await still();
+const place = await markAt();
+await r.page.click('.ss-mv >> nth=0'); await still();
+const first = await markAt();
+await r.page.locator('.shot').click({ position: place }); await still();
+const picked = await markAt();
+check(Math.hypot(first.x - place.x, first.y - place.y) > 20 && Math.hypot(picked.x - place.x, picked.y - place.y) < 2, 'klepnutí do fotky vybere tah');
 
 // Výsledek partie tlačítkem: partii ukončit po 3. tahu černého, u posledního tahu se ukážou tlačítka
 // motor po dopočítání může vybrat jiný tah a klik hned po překreslení se zahazuje
@@ -99,9 +97,10 @@ check((await r.page.inputValue('#pgnOut')).trim().endsWith('1-0'), 'výsledek 1-
 check(!r.errors.length, 'bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
 
 // Nepovedené další čtení nechá předchozí výsledek použitelný
-reply = '{"error":{"code":"limit"}}';
-await r.page.click('#readBtn');
-await r.page.waitForSelector('#status.err');
+await r.page.click('.thumb button');
+await r.page.setInputFiles('#fileInput', 'testdata/fotka-10.webp');
+await r.page.click('#readBtn:not([disabled])');
+await r.page.waitForSelector('#status.err', { timeout: 60000 });
 await r.page.click('.ss-mv >> nth=0');
 check(await r.page.locator('.shot .mark').isVisible(), 'po nepovedeném čtení zůstane zvýraznění na fotce');
 // Odeslání oprav: úspěch jen když server odpoví ok
@@ -109,14 +108,13 @@ await r.page.check('#feedbackConsent');
 reply = 'plno';
 await r.page.click('#feedbackBtn');
 await r.page.waitForFunction(() => document.querySelector('#feedbackStatus').textContent);
-check(/Neuloženo/.test(await r.page.textContent('#feedbackStatus')) && await r.page.isEnabled('#feedbackBtn'), 'neuložené opravy stránka přizná');
+check(/Neuloženo/.test(await r.page.textContent('#feedbackStatus')) && await r.page.isEnabled('#feedbackBtn'), 'neuložené opravy stránka přizná: ' + await r.page.textContent('#feedbackStatus'));
 reply = 'ok';
 await r.page.click('#feedbackBtn');
 await r.page.waitForFunction(() => /Odesláno/.test(document.querySelector('#feedbackStatus').textContent));
-check(sheetCount(r.request.body) === 1, 'opravy odešly i s přečtenou tabulkou');
-reply = null;
+check(r.sent.length === 2 && r.sent.every(u => u.startsWith('https://script.google.com/')), 'odešly jen opravy');
 
-// 3. Přepis vlastním modelem po čtení Googlem: fotka zůstane i se zvýrazněním, odeslání oprav OCR se skryje
+// 3. Přepis vlastním modelem po čtení čtečkou: odeslání oprav se skryje
 const p = r.page;
 await p.click('#ownBox summary');
 await p.click('#ownBtn');
@@ -130,8 +128,8 @@ await p.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ow
 const own = await p.inputValue('#pgnOut');
 check(sans(own).join(' ') === truth.join(' '), 'přepis od modelu dá celou partii');
 check(own.includes('[White "Test Hráč"]') && own.trim().endsWith('1-0'), 'hlavička a výsledek z přepisu');
-check(await p.locator('.shot').count() === 1 && await p.locator('.shot .mark').isVisible(), 'fotka se zvýrazněným políčkem zůstala');
-check(await p.isHidden('#feedbackBox') && await p.isHidden('#claudeBox'), 'odeslání oprav OCR a dočtení Claudem skryté');
+check(await p.locator('.shot').count() === 1, 'fotka zůstala');
+check(await p.isHidden('#feedbackBox') && await p.isHidden('#claudeBox'), 'odeslání oprav a dočtení Claudem skryté');
 // Bez fotky i bez předchozího čtení
 await p.reload();
 await p.click('#ownBox summary');

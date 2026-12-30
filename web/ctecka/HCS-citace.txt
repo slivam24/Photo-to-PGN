@@ -1,0 +1,4 @@
+Čtečka (ctecka.onnx) se učila také na sadě Handwritten Chess Scoresheet (HCS). Obrázky ze sady přiložené nejsou.
+https://sites.google.com/view/chess-scoresheet-dataset
+
+Eicher, Owen; Farmer, Denzel; Li, Yiyan; Majid, Nishatul. Handwritten Chess Scoresheet Recognition Using a Convolutional BiLSTM Network. Camera Based Document Analysis and Recognition, International Conference on Document Analysis and Recognition Workshops. Springer, 2021, pp. 245–259.

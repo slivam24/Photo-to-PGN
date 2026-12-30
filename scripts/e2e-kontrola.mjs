@@ -1,5 +1,5 @@
 // Zkouška kontroly tahů v prohlížeči: přepis partie se vloží na hlavní stránce jako od vlastního modelu, nic se nikam neposílá.
-// Navíc hledání řezu a otočení na nakreslených tabulkách, výpadek šachového motoru a turnaj otevřený ve dvou kartách.
+// Navíc nakreslený partiář přečtený vlastní čtečkou, hledání řezu a otočení na nakreslených tabulkách, výpadek šachového motoru a turnaj otevřený ve dvou kartách.
 // Spuštění: node scripts/e2e-kontrola.mjs [složka pro snímky]
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -19,7 +19,7 @@ Object.assign(moves, { 5: '5g4?/Sg4', 12: 'Dh3?/Db3', 21: 'Jd7?', 25: 'V:d7' });
 const TEXT = 'Bílý: Morphy, Paul\nČerný: Brunšvik a Isouard\nTurnaj: Pařížská opera\nDatum: 2. 11. 1858\nVýsledek: 1–0' + moves.map((m, i) => (i % 2 ? ' | ' + m : '\n' + (i / 2 + 1) + '. ' + m)).join('');
 
 // Malý server pro složku web/
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.png': 'image/png', '.wasm': 'application/wasm' };
 const server = createServer((req, res) => {
   const p = join('web', decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/$/, '/index.html'));
   if (p.endsWith('favicon.ico')) { res.writeHead(204); res.end(); return; }
@@ -33,7 +33,7 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 const errors = [];
-await ctx.route("https://**", r => r.abort()); // zkouška nesmí nic poslat ven
+await ctx.route(/^https:/, r => r.abort()); // zkouška nesmí nic poslat ven
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 
@@ -168,6 +168,22 @@ const found = await page.evaluate(async () => {
   return { cut: await SheetGrid.gap(c), up: await SheetGrid.turn(c, true), side: await SheetGrid.turn(side, true), sheets: [0, 1].map(k => { const h = document.createElement('canvas'); h.width = 1000; h.height = 1300; h.getContext('2d').drawImage(c, k ? -900 : 0, 0); const g = SheetGrid.detect(h); return g && g.blocks.length + 'x' + g.rows; }) };
 });
 check(found.cut > 0.42 && found.cut < 0.48 && found.up === 0 && found.side === 3, 'řez a otočení na nakreslených tabulkách: ' + JSON.stringify(found));
+
+// Nakreslený partiář přes vlastní čtečku: stáhne se, přečte tahy a ukáže je na fotce
+const drawn = await page.evaluate(moves => {
+  const c = document.createElement('canvas'), x = c.getContext('2d'), h = 46; c.width = 1000; c.height = 1400;
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 1000, 1400); x.fillStyle = '#000'; x.font = 'italic 32px sans-serif';
+  for (let k = 0; k <= 21; k++) x.fillRect(50, 300 + k * h, 900, 3);
+  for (let b = 0; b < 3; b++) [0, 60, 180].forEach(d => x.fillRect(50 + b * 300 + d, 300, 3, 21 * h)); x.fillRect(950, 300, 3, 21 * h + 3);
+  moves.forEach((m, i) => x.fillText(m, 50 + (i % 2 ? 190 : 70), 300 + ((i >> 1) + 2) * h - 10));
+  return c.toDataURL().split(',')[1];
+}, OPERA.map(cz));
+await page.goto(`http://localhost:${port}/index.html`);
+await page.setInputFiles('#fileInput', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(drawn, 'base64') });
+await page.click('#readBtn:not([disabled])');
+await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 120000 });
+const own = await page.inputValue('#pgnOut');
+check(/1\. e4 e5 2\. Nf3 d6/.test(own) && await page.locator('#crops canvas').count() === 1, 'vlastní čtečka přečte nakreslený partiář: ' + await page.textContent('#status') + ' ' + own.split('\n\n')[1]);
 
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });

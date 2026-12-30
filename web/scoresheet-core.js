@@ -317,7 +317,7 @@
   /** Zápis v notaci lang -> tentýž s českými písmeny figur. */
   const toCzech = (plies, lang) => (lang === 'czech' || lang === 'slovak' ? plies : plies.map(p => {
     const caps = /^[A-H]/.test(p.written || '') && !/[a-z]/.test(p.written); // B4, BXC4: u velkých písmen může být první i sloupec
-    return Object.assign({}, p, { written: czechText(p.written, lang), alternatives: (p.alternatives || []).map(x => czechText(x, lang)).concat(caps ? p.written : []) }, p.hint ? { hint: czechText(p.hint, lang) } : {});
+    return Object.assign({}, p, { written: czechText(p.written, lang), alternatives: (p.alternatives || []).map(x => czechText(x, lang)).concat(caps ? p.written : []) });
   }));
 
   // Podíl písmen figur na listu, která v dané notaci něco znamenají
@@ -349,6 +349,15 @@
   const unsureShare = plies => plies.filter(p => p.unsure).length / plies.length;
   const target = p => ((p.written || '').toLowerCase().match(/[a-h][1-8]/g) || []).pop(); // cílové pole tahu, na notaci nezáleží
   const sameTargets = (a, b) => a.filter((p, i) => target(p) && b[i] && target(p) === target(b[i])).length;
+  /**
+   * Dva listy z jedné fotky (výstupy orderPlies). cells = kolik políček má tabulka na prvním z nich.
+   * Partiáře obou hráčů vrátí jako dvě čtení; pokračování téže partie na dalším listu připojí k prvnímu; jinou partii vynechá.
+   */
+  function photoSheets(a, b, cells) {
+    // aspoň 15 % stejných cílových polí: dva nejhůř čitelné partiáře téže partie jich měly 28 %, pokračovací list 7 %
+    if (sameTargets(a, b) >= 0.15 * Math.min(a.length, b.length)) return [a, b];
+    return a.length >= cells - 1 ? [renumber(a.concat(blanks(cells - a.length), b))] : [a];
+  }
   const blanks = n => Array.from({ length: n }, () => ({ written: '', san: '', alternatives: [], confidence: 'low', missing: true }));
   const renumber = plies => plies.map((p, i) => Object.assign({}, p, { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w' }));
   // Jak dobře zápis sedí na hratelnou partii: shoda s tahem u každého půltahu, za místem, kde to dál nejde, 0
@@ -550,11 +559,10 @@
   // Nejisté čtení z OCR: sledovat až 3 tahy se skóre aspoň OCR_RATIO nejlepšího, rozhodne pokračování partie
   const OCR_RATIO = 0.75;
   // Váha šachové pravděpodobnosti proti přečtenému textu (vyšší přebije i jasně přečtený tah) a skóre
-  // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie). Nápověda u prázdného políčka
-  // násobí obvyklost tahu (HINT_FLOOR + podobnost textu): na 13 partiích o 14 % méně ručních oprav (0,3 dalo o 1 % horší).
+  // tahu doplněného do prázdného políčka (to se pak rozhodne podle pokračování partie).
   // Přepis od Sonnetu (trusted) je spolehlivější než OCR, obvyklost tahu má poloviční váhu: 4 partie po dvou listech 7 oprav místo 10
   const TRUSTED = 0.5;
-  const PRIOR_A = 0.3, BLANK_SCORE = 0.3, HINT_FLOOR = 0.1;
+  const PRIOR_A = 0.3, BLANK_SCORE = 0.3;
 
   // Jak obvyklý je tah v partii (poměr četnosti u zahraných tahů proti všem legálním, z ručně psaných partií).
   // Rozhoduje mezi tahy, na které přečtený text sedí stejně: 1. e4 je mnohem častější než 1. a4.
@@ -612,9 +620,6 @@
     const lang = options.lang && LANGS[options.lang] ? options.lang : null;
     const list = plies;
     const cands = list.map(p => cachedCandidates(p, lang));
-    // prázdné políčko s nápovědou (text, který rozvržení nepovažovalo za tah): podobnost jen přidá váhu obvyklosti tahu
-    const hintCands = list.map(p => !p.written && p.hint ? cachedCandidates({ written: p.hint, ocr: true }, lang) : null);
-    const hintW = (i, moves) => { const h = hintCands[i] ? scoreMoves(moves, hintCands[i]) : null; return m => h ? HINT_FLOOR + (h.find(x => x.m === m) || { s: 0 }).s : 1; };
     const ocrList = list.some(p => p.ocr);
     const stopLog = Math.log(ocrList ? STOP_SCORE_OCR : STOP_SCORE);
 
@@ -651,7 +656,7 @@
             if (!scored.length && list[i].ocr && all[0] && all[0].s >= MIN_SCORE_OCR) scored = all.filter(x => x.s >= all[0].s * OCR_RATIO).slice(0, 3);
             // Jasná shoda: druhou možnost není třeba zkoumat (výrazně zrychlí čisté zápisy)
             if (scored.length > 1 && scored[0].s >= 0.95 && scored[1].s < 0.7) scored = scored.slice(0, 1);
-            if (!scored.length && ocrList && !list[i].written && !list[i].also) { const hw = hintW(i, moves); scored = all.map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p * hw(x.m) })).sort((a, c) => c.p - a.p).slice(0, 3); }
+            if (!scored.length && ocrList && !list[i].written && !list[i].also) scored = all.map(x => ({ m: x.m, s: BLANK_SCORE, p: x.p })).sort((a, c) => c.p - a.p).slice(0, 3);
           }
           if (!scored.length) { done.push(b); continue; }
           const pmax = Math.max(...scored.map(x => x.p || 1));
@@ -746,8 +751,7 @@
       const moves = legalMoves(ChessC, g.fen());
       const scored = scoreMoves(moves, cands[i]);
       // Pořadí pro ruční opravu: nejdřív tahy, na které sedí text, pak obvyklé tahy (i u prázdného políčka)
-      const hw = hintW(i, moves);
-      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) * enginePrior(options.evals, g.fen(), x.m) * hw(x.m) }))
+      const ranked = scored.map(x => ({ san: x.m.san, s: x.s, p: Math.pow(humanPrior(x.m, lastMove, i), PRIOR_A) * enginePrior(options.evals, g.fen(), x.m) }))
         .sort((a, b) => (b.s + 0.02) * b.p - (a.s + 0.02) * a.p).map(x => x.san);
       const chosen = best.path[i];
       const item = {
@@ -895,5 +899,5 @@
     return body + line;
   }
 
-  return { normalizeWritten, asCzech, toCzech, notationNote, orderPlies, alignSheets, mergeSheets, fillGaps, follows, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
+  return { normalizeWritten, asCzech, toCzech, notationNote, orderPlies, photoSheets, alignSheets, mergeSheets, fillGaps, follows, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

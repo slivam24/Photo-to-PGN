@@ -1,11 +1,12 @@
 node_modules/
 scripts/out/
-# fotky partiářů a uložené odpovědi OCR se do repozitáře nedávají (autorská práva, soukromí)
+# fotky partiářů a jejich přečtené tahy se do repozitáře nedávají (autorská práva, soukromí)
 testdata/*.png
 testdata/*.jpg
 testdata/*.jpeg
 testdata/*.webp
 testdata/*.vision.json
+testdata/*.ctecka.json
 # testovací partie se jmény hráčů a partie z oprav od uživatelů
 testdata/fotka-*
 testdata/oprava-*

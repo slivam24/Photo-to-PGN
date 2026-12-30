@@ -1,10 +1,8 @@
-// Statistika chyb OCR: porovná, co Google Cloud Vision přečetl z fotky partiáře, se správnou partií.
+// Statistika chyb čtečky (web/ctecka/): porovná, co přečetla z fotky partiáře, se správnou partií.
 //
 // Do složky testdata/ dej dvojice se stejným názvem:  <název>.jpg|png|webp  a  <název>.pgn (správná partie).
-// Spuštění:  node scripts/chyby.mjs [--jazyk czech] [--znovu] [--bez-motoru]
-//   - odpovědi OCR se ukládají do testdata/<název>.vision.json (každá fotka stojí 1 z 1000 bezplatných jednotek
-//     měsíčně jen poprvé; --znovu je načte znovu),
-//   - klíč: proměnná GOOGLE_VISION_KEY, nebo ho doplní síťová proxy prostředí,
+// Spuštění:  node scripts/chyby.mjs [název…] [--jazyk czech] [--znovu] [--bez-motoru]
+//   - přečtené tahy se ukládají do testdata/<název>.ctecka.json (--znovu fotky přečte znovu),
 //   - výsledek: nejčastější záměny znaků a odhad, kolik tahů by bylo nutné zadat ručně jako v aplikaci,
 //   - šachový motor Stockfish jako v aplikaci (web/index.html); ohodnocení pozic se ukládá do scripts/out/stockfish.json.
 import { createRequire } from 'node:module';
@@ -15,15 +13,12 @@ import { spawn } from 'node:child_process';
 const require = createRequire(import.meta.url);
 const { Chess } = require('chess.js');
 const S = require('../web/scoresheet-core.js');
-const L = require('../web/ocr-layout.js');
-const V = require('../web/vision-ocr.js');
 
 const args = process.argv.slice(2);
 const lang = args.includes('--jazyk') ? args[args.indexOf('--jazyk') + 1] : 'czech';
-const DIR = 'testdata';
+const DIR = 'testdata', EXTS = ['jpg', 'jpeg', 'png', 'webp'], only = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--jazyk');
 const ids = readdirSync(DIR).filter(f => f.endsWith('.pgn')).map(f => f.slice(0, -4))
-  // stačí i uložená odpověď OCR bez fotky (testovací partie z oprav uživatelů, scripts/opravy-testy.mjs)
-  .filter(id => ['jpg', 'jpeg', 'png', 'webp', 'vision.json'].some(e => existsSync(join(DIR, id + '.' + e))));
+  .filter(id => EXTS.some(e => existsSync(join(DIR, id + '.' + e))) && (!only.length || only.includes(id)));
 // Adresa příjmu oprav: proměnná FEEDBACK_URL, jinak ta, kam posílá aplikace (web/index.html)
 const feedbackUrl = process.env.FEEDBACK_URL || (readFileSync('web/index.html', 'utf8').match(/const FEEDBACK_URL = '([^']*)'/) || [])[1];
 const feedbackOn = !!feedbackUrl && !args.includes('--bez-oprav');
@@ -53,27 +48,28 @@ function align(a, b) { // a = OCR, b = skutečnost; vrací dvojice [přečteno, 
   return { cost: d[n][m], pairs };
 }
 
-// Fotka upravená stejně jako v aplikaci (VisionOcr.prepareImage v prohlížeči: zvětšení/zmenšení na 2400 px)
-let browser = null;
-async function prepared(file) {
-  if (!browser) browser = await require('playwright').chromium.launch();
-  const page = await browser.newPage();
-  await page.addScriptTag({ path: 'web/vision-ocr.js' });
-  const data = await page.evaluate(async b64 => {
-    const blob = await (await fetch('data:image/*;base64,' + b64)).blob();
-    return (await VisionOcr.prepareImage(blob)).data;
-  }, readFileSync(file).toString('base64'));
-  await page.close();
-  return data;
-}
-async function ocrOf(id) {
-  const cache = join(DIR, id + '.vision.json');
-  const ext = ['jpg', 'jpeg', 'png', 'webp'].find(e => existsSync(join(DIR, id + '.' + e)));
-  if (existsSync(cache) && (!args.includes('--znovu') || !ext)) return JSON.parse(readFileSync(cache, 'utf8'));
-  const r = await V.annotate(await prepared(join(DIR, id + '.' + ext)), { apiKey: process.env.GOOGLE_VISION_KEY });
-  const json = { responses: [r] };
-  writeFileSync(cache, JSON.stringify(json));
-  return json;
+// Fotka přečtená stejně jako v aplikaci (web/ctecka/ctecka.mjs v prohlížeči); vrací půltahy z každého listu na fotce
+let page = null;
+async function readPhoto(id) {
+  const cache = join(DIR, id + '.ctecka.json'), ext = EXTS.find(e => existsSync(join(DIR, id + '.' + e)));
+  if (existsSync(cache) && !args.includes('--znovu')) return JSON.parse(readFileSync(cache, 'utf8'));
+  if (!page) {
+    page = await (await require('playwright').chromium.launch()).newPage();
+    await page.route('http://ctecka.test/**', r => {
+      const f = 'web' + new URL(r.request().url()).pathname;
+      r.fulfill(f === 'web/' ? { body: '<!doctype html>', contentType: 'text/html' } : { body: readFileSync(f), contentType: f.endsWith('.wasm') ? 'application/wasm' : 'text/javascript' });
+    });
+    await page.goto('http://ctecka.test/');
+    await page.addScriptTag({ url: '/sheet-grid.js' });
+  }
+  const read = await page.evaluate(async src => {
+    const { findSheets, readSheet } = await import('/ctecka/ctecka.mjs'), img = new Image(), out = [];
+    img.src = src; await img.decode();
+    for (const s of await findSheets(SheetGrid, img)) out.push(await readSheet(SheetGrid, s.canvas, s.grid));
+    return out;
+  }, 'data:image/' + ext.replace('jpg', 'jpeg') + ';base64,' + readFileSync(join(DIR, id + '.' + ext)).toString('base64'));
+  writeFileSync(cache, JSON.stringify(read));
+  return read;
 }
 
 // Záměny znaků mezi přečteným textem a skutečným tahem; vrací true při přesné shodě
@@ -115,8 +111,9 @@ for (const id of ids) {
   const g = new Chess();
   if (!g.load_pgn(readFileSync(join(DIR, id + '.pgn'), 'utf8'), { sloppy: true })) { console.log(id + ': PGN nejde načíst, přeskakuji.'); continue; }
   const truth = g.history();
-  const lay = L.layout((await ocrOf(id)).responses[0]);
-  const byKey = new Map(lay.plies.map(p => [p.move_number + p.color, p]));
+  const [read0] = await readPhoto(id); // dva listy na fotce: měří se levý
+  if (!read0) { console.log(id + ': na fotce se nenašla tabulka tahů, přeskakuji.'); continue; }
+  const byKey = new Map(read0.map(p => [p.move_number + p.color, p]));
   const counts = {}, missing = {};
   let exact = 0, read = 0, empty = 0;
   truth.forEach((san, i) => {
@@ -125,7 +122,7 @@ for (const id of ids) {
     read++;
     if (countPair(counts, missing, p.written, san)) exact++;
   });
-  sheets.push({ id, truth, lay, counts, missing, exact, read, empty });
+  sheets.push({ id, truth, plies: read0, counts, missing, exact, read, empty });
 }
 
 function sum(list) {
@@ -134,8 +131,7 @@ function sum(list) {
   return c;
 }
 async function simulate(sheet, withEngine) {
-  const plies = S.orderPlies(sheet.lay.plies.map(p => Object.assign({}, p))).slice(0, sheet.truth.length);
-  plies.forEach(p => { if (p.missing) p.hint = sheet.lay.hints.get(p.move_number + p.color); });
+  const plies = S.orderPlies(sheet.plies.map(p => Object.assign({}, p))).slice(0, sheet.truth.length);
   while (plies.length < sheet.truth.length) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
   const forced = {}, evals = {}, silent = []; let fixes = 0, oneClick = 0, r;
   for (;;) {
@@ -191,12 +187,12 @@ for (const s of sheets) {
   const base = await simulate(s, useEngine);
   total.plies += s.truth.length; total.fixes += base.fixes; total.oneClick += base.oneClick; total.silent += base.wrongUnflagged.length;
   console.log('\n== ' + s.id);
-  console.log('  půltahů ' + s.truth.length + ', OCR něco přečetlo u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
+  console.log('  půltahů ' + s.truth.length + ', čtečka něco přečetla u ' + s.read + ', přesně ' + s.exact + ', prázdných ' + s.empty);
   console.log('  ručně zadat: ' + base.fixes + ' jako v aplikaci (z toho ' + base.oneClick + ' jedním klepnutím mezi návrhy)');
   console.log('  špatný tah bez označení (uživatel ho musí najít sám): ' + base.wrongUnflagged.length);
-  base.wrongUnflagged.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + p.truth + ' (OCR „' + p.written + '“)'));
+  base.wrongUnflagged.forEach(p => console.log('    ' + p.move_number + (p.color === 'w' ? '. ' : '… ') + p.san + ' místo ' + p.truth + ' (přečteno „' + p.written + '“)'));
 }
-if (browser) await browser.close();
+if (page) await page.context().browser().close();
 if (sf) { sf.kill(); mkdirSync('scripts/out', { recursive: true }); writeFileSync(EVALS_FILE, JSON.stringify(evalCache)); }
 const pct = (a, b) => Math.round(100 * a / Math.max(1, b)) + ' %';
 console.log('\nCelkem ' + total.plies + ' půltahů. Jako v aplikaci: ručně ' + total.fixes + ' (' + pct(total.fixes, total.plies) + '), z toho jedním klepnutím ' + total.oneClick + ' (' + pct(total.oneClick, total.fixes) + '), špatných tahů bez označení ' + total.silent + '.');
