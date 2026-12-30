@@ -184,6 +184,7 @@ await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 120000 });
 const own = await page.inputValue('#pgnOut');
 check(/1\. e4 e5 2\. Nf3 d6/.test(own) && await page.locator('#crops canvas').count() === 1, 'vlastní čtečka přečte nakreslený partiář: ' + await page.textContent('#status') + ' ' + own.split('\n\n')[1]);
+check(await page.evaluate(() => performance.getEntriesByType('resource').some(e => /tahy\.onnx/.test(e.name))), 'zápis z vlastní čtečky skládá model obvyklých tahů');
 
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });

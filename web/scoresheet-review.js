@@ -192,19 +192,37 @@
     // Do konce výpočtu platí předchozí výsledek; vrátí false, když mezitím začal novější
     // soon: tahy jsou spočítané hned, ale u dlouhé špatně čitelné partie trvá, než se u všech pozná, jestli je dát ověřit.
     // Uživatel proto pokračuje, jakmile je hotový kousek před ním, zbytek se doplní na pozadí (finish).
+    // Zápis z vlastní čtečky skládá tahy/skladani.mjs, reconcile k jeho tahům jen doplní nabídku. Bez modelu skládá reconcile jako dřív.
     async function recompute(soon) {
       const my = ++turn, lang = langOf(data.notation);
-      let r, open;
+      // hotové jsou tahy před open: uživatel může pokračovat, když je mezi nimi další k potvrzení
+      const enough = (open, doubt) => soon && options.onEdit && !onlyDoubts && open > cur + AHEAD && plies.slice(cur + 1, open).some((p, i) => !forced[cur + 1 + i] && (checkAll || doubt(cur + 1 + i)));
+      if (composed !== plies) { composed = plies; compose = composer(plies); }
+      const own = await compose;
+      if (my !== turn) return false;
+      let r, open, made = null;
+      if (own) do {
+        while (piece) await piece.catch(() => {});
+        if (my !== turn) return false;
+        piece = own(forced, BUDGET);
+        try { made = await piece; } catch (e) { made = null; break; } finally { piece = null; }
+        if (my !== turn) return false;
+      } while (!made.done && !enough(made.sans.length, i => made.unsure[i]));
       do { // po kouscích, ať další oprava nečeká na dokončení celého výpočtu
         while (piece) await piece.catch(() => {}); // ve frontě nesmí čekat kousek, který už nikdo nepotřebuje
         if (my !== turn) return false;
-        piece = run('reconcile', plies, { lang, forced, budget: BUDGET, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
+        piece = run('reconcile', plies, { lang, forced: made ? Object.assign({}, forced, made.sans) : forced, budget: BUDGET, second: data.second && { plies: secondPlies, lang: langOf(data.second.notation) } });
         try { r = await piece; } finally { piece = null; }
         if (my !== turn) return false;
+        if (made) r.plies.forEach((p, i) => {
+          if (i >= made.sans.length) { p.pending = !made.done; return; }
+          p.forced = forced[i] === p.san;
+          p.flagged = !p.san || (!p.forced && made.unsure[i]);
+        });
         open = r.plies.findIndex(p => p.pending);
-      } while (open >= 0 && !(soon && options.onEdit && !onlyDoubts && open > cur + AHEAD && r.plies.slice(cur + 1, open).some((p, i) => !forced[cur + 1 + i] && (checkAll || p.flagged))));
+      } while (!made && open >= 0 && !enough(open, i => r.plies[i].flagged));
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
-      Object.keys(forced).forEach(k => { if (!r.plies[k] || !r.plies[k].forced) delete forced[k]; });
+      if (!made || made.done) Object.keys(forced).forEach(k => { if (!r.plies[k] || !r.plies[k].forced) delete forced[k]; });
       const need = unknown(r), found = {};
       // Druhá kontrola: když v partii není nic nejistého, vrátí podezřelé tahy, i ty už potvrzené (Scoresheet.secondLook)
       if (open < 0 && !analysing && !need.length && r.plies.length && !r.plies.some((p, i) => !p.san || (p.flagged && !forced[i]))) {
@@ -220,6 +238,16 @@
       if (need.length) analyse(need);
       if (open >= 0) rest = finish(false);
       return true;
+    }
+    let composed = null, compose = null; // zápis a jeho skládání; null, když není z vlastní čtečky nebo se model nestáhl
+    async function composer(list) {
+      if (!list.some(p => p.texts)) return null;
+      try {
+        const m = await import('./tahy/skladani.mjs');
+        if (!m.usable(list)) return null;
+        await m.load();
+        return m.composer(m.cells(list), { Chess: ChessC });
+      } catch (e) { return null; }
     }
     let piece = null;     // kousek, který se právě počítá
     const BUDGET = 150, AHEAD = 10; // ms na jeden kousek; kolik půltahů před uživatelem musí být hotových
@@ -374,6 +402,7 @@
         while (plies.length <= i) plies.push({ move_number: Math.floor(plies.length / 2) + 1, color: plies.length % 2 ? 'b' : 'w', written: '', san: '', alternatives: [], missing: true });
         plies[i] = Object.assign({}, plies[i], { san: r.san, claudeConfidence: r.confidence || 'low' });
       });
+      composed = null;
       return edit(() => recompute(), () => { if (res.stoppedAt >= 0) cur = res.stoppedAt; });
     }
 

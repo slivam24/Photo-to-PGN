@@ -648,3 +648,26 @@ test('výsledek s dlouhou pomlčkou, čárkou i slovem, neexistující den', () 
   assert.deepEqual(['1–0', '0—1', '0,5-0,5', '1/2 – 1/2', 'Remis', 'remíza', '1 : 0', 'x'].map(S.normResult), ['1-0', '0-1', '1/2-1/2', '1/2-1/2', '1/2-1/2', '1/2-1/2', '1-0', '*']);
   assert.deepEqual(['31.2.2026', '29.2.2028', '5. 1. 2027'].map(S.normDate), ['????.??.??', '2028.02.29', '2027.01.05']);
 });
+
+test('skládání zápisu z vlastní čtečky: rozhodne čtení i obvyklost, opravy platí a po kouscích vyjde totéž', async () => {
+  const { composer, usable, cells } = await import('../web/tahy/skladani.mjs');
+  const sheet = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6'].map((t, i) => ({ written: t, texts: [[t, -0.05], [i === 5 ? 'h6' : 'x', -4]], san: '' }));
+  const predict = async (x, ratings) => new Float32Array(ratings.length * 4096); // všechny tahy stejně obvyklé
+  const make = l => composer(cells(l), { Chess, predict }), all = ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'];
+  assert.deepEqual((await make(sheet)()).sans, all);
+  const steps = make(sheet);
+  let r, n = 0;
+  do { r = await steps({}, -1); n++; } while (!r.done);
+  assert.ok(n > 1);
+  assert.deepEqual(r.sans, all);
+  r = await steps({ 5: 'h6' });
+  assert.deepEqual([r.sans[5], r.unsure[5], r.sans[4]], ['h6', false, 'Bb5']);
+  // nic přečteného: tah se doplní, ale jen k ověření; tah dočtený Claudem z výřezu platí
+  const hole = sheet.map((p, i) => (i === 2 ? { written: '', san: '' } : p));
+  assert.equal((await make(hole)()).unsure[2], true);
+  assert.equal((await make(hole.map((p, i) => (i === 2 ? { ...p, san: 'Nh3', claudeConfidence: 'high' } : p)))()).sans[2], 'Nh3');
+  // jeden list od Clauda: skládá se jako dřív
+  assert.equal(usable(sheet), true);
+  assert.equal(usable([{ texts: sheet[0].texts, sheets: [sheet[0], { written: 'e4' }] }]), false);
+  assert.equal(usable([{ written: 'e4' }]), false);
+});

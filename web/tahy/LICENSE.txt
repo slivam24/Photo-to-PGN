@@ -1,0 +1,6 @@
+skladani.mjs: GNU GPL 3 nebo novější (stejně jako Photo-to-PGN).
+
+tahy.onnx: doučený model chess-move-prior od Gerharda Trippena (projekt Zugwise),
+https://huggingface.co/GerhardTrippen/chess-move-prior, licence Apache License 2.0,
+https://www.apache.org/licenses/LICENSE-2.0
+Změny proti původnímu modelu: doučený na českých soutěžních partiích, přidaný vstup s ratingem hráče, váhy uložené jako 16bitová čísla.
