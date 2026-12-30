@@ -135,12 +135,18 @@ await page.waitForFunction(() => document.querySelector('#looseCard').hidden);
 await settled();
 check((await rows())[2] !== 'chybí partiář', 'ručně vybraná partie');
 
+// Klik do 300 ms po překreslení se zahazuje: počkat, až motor i přepočet na pozadí skončí a stránku už nic samo nepřekreslí
+const calm = async () => {
+  await page.waitForFunction(() => document.querySelector('#review .ss-detail') && !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+  await page.waitForTimeout(350);
+};
 // Kontrola tahů: opravit výsledek a potvrdit tah; po znovunačtení stránky práce zůstane
 await page.click('#games tr:nth-child(3) button');
 await page.waitForSelector('#photos img');
+await calm();
 await page.locator('#review .ss-head select').selectOption('0-1');
 await page.click('.ss-mv[aria-label^="3. černý"]');
-await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
+await calm();
 await page.click('text=Tah je správně');
 await page.waitForTimeout(3000); // motor dopočítá a uloží
 await page.screenshot({ path: join(outDir, 'turnaj-kontrola.png'), fullPage: true });
@@ -358,14 +364,13 @@ check((await rows()).length === 1 && !shared.length && !pairs.length && await pa
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 // Pomalý přepočet: kolečko, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
 await page.click('#games tr:nth-child(1) button');
-await page.waitForSelector('#review .ss-detail');
-await page.waitForFunction(() => !/Šachový motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+await calm();
 await page.evaluate(() => {
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (m) { if (m.job === 'reconcile') setTimeout(() => post.call(this, m), 1500); else post.call(this, m); };
   window.fast = () => { Worker.prototype.postMessage = post; };
 });
-await page.waitForTimeout(350); await page.click('text=Tah je správně');
+await calm(); await page.click('text=Tah je správně');
 await page.waitForSelector('.ss-wait', { state: 'visible' });
 check(/Přepočítávám/.test(await page.textContent('.ss-wait')) && await page.evaluate(() => document.querySelector('#review .ss').inert) && await page.isDisabled('#downloadBtn'), 'při přepočtu se točí kolečko a nejde zadávat');
 await page.screenshot({ path: join(outDir, 'turnaj-prepocet.png') });
@@ -393,7 +398,6 @@ await page.click('#doubtBtn');
 await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2);
 check(/^Tah 4\. bílý/.test(await page.textContent('#review h4')) && /Platí Dh3/.test(await page.textContent('#review .ss-acts')), 'procházení začne na podezřelém tahu, vidět jsou výřezy z obou partiářů');
 await page.screenshot({ path: join(outDir, 'turnaj-podezrele.png'), fullPage: true });
-const calm = async () => { await page.waitForSelector('.ss-wait', { state: 'detached' }); await page.waitForTimeout(350); }; // klik hned po překreslení se zahazuje
 for (const _ of found) { await calm(); await decide('Nevím'); }
 await page.waitForFunction(() => document.querySelector('#result').hidden);
 check((await doubts()).length === found.length, 'nerozhodnuté tahy v přehledu zůstanou');
@@ -409,9 +413,9 @@ await page.click('#games tr:nth-child(1) button');
 await page.waitForSelector('#crops canvas', { state: 'attached' });
 await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
 check(await page.textContent('.ss-mv.cur') !== null && /„Sxb5\+“|nic \(prázdné/.test(await page.textContent('#review .ss-detail')), 'mezera v zápisu má prázdné políčko: ' + (await page.textContent('#review .ss-detail p')));
-await page.waitForFunction(() => !/Šachový motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
 await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
 check(/nejspíš chybí tah/.test(await page.textContent('#review .ss-detail')) && await page.isHidden('#crops'), 'u chybějícího tahu to řekne a neukazuje cizí výřez');
+await calm();
 await page.locator('#review .ss-opts select').selectOption('Bxb5+').catch(() => page.locator('#review .ss-opt', { hasText: 'Sxb5+' }).first().click());
 await page.waitForFunction(() => /Rd8#|33/.test(document.querySelector('#games').textContent));
 const [gap] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
