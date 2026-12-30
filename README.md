@@ -27,7 +27,7 @@ Když je tabulka tahů na obou listech k nalezení (`web/sheet-grid.js`), pošlo
 
 ### Čtení vlastním modelem
 
-Kdo není spokojený s vlastní čtečkou, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u čtečky. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 55 půltahů s vlastní čtečkou, 42 s Claude Haiku a 10 s Claude Sonnet (134 s Google Cloud Vision, který aplikace používala dřív). Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
+Kdo není spokojený s vlastní čtečkou, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u čtečky. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 50 půltahů s vlastní čtečkou, 42 s Claude Haiku a 10 s Claude Sonnet (134 s Google Cloud Vision, který aplikace používala dřív). Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
 
 ### Turnaj: hromadné zadání
 
@@ -58,7 +58,7 @@ node scripts/chyby.mjs
 
 Nástroj přečte fotky vlastní čtečkou v prohlížeči stejně jako aplikace (výsledek uloží do `testdata/<název>.ctecka.json`, `--znovu` je přečte znovu), vypíše nejčastější záměny znaků a změří, kolik tahů by bylo nutné v aplikaci opravit ručně a kolik z nich stačí vybrat jedním klepnutím mezi návrhy. Názvem jde vybrat jen některé fotky: `node scripts/chyby.mjs fotka-01`. Stejně jako aplikace bere v úvahu šachový motor Stockfish (ohodnocení pozic se ukládá do `scripts/out/stockfish.json`, první běh trvá asi 2 minuty na fotku; `--bez-motoru` ho vypne). Fotky a přečtené tahy se do repozitáře nedávají, jen PGN.
 
-Výsledek na 11 fotkách turnajových partií od cizích hráčů (1 038 půltahů): čtečka přečte přesně 60 % tahů a ručně je potřeba opravit 260 půltahů (25 %), z toho 96 % jedním klepnutím na návrh. S Google Cloud Vision to bylo 492 oprav a 12 % přesně. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 13 špatných tahů aplikace neoznačí k ověření. Správnou délku partie zná měření předem; v aplikaci můžou za koncem partie zbýt tahy navíc, které ukončí tlačítko „Partie skončila tímto tahem“. Slabiny: anglický zápis, slabá tužka a zápis samými velkými písmeny.
+Výsledek na 11 fotkách turnajových partií od cizích hráčů (1 038 půltahů): čtečka přečte přesně 63 % tahů a ručně je potřeba opravit 258 půltahů (25 %), z toho 97 % jedním klepnutím na návrh. S Google Cloud Vision to bylo 492 oprav a 12 % přesně. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 11 špatných tahů aplikace neoznačí k ověření. Správnou délku partie zná měření předem; v aplikaci můžou za koncem partie zbýt tahy navíc, které ukončí tlačítko „Partie skončila tímto tahem“. Slabiny: anglický zápis, slabá tužka a zápis samými velkými písmeny.
 
 ## Jak funguje čtení přes Claude
 
@@ -131,7 +131,7 @@ node scripts/e2e-kontrola.mjs
 GNU GPL 3 nebo novější. Přibalené knihovny ve `web/`:
 
 - šachový motor Stockfish.js 19.0.2 – GNU GPL 3, převzatý beze změny, zdrojový kód na https://github.com/nmrugg/stockfish.js/tree/v19.0.2 (`vendor/stockfish-NOTICE.txt`),
-- čtečka partiářů (`web/ctecka/`) – GNU GPL 3, učená mimo jiné na sadě Handwritten Chess Scoresheet: Eicher, O.; Farmer, D.; Li, Y.; Majid, N. Handwritten Chess Scoresheet Recognition Using a Convolutional BiLSTM Network. ICDAR Workshops, Springer, 2021, s. 245–259 (https://sites.google.com/view/chess-scoresheet-dataset, `web/ctecka/HCS-citace.txt`),
+- čtečka partiářů (`web/ctecka/`) – GNU GPL 3, učená mimo jiné na sadě Handwritten Chess Scoresheet: Eicher, O.; Farmer, D.; Li, Y.; Majid, N. Handwritten Chess Scoresheet Recognition Using a Convolutional BiLSTM Network. ICDAR Workshops, Springer, 2021, s. 245–259 (https://sites.google.com/view/chess-scoresheet-dataset) a na slovenských partiářích z bakalářské práce Krištofa Šišky, VUT v Brně, 2023 (`web/ctecka/HCS-citace.txt`),
 - onnxruntime-web 1.31.1 – licence MIT (`web/ctecka/onnxruntime-LICENSE.txt`),
 - chess.js 0.10.3 – licence BSD (`vendor/chess.js-LICENSE.txt`),
 - Anthropic TypeScript SDK 1.3.0 – Apache 2.0, starší části MIT (`vendor/anthropic-sdk-LICENSE.txt`, `vendor/anthropic-sdk-LICENSE-MIT.txt`).
