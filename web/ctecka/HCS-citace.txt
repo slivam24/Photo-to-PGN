@@ -1,4 +1,9 @@
-Čtečka (ctecka.onnx) se učila také na sadě Handwritten Chess Scoresheet (HCS). Obrázky ze sady přiložené nejsou.
+Čtečka (ctecka.onnx) se učila také na dvou cizích sadách. Obrázky z nich přiložené nejsou.
+
+1. Handwritten Chess Scoresheet (HCS)
 https://sites.google.com/view/chess-scoresheet-dataset
 
 Eicher, Owen; Farmer, Denzel; Li, Yiyan; Majid, Nishatul. Handwritten Chess Scoresheet Recognition Using a Convolutional BiLSTM Network. Camera Based Document Analysis and Recognition, International Conference on Document Analysis and Recognition Workshops. Springer, 2021, pp. 245–259.
+
+2. Slovenské partiáře šachového klubu Piešťany
+Šiška, Krištof. Digitalizace ručně psaných záznamů šachových her. Bakalářská práce, Fakulta informačních technologií, Vysoké učení technické v Brně, 2023.
