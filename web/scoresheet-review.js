@@ -83,13 +83,9 @@
 .ss-btn { font: inherit; font-weight: 500; font-size: 14px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 38px; }
 .ss-btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .ss-btn:disabled { opacity: .45; cursor: default; }
-/* Přepočet: ukáže se, až když trvá déle než okamžik */
-.ss[inert] { opacity: .5; transition: opacity .2s .25s; }
-.ss-wait { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--fg); font-size: 15px; white-space: nowrap; animation: ss-show 0s .25s both; }
-.ss-wait i { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -3px; margin-right: 8px; }
-@media (prefers-reduced-motion: no-preference) { .ss-wait i { animation: ss-spin 1s linear infinite; } }
+/* Přepočet: malý nápis, ukáže se, až když trvá déle než okamžik */
+.ss-wait { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; margin: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 13px; white-space: nowrap; animation: ss-show 0s .25s both; }
 @keyframes ss-show { from { visibility: hidden; } to { visibility: visible; } }
-@keyframes ss-spin { to { transform: rotate(360deg); } }
 .ss-board .own { touch-action: none; }
 .ss-board .drag { position: relative; z-index: 1; background-color: transparent; box-shadow: none; pointer-events: none; }
 /* Úzký displej: fotky partiáře se tlačítkem vysunou do horní poloviny obrazovky, šachovnice zůstane vidět pod nimi */
@@ -132,11 +128,26 @@
     if (attrs) Object.keys(attrs).forEach(k => {
       if (k === 'class') e.className = attrs[k];
       else if (k === 'text') e.textContent = attrs[k];
-      else if (k.startsWith('on')) e.addEventListener(k.slice(2), attrs[k]);
+      else if (k.startsWith('on')) e[k] = attrs[k]; // vlastnost, ať ji jde převzít v morph
       else if (attrs[k] !== false && attrs[k] != null) e.setAttribute(k, attrs[k] === true ? '' : attrs[k]);
     });
     (children || []).forEach(c => { if (c != null) e.append(c); });
     return e;
+  }
+
+  // Předělá strom a podle b a nechá na místě všechno, co je stejné: celé nové vykreslení na telefonu problikne
+  function morph(a, b) {
+    if (a.nodeName !== b.nodeName) return a.replaceWith(b);
+    if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
+    for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+    for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+    ['onclick', 'oninput', 'onchange', 'onpointerdown'].forEach(k => { a[k] = b[k]; });
+    const kids = [...b.childNodes];
+    while (a.childNodes.length > kids.length) a.lastChild.remove();
+    kids.forEach((k, i) => { if (a.childNodes[i]) morph(a.childNodes[i], k); else a.append(k); });
+    // hodnota, kterou uživatel změnil, se atributem nepřepíše
+    if (a.type === 'checkbox') a.checked = b.checked;
+    else if (/^(INPUT|SELECT)$/.test(a.nodeName) && a.value !== b.value) a.value = b.value;
   }
 
   const evals = root.ScoresheetCompute.evals;
@@ -206,6 +217,7 @@
         if (my !== turn) return false;
         piece = own(forced, BUDGET);
         try { made = await piece; } catch (e) { made = null; break; } finally { piece = null; }
+        if (!document.hidden) await new Promise(ok => setTimeout(ok)); // skládá se v hlavním vlákně: mezi kousky pustit klepnutí a překreslení
         if (my !== turn) return false;
       } while (!made.done && !enough(made.sans.length, i => made.unsure[i]));
       do { // po kouscích, ať další oprava nečeká na dokončení celého výpočtu
@@ -268,7 +280,7 @@
       const p = job = work();
       showWait();
       let ok = false;
-      try { ok = await p; } finally { if (job === p) { job = null; if (!ok) render(); } else ok = false; }
+      try { ok = await p; } finally { if (job === p) { job = null; endWait(); if (!ok) render(); } else ok = false; }
       if (ok) after();
       return ok;
     }
@@ -277,10 +289,15 @@
       if (options.onEdit) options.onEdit();
       return p;
     }
+    function endWait() {
+      container.querySelectorAll('.ss-wait').forEach(w => w.remove());
+      const w = container.querySelector('.ss');
+      if (w) w.inert = false;
+    }
     function showWait() {
       const w = container.querySelector('.ss');
       if (w) w.inert = true;
-      if (!container.querySelector('.ss-wait')) container.append(el('p', { class: 'ss-wait', role: 'status' }, [el('i'), 'Přepočítávám…']));
+      if (!container.querySelector('.ss-wait')) container.append(el('p', { class: 'ss-wait', role: 'status' }, ['Dopočítávám…']));
     }
 
     let doubts = {};      // podezřelé tahy { index: důvod }
@@ -356,7 +373,7 @@
     }
     // Zahodí zobrazenou partii i její rozdělaný přepočet
     function clear() {
-      turn++; job = null; res = null; doubts = {}; cur = -1;
+      turn++; job = null; res = null; doubts = {}; cur = -1; shown = null; look = '';
       if (options.onSelect) options.onSelect(null);
       container.textContent = ''; showWait();
     }
@@ -392,6 +409,20 @@
       if (san) forced[i] = san; else { delete forced[i]; delete rechecked[i]; }
       if (san && doubts[i]) rechecked[i] = san;
       // ruční volby za opraveným tahem, které už nejsou legální, se zahodí v reconcile (spadne na čtení)
+      const p = res.plies[i];
+      // Jen potvrzený tah partii nemění: další tah k ověření se ukáže hned a zbytek se přepočítá na pozadí
+      if (san && san === p.san) {
+        p.forced = true; p.flagged = false; delete doubts[i];
+        if (firstProblem(i) >= 0) {
+          if (options.onEdit) options.onEdit();
+          rest = finish(false);
+          return Promise.resolve(true);
+        }
+      } else if (san) { // opravený tah je na šachovnici vidět hned, tahy za ním se teprve skládají
+        res = Object.assign({}, res, { stoppedAt: -1, plies: res.plies.map((q, k) => (k < i ? q : Object.assign({}, q, k > i ? { pending: true } : { san, forced: true, flagged: false }))) });
+        delete doubts[i];
+        render();
+      }
       return edit(() => recompute(true));
     }
 
@@ -422,7 +453,7 @@
     // Šachovnice; s legal a onMove se na ní dá táhnout: klik na figuru, pak na cílové pole
     let boardSel = null; // { cur, square }
     function renderBoard(fen, move, legal, onMove) {
-      const b = el('div', { class: 'ss-board', 'aria-hidden': 'true' });
+      const b = el('div', { class: 'ss-board', 'aria-hidden': 'true', 'data-fen': fen });
       const sel = boardSel && boardSel.cur === cur ? boardSel.square : null;
       const play = (from, to) => {
         const m = legal.filter(x => x.from === from && x.to === to);
@@ -435,14 +466,15 @@
         render();
       };
       // přetažení figury prstem nebo myší; puštění na jiné pole, kam táhnout nejde, nic neudělá
-      const drag = (d, name, e) => {
+      const drag = (name, e) => {
         if (stale(e) || !e.isPrimary || e.button) return;
+        const d = e.currentTarget, board = d.parentNode, at = cur; // na stránce můžou být starší uzly než d a b odsud (morph)
         const move = v => { const x = v.clientX - e.clientX, y = v.clientY - e.clientY; if (Math.hypot(x, y) > 8) d.classList.add('drag'); d.style.transform = d.classList.contains('drag') ? 'translate(' + x + 'px,' + y + 'px)' : ''; };
         const end = v => {
           ['pointermove', 'pointerup', 'pointercancel'].forEach((t, k) => root.removeEventListener(t, k ? end : move));
-          const to = v.type === 'pointerup' && d.isConnected && d.classList.contains('drag') && document.elementFromPoint(v.clientX, v.clientY);
+          const to = v.type === 'pointerup' && d.isConnected && cur === at && board.dataset.fen === fen && d.classList.contains('drag') && document.elementFromPoint(v.clientX, v.clientY);
           d.classList.remove('drag'); d.style.transform = '';
-          if (to && to.dataset.sq && b.contains(to) && to !== d) play(name, to.dataset.sq);
+          if (to && to.dataset.sq && board.contains(to) && to !== d) play(name, to.dataset.sq);
         };
         ['pointermove', 'pointerup', 'pointercancel'].forEach((t, k) => root.addEventListener(t, k ? end : move));
       };
@@ -466,7 +498,7 @@
         if (f === 0) d.dataset.rank = 8 - r;
         if (r === 7) d.dataset.file = name[0];
         if (legal) d.onclick = () => click(name);
-        if (legal && legal.some(x => x.from === name)) { d.classList.add('own'); d.onpointerdown = e => drag(d, name, e); }
+        if (legal && legal.some(x => x.from === name)) { d.classList.add('own'); d.onpointerdown = e => drag(name, e); }
         if (p) d.classList.add('p-' + (p === p.toUpperCase() ? 'w' : 'b') + p.toLowerCase());
         return d;
       }
@@ -539,7 +571,7 @@
       });
       opts.append(list);
       const rest = order.slice(9).concat(legal.map(m => m.san).filter(s => !order.includes(s)));
-      const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { if (e.target.value) pick(e.target.value); } },
+      const sel = el('select', { 'aria-label': 'Jiný tah', onchange: e => { const v = e.target.value; e.target.blur(); if (v) pick(v); } }, // bez blur by další klávesa vybrala tah tady
         [el('option', { value: '', text: 'Jiný tah…' })].concat(rest.map(s => el('option', { value: s, text: show(s) }))));
       opts.append(sel);
       // Tři nejlepší tahy podle motoru (na 11 fotkách byl zahraný tah mezi nimi v 75 %)
@@ -597,19 +629,18 @@
 
     // Stránka se může zaseknout a motor ji překreslí sám: klik nebo klávesa z té doby mířily na starou
     // obrazovku a zapsaly by jiný tah, proto se zahodí (timeStamp = kdy uživatel klikl, ne kdy se klik zpracoval)
-    let drawn = -1000;
+    let drawn = -1000, drawnCur = -1, look = '', shown = null; // shown: políčko, které stránka ukazuje na fotce
     const stale = e => e.isTrusted && e.timeStamp < drawn + 300;
     container.addEventListener('click', e => { if (stale(e)) { e.stopPropagation(); e.preventDefault(); } }, true);
 
     function render() {
-      if (options.onSelect) options.onSelect(cur >= 0 && res.plies[cur] ? Object.assign({ from: plies[cur].from }, res.plies[cur]) : null);
-      // motor překresluje na pozadí: políčko hlavičky, do kterého se zrovna píše, si nechá kurzor (jinak by číslice vybíraly tahy)
-      const HEAD_INPUTS = '.ss-head input, .ss-head select', act = document.activeElement;
-      const typing = [...container.querySelectorAll(HEAD_INPUTS)].indexOf(act), caret = typing >= 0 && act.selectionStart;
-      const old = container.querySelector('.ss-moves'), scrolled = old ? old.scrollTop : 0;
-      container.textContent = '';
-      if (job) showWait();
       if (!res) return;
+      const p = cur >= 0 && res.plies[cur], cell = p ? cur + '.' + plies[cur].from : '';
+      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from }, p) : null); }
+      // Klávesy patří vybranému tahu, ne tlačítku, na které se kleplo naposled; hlavičku a otevřený výběr tahu překreslení nepřeruší
+      const act = document.activeElement;
+      if (container.contains(act) && !act.closest('.ss-head') && (act.tagName !== 'SELECT' || cur !== drawnCur)) act.blur();
+      drawnCur = cur;
       const wrap = el('div', { class: 'ss' });
       const s = stats();
 
@@ -668,21 +699,19 @@
         el('span', null, [el('i', { class: 'ok' }), 'potvrzeno']),
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
       ]));
-      container.append(wrap);
-      // seznam tahů s vlastním posuvníkem (široký displej): zůstane, kde byl, jen vybraný tah musí být vidět
-      const at = moves.querySelector('.cur');
-      if (moves.scrollHeight > moves.clientHeight) {
-        moves.scrollTop = scrolled;
-        const m = moves.getBoundingClientRect(), c = at && at.getBoundingClientRect();
-        if (c && (c.top < m.top || c.bottom > m.bottom)) moves.scrollTop += c.top - m.top - m.height / 3;
+      wrap.inert = !!job;
+      const old = container.querySelector('.ss');
+      if (old) morph(old, wrap); else container.prepend(wrap);
+      // seznam tahů s vlastním posuvníkem (široký displej): vybraný tah musí být vidět
+      const list = container.querySelector('.ss-moves'), at = list.querySelector('.cur');
+      if (list.scrollHeight > list.clientHeight) {
+        const m = list.getBoundingClientRect(), c = at && at.getBoundingClientRect();
+        if (c && (c.top < m.top || c.bottom > m.bottom)) list.scrollTop += c.top - m.top - m.height / 3;
       }
-      if (job) showWait(); // překreslení uprostřed přepočtu
-      drawn = performance.now();
-      if (typing >= 0) {
-        const f = container.querySelectorAll(HEAD_INPUTS)[typing];
-        f.focus({ preventScroll: true });
-        if (f.setSelectionRange) f.setSelectionRange(caret, caret);
-      }
+      // klik se zahazuje, jen když se pod prstem opravdu něco změnilo: vybraný tah, pozice, nápis nebo místo tlačítka
+      const board = container.querySelector('.ss-board');
+      const now = [cur, board && board.dataset.fen, ...[...container.querySelectorAll('.ss-detail button')].map(x => [x.textContent, x.offsetLeft, x.offsetTop])].join('|');
+      if (now !== look) { look = now; drawn = performance.now(); }
     }
 
     function getSans() {
