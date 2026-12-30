@@ -4,7 +4,9 @@
 const T = 48, CHARS = 'KDVSJNBRQabcdefgh12345678x0-', C = CHARS.length + 1; // stejné jako v ctecka.mjs
 // Hodnoty, se kterými je skládání změřené: o kolik půltahů dopředu hledat, kolik cest sledovat, o kolik smí být cesta horší, nejhorší hodnocení políčka
 const AHEAD = 5, FIRST = 10, WIDTH = 6, GAP = 14, FLOOR = -15;
-const UNSURE = .01; // výběr s větší pravděpodobností omylu dostane otazník
+// Bez otazníku je tah, který má mezi možnými tahy (čtení a obvyklost dohromady) aspoň takový podíl. Na 120 zápisech (9 340 půltahů) zbytečných
+// otazníků 2341 a tichých chyb 15; s .998 to je 1992 a 21, s .9995 jen o tichou chybu míň, ale otazníků o 16 % víc
+const SURE = .999;
 
 /* ---------- Čtečka: pravděpodobnost, že je v políčku napsaný daný tah ---------- */
 const CZ = { N: 'J', B: 'S', R: 'V', Q: 'D' }, EN = { J: 'N', S: 'B', V: 'R', D: 'Q' };
@@ -80,22 +82,19 @@ export const load = () => loading ||= (async () => {
 })().catch(e => { loading = null; throw e; });
 
 /* ---------- Skládání ---------- */
-// Přečtený text a tah se porovnávají bez x, +, rozlišení a jazyka figury
-const plain = t => t.replace(/O/g, '0').replace(/^[NBRQ](?=[a-hx1-8])/, c => CZ[c]).replace(/[+#=x: -]/g, '').toLowerCase().replace(/^([kdvsj])[a-h1-8]{1,2}(?=[a-h][1-8]$)/, '$1');
-
 /**
  * Připraví skládání jedné partie. cells = pro každý půltah políčka z jednoho nebo obou partiářů:
- *   [{ texts (možná čtení [[text, logaritmus pravděpodobnosti]]), written (přečtený text), unsure }], prázdné pole = nic přečteného.
+ *   [{ texts (možná čtení [[text, logaritmus pravděpodobnosti]]) }], prázdné pole = nic přečteného.
  *   Místo texts může být raw = celý výstup čtečky pro políčko, 48×29 čísel.
  * options: { Chess, white, black (rating, nemusí být), predict (jen pro zkoušku mimo prohlížeč) }
  * Vrací compose(forced, budget) -> { sans: [SAN], unsure: [true = dát ke kontrole], done }; forced = { půltah: SAN } od uživatele.
  * budget (ms, nemusí být): po téhle době vrátí jen hotový začátek a done = false, další volání naváže.
  * Volá se znovu po každé opravě, hotové výpočty si pamatuje. sans končí dřív, když partie skončila matem nebo patem.
  */
-const positions = new Map(); // společné všem partiím: tatáž se v turnaji počítá na pozadí i po otevření
+const positions = new Map(); // společné všem partiím: tatáž se v turnaji počítá na pozadí i po otevření; naposledy použité jsou na konci
 export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
   const chance = c => { if (!c.raw) return listed(c.texts); const lp = logSoftmax(c.raw); return f => ctc(lp, f); };
-  const read = cells.map(l => l.filter(c => c.raw || c.texts?.length).map(c => ({ chance: chance(c), text: plain(c.written || ''), sure: !c.unsure && !!c.written, seen: new Map() })));
+  const read = cells.map(l => l.filter(c => c.raw || c.texts?.length).map(c => ({ chance: chance(c), seen: new Map() })));
   const decided = new Map();
 
   function fit(c, san) {
@@ -103,9 +102,10 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
     return c.seen.get(san);
   }
   const position = fen => {
-    if (positions.size > 20000) positions.clear();
-    if (!positions.has(fen)) positions.set(fen, { moves: new Chess(fen).moves({ verbose: true }).map(m => ({ m, san: m.san })) });
-    return positions.get(fen);
+    const p = positions.get(fen) || { moves: new Chess(fen).moves({ verbose: true }).map(m => ({ m, san: m.san })) };
+    positions.delete(fen); positions.set(fen, p);
+    if (positions.size > 5000) positions.delete(positions.keys().next().value); // nejdéle nepoužitou; právě počítané musí zůstat
+    return p;
   };
   const after = (fen, x) => x.fen ||= (() => { const g = new Chess(fen); g.move(x.m); return g.fen(); })();
   // doplní k tahům v pozicích logaritmus pravděpodobnosti, že by je člověk zahrál
@@ -125,6 +125,7 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
   // nejlepší tah v pozici podle čtení, obvyklosti a pokračování o AHEAD půltahů dál
   async function decide(fen, i, forced) {
     const end = Math.min(cells.length, i + 1 + AHEAD);
+    const score = (q, j) => q.lp + read[j].reduce((s, c) => s + fit(c, q.san), 0);
     let paths = [{ fen, s: 0, first: null }];
     for (let j = i; j < end; j++) {
       await usual(paths.map(b => b.fen));
@@ -132,7 +133,7 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
       // tah od uživatele je jistý: cesty, ve kterých nejde zahrát, se zahodí (když nejde v žádné, rozhoduje čtení)
       if (forced[j]) next = paths.flatMap(b => position(b.fen).moves.filter(q => q.san === forced[j]).map(q => ({ from: b.fen, q, s: b.s, first: b.first || q.san })));
       if (!next.length) for (const b of paths) {
-        for (const q of position(b.fen).moves) next.push({ from: b.fen, q, s: b.s + q.lp + read[j].reduce((s, c) => s + fit(c, q.san), 0), first: b.first || q.san });
+        for (const q of position(b.fen).moves) next.push({ from: b.fen, q, s: b.s + score(q, j), first: b.first || q.san });
       }
       if (!next.length) break;
       next.sort((a, b) => b.s - a.s);
@@ -142,11 +143,10 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
     }
     if (!paths[0].first) return null;
     const sums = {};
-    let total = 0;
-    for (const d of paths) { const e = Math.exp(d.s - paths[0].s); sums[d.first] = (sums[d.first] || 0) + e; total += e; }
-    const [san, best] = Object.entries(sums).sort((a, b) => b[1] - a[1])[0];
-    const agrees = read[i].some(c => c.sure && c.text === plain(czech(san)));
-    return { san, unsure: 1 - best / total >= UNSURE || !agrees };
+    for (const d of paths) sums[d.first] = (sums[d.first] || 0) + Math.exp(d.s - paths[0].s);
+    const [san] = Object.entries(sums).sort((a, b) => b[1] - a[1])[0];
+    const moves = position(fen).moves, own = score(moves.find(q => q.san === san), i);
+    return { san, unsure: 1 / moves.reduce((s, q) => s + Math.exp(score(q, i) - own), 0) < SURE };
   }
 
   let last = { forced: {}, sans: [], unsure: [] };
@@ -179,8 +179,8 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
 /* ---------- Napojení na kontrolu tahů (scoresheet-review.js) ---------- */
 /** Jen pro zápis celý z vlastní čtečky: Claudovo čtení je přesnější a obvyklejší tah by ho kazil. */
 export const usable = plies => plies.some(p => p.texts) && plies.every(p => (p.sheets || [p]).every(s => s.texts || !s.written));
-/** plies = půltahy s možnými čteními (texts), u dvou partiářů i se sheets; tah dočtený Claudem z výřezu je další, velmi jisté čtení. */
+/** plies = půltahy s možnými čteními (texts), u dvou partiářů i se sheets; tah dočtený Claudem z výřezu je další čtení. */
 export const cells = plies => plies.map(p => {
   const claude = p.claudeConfidence && p.san ? czech(p.san).replace(/[+#=]/g, '') : '';
-  return (p.sheets || [p]).concat(claude ? { texts: [[claude, -.1], ['', -7]], written: claude, unsure: p.claudeConfidence !== 'high' } : []);
+  return (p.sheets || [p]).concat(claude ? { texts: [[claude, -.1], ['', p.claudeConfidence === 'high' ? -9 : -3]] } : []);
 });

@@ -1,4 +1,4 @@
-Čtečka (ctecka.onnx) se učila také na dvou cizích sadách. Obrázky z nich přiložené nejsou.
+Čtečka (ctecka.onnx) se učila také na třech cizích sadách. Obrázky z nich přiložené nejsou.
 
 1. Handwritten Chess Scoresheet (HCS)
 https://sites.google.com/view/chess-scoresheet-dataset
@@ -7,3 +7,7 @@ Eicher, Owen; Farmer, Denzel; Li, Yiyan; Majid, Nishatul. Handwritten Chess Scor
 
 2. Slovenské partiáře šachového klubu Piešťany
 Šiška, Krištof. Digitalizace ručně psaných záznamů šachových her. Bakalářská práce, Fakulta informačních technologií, Vysoké učení technické v Brně, 2023.
+
+3. Brazilské partiáře
+https://github.com/sergiohayashi/chess-attention
+Hayashi, Sergio Yuji. Leitura de planilhas de xadrez manuscritas usando redes neurais com mecanismos de atenção. Dissertação de mestrado, Instituto de Matemática e Estatística, Universidade de São Paulo, 2021. DOI 10.11606/D.45.2021.tde-14012022-204025
