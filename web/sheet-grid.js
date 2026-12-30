@@ -244,13 +244,15 @@
    * O kolik čtvrtotáček po směru hodin otočit fotku (canvas), aby partiář stál nastojato; null, když to nejde poznat.
    * Na boku se tabulka nenajde; vzhůru nohama ano, ale má pod sebou víc papíru (hlavičku) než nad sebou.
    */
-  function turn(photo, two) {
+  const breathe = () => new Promise(ok => setTimeout(ok)); // stránka mezi pokusy nezamrzne
+  async function turn(photo, two) {
     let best = null, most = 0;
     for (const r of [0, 1, 3, 2]) {
       const w = r % 2 ? photo.height : photo.width, h = r % 2 ? photo.width : photo.height, n = two ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
         c.width = Math.round(w / n); c.height = h;
+        await breathe();
         x.translate(w / 2 - i * c.width, h / 2); x.rotate(r * Math.PI / 2); x.drawImage(photo, -photo.width / 2, -photo.height / 2);
         const grid = detect(c);
         // na boku se občas najde náhodná mřížka: celá tabulka platí hned, jinak ta nejúplnější ze všech poloh
@@ -268,14 +270,15 @@
   }
 
   /** Kde (0–1) rozdělit fotku dvou partiářů vedle sebe: uprostřed mezi tabulkami; null, když se nenajde žádná. */
-  function gap(photo) {
+  async function gap(photo) {
     let best = null, most = 0;
     for (const cut of [0.5, 0.47, 0.53, 0.56, 0.44, 0.59, 0.41]) {
-      const x = Math.round(photo.width * cut), [l, r] = [[0, x], [x, photo.width - x]].map(([from, w]) => {
+      const x = Math.round(photo.width * cut), half = async (from, w) => {
+        await breathe();
         const c = document.createElement('canvas');
         c.width = w; c.height = photo.height; c.getContext('2d').drawImage(photo, -from, 0);
         return detect(c);
-      });
+      }, l = await half(0, x), r = await half(x, photo.width - x);
       const n = [l, r].reduce((t, g) => t + (g ? Math.min(g.seen, 12) * g.blocks.length : 0), 0); // papírek přes spodek nesmí převážit celý sloupec
       if (n <= most) continue;
       most = n;

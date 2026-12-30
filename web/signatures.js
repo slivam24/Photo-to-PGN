@@ -72,7 +72,7 @@ dialog [hidden] { display: none !important; }
    * onOk vrátí false, když se nic nestalo a okno má zůstat, jak je.
    */
   function edit(opts) {
-    ed = { opts, blob: opts.blob, rot: 0, masks: [], cutSet: !!opts.two && !opts.auto };
+    ed = { opts, blob: opts.blob, rot: 0, masks: [], note: '', cutSet: !!opts.two && !opts.auto };
     $('hEditor').textContent = opts.title;
     $('two').checked = !!opts.two; $('cut').value = (opts.cut || 0.5) * 100; $('twoBox').hidden = !!opts.noTwo;
     $('okBtn').textContent = opts.okText;
@@ -82,21 +82,24 @@ dialog [hidden] { display: none !important; }
   }
   const close = () => $('editor').close();
   async function drawStage(auto) {
-    const e = ed;
+    const e = ed, my = e.draw = (e.draw || 0) + 1, old = () => e !== ed || my !== e.draw; // platí jen poslední překreslení
     $('okBtn').disabled = $('rotBtn').disabled = true;
+    $('turnNote').textContent = auto || ($('two').checked && !e.cutSet) ? 'Hledám na fotce tabulku tahů…' : e.note;
     try {
       if (auto) {
         const r = await turn(e.blob, $('two').checked);
-        if (e !== ed) return;
+        if (old()) return;
         e.rot = r || 0;
-        $('turnNote').textContent = r ? 'Aplikace fotku sama otočila. Když stojí špatně, klepni na Otočit.' : r === null ? 'Fotka je možná otočená, aplikace to nepoznala. Když leží na boku nebo je vzhůru nohama, klepni na Otočit.' : '';
+        e.note = r ? 'Aplikace fotku sama otočila. Když stojí špatně, klepni na Otočit.' : r === null ? 'Fotka je možná otočená, aplikace to nepoznala. Když leží na boku nebo je vzhůru nohama, klepni na Otočit.' : '';
       }
       const cut = $('two').checked && !e.cutSet ? await gap(e.blob, e.rot) : null;
-      if (e !== ed) return;
+      if (old()) return;
+      $('turnNote').textContent = e.note;
       if (cut && !e.cutSet) $('cut').value = cut * 100;
-      e.canvas = await draw(e.blob, e.rot, [], 1600);
-    } catch (err) { if (e === ed) $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
-    if (e !== ed) return;
+      const c = await draw(e.blob, e.rot, [], 1600);
+      if (old()) return;
+      e.canvas = c;
+    } catch (err) { if (!old()) $('turnNote').textContent = '', $('stage').replaceChildren(el('p', { textContent: 'Tuhle fotku nejde otevřít (' + err.message + '). Odeber ji.' })); return; }
     $('okBtn').disabled = $('rotBtn').disabled = false;
     drawMasks();
   }
@@ -119,9 +122,9 @@ dialog [hidden] { display: none !important; }
   $('cut').oninput = () => { ed.cutSet = true; drawMasks(); };
   // dva partiáře se hledají každý ve své půlce: natočení určit znovu, dokud do fotky uživatel nesáhl
   $('two').onchange = () => drawStage(ed.opts.auto && !ed.hand && !ed.masks.length);
-  $('rotBtn').onclick = () => { ed.hand = true; $('turnNote').textContent = ''; ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
+  $('rotBtn').onclick = () => { ed.hand = true; ed.note = ''; ed.rot = (ed.rot + 1) % 4; ed.masks = ed.masks.map(m => ({ x: 1 - m.y - m.h, y: m.x, w: m.h, h: m.w })); drawStage(); };
   $('stage').addEventListener('pointerdown', e => {
-    if (!ed || !ed.canvas || e.button) return;
+    if (!ed || !ed.canvas || e.button || $('okBtn').disabled) return; // při hledání se fotka ještě může otočit
     e.preventDefault();
     const r = ed.canvas.getBoundingClientRect(), hit = e.target.dataset.i;
     const at = q => [Math.min(1, Math.max(0, (q.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (q.clientY - r.top) / r.height))];
@@ -141,7 +144,9 @@ dialog [hidden] { display: none !important; }
   $('okBtn').onclick = async () => {
     const e = ed;
     $('okBtn').disabled = true;
-    const done = await e.opts.onOk({ rot: e.rot, masks: e.masks, two: $('two').checked, cut: $('cut').value / 100 });
+    let done = false;
+    try { done = await e.opts.onOk({ rot: e.rot, masks: e.masks, two: $('two').checked, cut: $('cut').value / 100 }); }
+    catch (err) { if (e === ed) $('turnNote').textContent = 'Fotku se nepodařilo připravit (' + err.message + '). Zkus to znovu, nebo ji odeber a vyfoť znovu.'; }
     if (done === false && e === ed) $('okBtn').disabled = false;
   };
   $('dropBtn').onclick = () => ed.opts.onDrop();

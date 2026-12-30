@@ -280,13 +280,19 @@
       onlyDoubts = !!(mode && mode.onlyDoubts); skipped = {};
       // Práce uložená před hledáním vynechaných tahů počítá pořadí bez mezer
       gaps = saved ? !!saved.gaps : true;
-      tail = null; lookKey = '';
+      tail = null; lookKey = ''; engine = options.engine || null; // po výpadku zkusit motor znovu
       forced = saved ? Object.assign({}, saved.forced) : {};
       rechecked = Object.assign({}, saved && saved.rechecked);
       if (saved) Object.assign(headers, saved.headers || { result: saved.result }); // starší uložená práce má jen výsledek
       return start(async () => {
         if (!await layout()) return false;
-        if (saved && saved.end != null && saved.end < plies.length) { tail = plies.slice(saved.end); plies = plies.slice(0, saved.end); }
+        let end = saved ? saved.end : null;
+        if (saved && saved.paper) { // nové čtení mohlo tahy posunout: opravy jdou za svým zápisem (starší uložená práce zápis nemá)
+          const to = Core.follows(saved.paper, plies), move = o => Object.fromEntries(Object.keys(o).filter(i => to[i] >= 0).map(i => [to[i], o[i]]));
+          forced = move(forced); rechecked = move(rechecked);
+          if (end != null) end = to[end - 1] >= 0 ? to[end - 1] + 1 : null;
+        }
+        if (end != null && end < plies.length) { tail = plies.slice(end); plies = plies.slice(0, end); }
         return recompute(true);
       }, () => {
         cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : firstProblem(-1);
@@ -556,6 +562,7 @@
         sum = el('p', { class: 'ss-sum' }, ['Přečteno ', el('b', { text: s.done + ' půltahů' }), ', všechny tahy odpovídají pravidlům.']);
       }
       if (partial()) sum.append(' Zbytek partie se ještě kontroluje.');
+      if (engineDown()) sum.append(' Šachový motor neběží, podezřelé tahy proto nehledá.');
       wrap.append(sum);
       const confirmed = res.plies.filter((p, i) => p.san && forced[i]).length;
       if (!onlyDoubts) wrap.append(el('label', { class: 'ss-all' }, [el('input', { type: 'checkbox', checked: checkAll, onchange: e => {
@@ -621,7 +628,8 @@
       res.plies.forEach((p, i) => { if (p.san && p.flagged && !forced[i]) c[i] = 'nejisté čtení: ' + (p.written || '?'); else if (doubts[i]) c[i] = 'podezřelý tah, na papíře: ' + (p.written || '?'); });
       return c;
     }
-    function getState() { return { forced: Object.assign({}, forced), rechecked: Object.assign({}, rechecked), headers: Object.assign({}, headers), gaps, end: tail ? plies.length : null }; }
+    function getState() { return { forced: Object.assign({}, forced), rechecked: Object.assign({}, rechecked), headers: Object.assign({}, headers), gaps, end: tail ? plies.length : null, paper: plies.concat(tail || []).map(p => p.written || '') }; }
+    const engineDown = () => !!options.engine && !engine; // motor se nenačetl nebo neodpovídá
     // Podezřelé tahy pro přehled: { i, move: '16… Dd8', text: důvod }
     function getDoubts() { return Object.keys(doubts).map(i => { const p = res.plies[i]; return { i: +i, move: p.move_number + (p.color === 'w' ? '. ' : '… ') + show(p.san), text: doubtText(doubts[i]) }; }); }
     function getHeaders() { return Object.assign({}, headers); }
@@ -647,7 +655,7 @@
     function getStats(from) { return res ? stats(from) : null; }
     function setCzech(v) { czech = !!v; render(); }
 
-    return { load, clear, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, partial, busy: () => analysing };
+    return { load, clear, render, selectMove, selectNext, applyReadings, getFeedback, getSans, getHeaders, getState, getPgn, getComments, getDoubts, getRest, getStats, setCzech, settled, partial, engineDown, busy: () => analysing };
   }
 
   root.ScoresheetReview = { create };

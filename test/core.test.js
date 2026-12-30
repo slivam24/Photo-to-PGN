@@ -660,3 +660,19 @@ test('druhá kontrola: podobně psaný výrazně lepší tah, přehlédnutá hru
   assert.deepEqual(look(sans, {}, { 6: { also: ['d3+'] } }), { 6: { check: true } }, 'šach napsal jen jeden hráč');
   assert.deepEqual(S.secondLook(line(sans), {}, { Chess }), {}, 'bez motoru');
 });
+
+test('ruční opravy jdou za svým zápisem, když druhý partiář ukáže vynechaný tah', () => {
+  const plies = list => list.map(written => ({ written }));
+  const old = ['e4', 'e5', 'Jf3', 'Sb5', 'a6', 'Sa4', 'Jf6', ''];
+  assert.deepEqual(S.follows(old, plies(['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6', 'Sa4', 'Jf6', ''])), [0, 1, 2, 4, 5, 6, 7, 8]);
+  // beze změny, v jiné notaci, s čtením od soupeře i s úplně jiným čtením zůstanou na místě
+  assert.deepEqual(S.follows(old, plies(old)), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(S.follows(old, plies(['e4', 'e5', 'Nf3', 'Bb5', 'xx', 'Ba4', 'Nf6', ''])), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(S.follows(['e4', 'Jc6'], [{ written: 'e4' }, { written: 'Jf6', also: ['Jc6'] }]), [0, 1]);
+  assert.deepEqual(S.follows(['e4', 'e5', 'Jf3'], plies(['e4'])), [0, -1, -1]);
+});
+
+test('výsledek s dlouhou pomlčkou, čárkou i slovem, neexistující den', () => {
+  assert.deepEqual(['1–0', '0—1', '0,5-0,5', '1/2 – 1/2', 'Remis', 'remíza', '1 : 0', 'x'].map(S.normResult), ['1-0', '0-1', '1/2-1/2', '1/2-1/2', '1/2-1/2', '1/2-1/2', '1-0', '*']);
+  assert.deepEqual(['31.2.2026', '29.2.2028', '5. 1. 2027'].map(S.normDate), ['????.??.??', '2028.02.29', '2027.01.05']);
+});

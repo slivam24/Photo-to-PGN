@@ -454,6 +454,36 @@
   }
 
   /**
+   * Kam se posunul půltah po novém čtení (druhý partiář ukázal vynechaný tah): paper = zápisy, ke kterým patřily ruční opravy,
+   * plies = nový zápis. Vrací pro každý starý index nový, nebo -1, když nejde poznat.
+   */
+  function follows(paper, plies) {
+    const n = paper.length, m = plies.length, clean = t => (t || '').trim();
+    const texts = plies.map(p => [p.written].concat(p.also || [], (p.sheets || []).map(x => x.written)).map(clean));
+    const like = (i, j) => { // stejný zápis, nebo aspoň stejné cílové pole (jiná notace, úplnější čtení)
+      const t = clean(paper[i]), to = target({ written: t });
+      return !t ? 0 : texts[j].includes(t) ? 3 : to && texts[j].some(x => target({ written: x }) === to) ? 2 : 0;
+    };
+    const best = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], like(i, j) && like(i, j) + best[i + 1][j + 1]);
+    const out = new Array(n).fill(-1);
+    for (let i = 0, j = 0; i < n && j < m;) {
+      if (like(i, j) && best[i][j] === like(i, j) + best[i + 1][j + 1]) out[i++] = j++;
+      else if (best[i][j] === best[i + 1][j]) i++; else j++;
+    }
+    // prázdné nebo úplně jinak přečtené políčko: podle sousedů, když se mezi nimi nic neposunulo
+    const known = out.slice();
+    return out.map((j, i) => {
+      if (j >= 0) return j;
+      let a = i, b = i;
+      while (a >= 0 && known[a] < 0) a--;
+      while (b < n && known[b] < 0) b++;
+      const before = a < 0 ? 0 : known[a] - a, after = b < n ? known[b] - b : before;
+      return before === after && i + before < m ? i + before : -1;
+    });
+  }
+
+  /**
    * Dva partiáře téže partie (zápis bílého a černého): ke každému půltahu z prvního přidá čtení
    * z druhého (also). Prázdné políčko se vezme z druhého partiáře. Vstup i výstup jako orderPlies.
    * Partiář, který se s druhým z větší části neshoduje a sám jde dohrát výrazně hůř, je nečitelný a vynechá se.
@@ -812,9 +842,9 @@
 
   const RESULTS = ['1-0', '0-1', '1/2-1/2', '*'];
   function normResult(r) {
-    const t = String(r || '').replace(/\s+/g, '').replace(/½/g, '1/2').replace(/:/g, '-');
+    const t = String(r || '').toLowerCase().replace(/\s+/g, '').replace(/½/g, '1/2').replace(/[:–—−]/g, '-').replace(/,/g, '.');
     // remíza i useknutá nebo s chybou OCR v druhé půlce (1/2-, 1/2-112)
-    if (/^1\/2(-|$)/.test(t) || t === '0.5-0.5' || t === 'remis' || t === '=') return '1/2-1/2';
+    if (/^1\/2(-|$)/.test(t) || t === '0.5-0.5' || /^rem[ií](s|za)$/.test(t) || t === '=') return '1/2-1/2';
     return RESULTS.includes(t) ? t : '*';
   }
   // Datum ze zápisu: rok.měsíc.den nebo den.měsíc.rok (rok i dvojmístný). OCR plete 1 a 7 a v roce 0 a 9
@@ -831,7 +861,7 @@
     if (y.length === 2) y = '20' + y;
     else if (+y > 2099) y = /^2\d\d\d$/.test(y) ? '20' + y.slice(2) : null;
     mo = fix(mo, 12); da = fix(da, 31);
-    if (!y || !mo || !da) return '????.??.??';
+    if (!y || !mo || !da || new Date(Date.UTC(y, mo - 1, da)).getUTCDate() !== +da) return '????.??.??'; // i 31. února
     return y + '.' + mo.padStart(2, '0') + '.' + da.padStart(2, '0');
   }
   function pgnEsc(v) { return String(v == null || v === '' ? '?' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
@@ -865,5 +895,5 @@
     return body + line;
   }
 
-  return { normalizeWritten, asCzech, toCzech, notationNote, orderPlies, alignSheets, mergeSheets, fillGaps, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
+  return { normalizeWritten, asCzech, toCzech, notationNote, orderPlies, alignSheets, mergeSheets, fillGaps, follows, reconcile, secondLook, fenKey, buildPgn, movetext, normResult, normDate, ocrVariants };
 });

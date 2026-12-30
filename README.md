@@ -4,9 +4,7 @@ Přepis šachového partiáře z fotky do PGN.
 
 Na hlavní stránce (`web/index.html`) se nahoře přepíná, čím partiář přečíst. První volba je **zdarma**: text z fotky rozpozná **Google Cloud Vision** (prvních 1000 fotek měsíčně zdarma) a aplikace ho sama přiřadí k tahům a ověří podle pravidel šachu. Co nejde přečíst, doplníš ručně. Zbytek zápisu je v PGN jako komentář, takže partii dokončíš v editoru. Druhá volba je **Claude**: čte výrazně přesněji a platí ho autor aplikace, do společného denního limitu. Kdo chce, zadá v oddílu Vlastní klíče svůj klíč ke Google Cloud Vision nebo Claude API.
 
-Starší verze s vlastním klíčem ke Claude API (`web/claude.html`) je placená (kolem 0,10 až 0,30 USD za partiář).
-
-Novější samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z auditu) je uložená ve větvi [`claude-verze`](../../tree/claude-verze). Na `main` se nepoužívá, je tam schovaná pro případ, že ji budeme chtít vrátit.
+Samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z auditu) je uložená ve větvi [`claude-verze`](../../tree/claude-verze). Na `main` se nepoužívá, je tam schovaná pro případ, že ji budeme chtít vrátit.
 
 ## Jak funguje verze zdarma (Google Cloud Vision)
 
@@ -62,14 +60,10 @@ Nástroj pošle nové fotky do Google Cloud Vision (upravené stejně jako v apl
 
 Výsledek na partiáři Pachman – Vichorec (1963, úhledné písmo, 60 půltahů): OCR přečetlo přesně 27 tahů, ručně je potřeba opravit 10 tahů, všechny jedním klepnutím na návrh. U hůř čitelného rukopisu je ručních oprav výrazně víc: na 12 fotkách turnajových partií (1 100 půltahů) Google Cloud Vision přečte přesně jen 10 % tahů a ručně je potřeba opravit 48 % půltahů, z toho 93 % jedním klepnutím na návrh. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 9 špatných tahů z 1 160 aplikace neoznačí k ověření (OCR je přečetlo zřetelně, ale špatně, třeba „De7“ místo Dc7).
 
-## Jak funguje verze s Claudem
+## Jak funguje čtení přes Claude
 
-1. **Příprava fotky** (`web/scoresheet-reader.js`): fotka se zmenší na nejvyšší rozlišení, které model využije (2576 px na delší straně), PDF se pošle beze změny. Až 4 strany najednou.
-2. **Čtení** (`web/scoresheet-reader.js`): Claude dostane fotku a návod a vrátí strukturovanou odpověď (JSON schema): hlavičku (hráči, turnaj, datum, kolo, výsledek), jazyk notace a pro každý půltah
-   - `written` – přesně co je napsané (česky `Jf3`, `S:c4`, `0-0`…),
-   - `san` – Claudův výklad v anglické notaci, ověřený přehráním partie,
-   - `alternatives` – jiná možná čtení rukopisu,
-   - `confidence` – jak jisté čtení je.
+1. **Příprava fotky** (`web/scoresheet-reader.js`): fotka se zmenší na nejvyšší rozlišení, které model využije (2576 px na delší straně).
+2. **Čtení** (`web/scoresheet-reader.js`, `web/transcript.js`): Claude Sonnet dostane fotku a zadání a opíše hlavičku a tahy po řádcích. Tah, kterým si není jistý, označí otazníkem a může přidat i druhé možné čtení.
 3. **Kontrola podle pravidel** (`web/scoresheet-core.js`): pro každý půltah se ohodnotí všechny legální tahy podle podobnosti se zápisem (zná české, slovenské, anglické, německé, polské, maďarské, francouzské, španělské, italské, nizozemské a ruské značky figur, figurky ♘, dlouhou notaci `e2-e4`, zkrácené braní `ed`, chybějící rozlišení `Jd7` × `Jbd7`, typické záměny znaků v rukopisu). Prohledávání s několika souběžnými variantami (beam search) pak vybere nejpravděpodobnější celou partii. Když zápis neodpovídá žádnému možnému tahu, přepis se zastaví a zeptá se – nevymýšlí si. Když se podle zápisu hrálo jednou ze dvou stejných figur, které mohly na totéž pole, a pozdější braní pak nemá co vzít nebo se přepis zastaví, zkusí se ta druhá (`fixTwins`); vybraný tah se ukáže ke kontrole. Notace se poznává u každého listu zvlášť podle písmen figur (`asCzech`); zvolená platí, dokud jiná neodpovídá výrazně líp. Dál se počítá i ukazuje s českými písmeny.
 4. **Oprava** (`web/scoresheet-review.js`): seznam tahů se zvýrazněnými nejistými místy. Po klepnutí na tah se ukáže pozice před tahem, co je na papíře a možné tahy k výběru; figuru jde i přetáhnout. Na telefonu tlačítko Partiář vysune fotku nad šachovnici a zase ji schová. Každá oprava znovu přepočítá zbytek partie.
 
@@ -80,7 +74,6 @@ Příklad z testu: Claude přečte 7. tah bílého jako `Dh3` (s nízkou jistoto
 Stránky jsou ve složce `web/` (stačí je otevřít přes libovolný webový server, třeba GitHub Pages).
 
 - `web/index.html` potřebuje klíč ke Google Cloud Vision (Google Cloud: projekt s platebním účtem, zapnuté Cloud Vision API, API klíč omezený na Cloud Vision API a na adresu stránky, tedy „HTTP referrers“ třeba `https://slivam24.github.io/Photo-to-PGN/*`). Prvních 1000 fotek měsíčně je zdarma.
-- `web/claude.html` potřebuje klíč k Claude API ([platform.claude.com](https://platform.claude.com/settings/keys)).
 
 ### Společný klíč pro všechny návštěvníky
 
@@ -114,13 +107,13 @@ npm run build
 
 ```bash
 npx playwright install chromium   # jednou, prohlížeč pro zkoušky
-node scripts/e2e-mock.mjs
+node scripts/e2e-kontrola.mjs
 ```
 
 - `npm test` – testy kontroly tahů (Node.js, bez internetu).
 - `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
 - `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script, a přepisu od vlastního modelu.
-- `scripts/e2e-mock.mjs` – zkouška stránky s Claudem, odpověď API je napodobená.
+- `scripts/e2e-kontrola.mjs` – zkouška kontroly tahů v prohlížeči (vložený přepis, bez placeného čtení), hledání řezu a otočení na nakreslených tabulkách, výpadku motoru a turnaje ve dvou kartách.
 - `scripts/e2e-turnaj.mjs` – zkouška stránky turnaje s umělými fotkami a napodobenou odpovědí API; hlídá hlavně, že se podpis neodešle ani neuloží.
 - `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
 
@@ -139,7 +132,7 @@ node scripts/e2e-mock.mjs
 | `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
 | `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
 | `web/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
-| `web/` | stránky (`index.html` Google Cloud Vision, `turnaj.html` hromadné zadání, `claude.html` Claude API) |
+| `web/` | stránky (`index.html` Google Cloud Vision, `turnaj.html` hromadné zadání) |
 | `test/` | testy |
 
 ## Licence

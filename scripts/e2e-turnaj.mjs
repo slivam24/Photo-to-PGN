@@ -91,7 +91,7 @@ const drag = async (x0, y0, x1, y1) => {
 };
 await page.click('#hideBtn');
 await page.waitForSelector('#okBtn:not([disabled])');
-await page.check('#two');
+await page.check('#two'); await page.waitForSelector('#okBtn:not([disabled])');
 await drag(0.29, 0.68, 0.46, 0.78);
 await drag(0.79, 0.68, 0.96, 0.78);
 await drag(0.1, 0.1, 0.2, 0.2);
@@ -494,7 +494,7 @@ await page.click('#editor button[type=submit]');
 check(!shared.length && await page.isEnabled('#sharedBtn'), 'zavřené okno podpisů nic neodešle');
 await page.click('#sharedBtn');
 await page.waitForSelector('#okBtn:not([disabled])');
-await page.check('#two');
+await page.check('#two'); await page.waitForSelector('#okBtn:not([disabled])');
 await drag(0.29, 0.68, 0.46, 0.78);
 await drag(0.79, 0.68, 0.96, 0.78);
 retake = true;
@@ -532,7 +532,7 @@ for (const [moves, single] of [[OPERA, 0], [OPERA.map((m, i) => (i % 6 === 5 ? m
   await page.setInputFiles('#fileInput', await table('spolu.png', ['#ffffff', '#ff80ff']));
   await page.click('#sharedBtn:not([disabled])');
   await page.waitForSelector('#okBtn:not([disabled])');
-  await page.check('#two');
+  await page.check('#two'); await page.waitForSelector('#okBtn:not([disabled])');
   await page.click('#okBtn');
   await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'));
   const text = await page.innerText('body');
