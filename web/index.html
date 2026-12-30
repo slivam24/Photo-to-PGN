@@ -233,7 +233,7 @@ footer { color: var(--muted); font-size: 12px; }
   let photos = [], controller = null, lay = null, sheets = []; // photos[1]: partiář soupeře téže partie
 
 
-  const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce turnaje a na stránce s Claudem
+  const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce turnaje
   const KEYS = [[KEY, 'apiKey', 'rememberKey'], [CLAUDE_KEY, 'claudeKey', 'rememberClaude']];
   function saveKeys() {
     try { for (const [name, field, keep] of KEYS) if ($(keep).checked && $(field).value.trim()) localStorage.setItem(name, $(field).value.trim()); else localStorage.removeItem(name); } catch (e) {}
@@ -292,9 +292,10 @@ footer { color: var(--muted); font-size: 12px; }
 
   // onEdit: PGN a tlačítka pod kontrolou počkají, až se oprava přepočítá
   const run = ScoresheetCompute.create(), waitPgn = on => ['pgnCard', 'feedbackBox'].forEach(id => { $(id).inert = on; });
-  const review = ScoresheetReview.create($('review'), { run, sheet: $('photosCard'), onPeek: () => { const z = document.querySelectorAll('.zoom button'); if (z[0].getAttribute('aria-pressed') === 'true') z[1].click(); else showCell(shownCell); }, czech: true, onEdit: () => waitPgn(true), onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
+  const review = ScoresheetReview.create($('review'), { run, sheet: $('photosCard'), onPeek: () => { const z = document.querySelectorAll('.zoom button'); if (z[0].getAttribute('aria-pressed') === 'true') z[1].click(); else showCell(shownCell); }, czech: true, onEdit: () => { unsaved = true; waitPgn(true); }, onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
-  let shownCell = null;
+  let shownCell = null, unsaved = false; // unsaved: přečtená partie, kterou si uživatel ještě neodnesl
+  addEventListener('beforeunload', e => { if (controller || unsaved) e.preventDefault(); });
   function showCell(p) {
     shownCell = p;
     const card = $('photosCard'), photos = $('photos');
@@ -482,7 +483,7 @@ footer { color: var(--muted); font-size: 12px; }
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
   // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
   // joint: společné čtení obou partiářů (figury píše česky); second = při nejistém čtení ještě každý partiář zvlášť
-  let readLang; // notace první fotky, pro dočítání Claudem
+  let readLang, allCzech; // notace první fotky, pro dočítání Claudem; allCzech: všechny listy psané česky nebo slovensky
   async function showReading(reads, google, joint) {
     lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
     // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
@@ -502,13 +503,13 @@ footer { color: var(--muted); font-size: 12px; }
       shot.append(img, mark); box.append(shot);
     }
     const second = joint && joint.second && asCzech(joint.second), main = joint ? reads : asCzech(reads);
-    readLang = main[0].lang;
+    readLang = main[0].lang; allCzech = main.every(x => x.lang === 'czech' || x.lang === 'slovak');
     await review.load({ headers, notation: 'czech', plies: await merge(main),
       second: second && { plies: await merge(second), notation: 'czech' },
       notes: [second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', Scoresheet.notationNote((second || (joint ? [] : main)).map(x => x.lang))].filter(Boolean).join(' ') });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
-    $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true;
+    $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true; unsaved = true;
     updatePgn();
     const st = review.getStats();
     $('claudeBox').hidden = !google || st.stopped < 0; $('claudeStatus').textContent = '';
@@ -552,7 +553,7 @@ footer { color: var(--muted); font-size: 12px; }
     if (!plies.some(p => p[0])) { $('feedbackStatus').textContent = 'Není co odeslat: žádný tah nebyl přečtený z fotky.'; return; }
     feedbackSent = true; updateFeedbackBtn();
     try {
-      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: 'czech', plies, result: review.getHeaders().result || '*', ocr: sheets.map(s => s.lay.tableWords()) }) });
+      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: 'czech', plies, result: review.getHeaders().result || '*', ocr: allCzech ? sheets.map(s => s.lay.tableWords()) : [] }) /* test z tabulky počítá s češtinou */ });
       const answer = await res.text(); // 'ok', 'plno' (denní limit) nebo 'chyba'
       if (answer !== 'ok') {
         feedbackSent = false; updateFeedbackBtn();
@@ -645,7 +646,7 @@ footer { color: var(--muted); font-size: 12px; }
   $('cancelBtn').addEventListener('click', () => { if (controller) controller.abort(); });
 
   $('copyBtn').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('pgnOut').value); $('pgnStatus').textContent = 'PGN zkopírováno.'; }
+    try { await navigator.clipboard.writeText($('pgnOut').value); unsaved = false; $('pgnStatus').textContent = 'PGN zkopírováno.'; }
     catch (e) { $('pgnOut').select(); $('pgnStatus').textContent = 'Zkopíruj označený text ručně.'; }
   });
   $('downloadBtn').addEventListener('click', () => {
@@ -655,7 +656,7 @@ footer { color: var(--muted); font-size: 12px; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([$('pgnOut').value], { type: 'application/x-chess-pgn' }));
     a.download = name;
-    document.body.append(a); a.click(); a.remove();
+    document.body.append(a); a.click(); a.remove(); unsaved = false;
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 })();
