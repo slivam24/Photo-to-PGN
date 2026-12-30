@@ -488,12 +488,14 @@ check(/Otočené fotky: 1/.test(await page.textContent('#photoStatus')) && await
 shared.length = pairs.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));
-check(await page.isChecked('input[value=own]') && await page.isVisible('#readBtn') && await page.isHidden('#sharedBtn'), 'hlavní stránka začíná na vlastní čtečce');
+await page.click('#setNow');
+check(await page.isChecked('input[value=own]') && await page.isVisible('#ownInfo') && await page.isHidden('#readBtn') && await page.isHidden('#sharedBtn'), 'hlavní stránka začíná na vlastní čtečce');
 await page.check('input[value=claude]');
-check(await page.isHidden('#readBtn') && await page.isVisible('#sharedBtn') && await page.isHidden('#ownInfo') && await page.isVisible('#claudeInfo'), 'přepnutí na Claude vymění tlačítko i vysvětlení');
+check(/Claude/.test(await page.textContent('#setNow')) && await page.isHidden('#ownInfo') && await page.isVisible('#claudeInfo'), 'přepnutí na Claude vymění vysvětlení');
 await page.reload();
-check(await page.isChecked('input[value=claude]') && await page.isVisible('#sharedBtn'), 'volba čtení se pamatuje');
 await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
+await page.waitForSelector('#sharedBtn:not([disabled])');
+check(await page.isChecked('input[value=claude]') && await page.isHidden('#readBtn'), 'volba čtení se pamatuje');
 await page.click('#sharedBtn:not([disabled])');
 await page.waitForSelector('#okBtn:not([disabled])');
 await page.click('#editor button[type=submit]');
@@ -546,10 +548,10 @@ for (const [moves, single] of [[OPERA, 0], [OPERA.map((m, i) => (i % 6 === 5 ? m
 }
 // hlavní stránka, vlastní klíč ke Claude
 await page.reload();
-await page.click('#keyBox summary'); await page.fill('#claudeKey', 'sk-ant-test'); await page.check('#rememberClaude');
+await page.click('#setNow'); await page.click('#keyBox summary'); await page.fill('#claudeKey', 'sk-ant-test'); await page.check('#rememberClaude');
 check(await page.isVisible('#claudeOwn') && await page.isHidden('#claudeInfo'), 's vlastním klíčem stránka řekne, že platí uživatel');
 await page.reload();
-check(await page.inputValue('#claudeKey') === 'sk-ant-test' && await page.isVisible('#claudeKey'), 'klíč ke Claude se pamatuje');
+check(await page.inputValue('#claudeKey') === 'sk-ant-test' && await page.isVisible('#claudeOwn'), 'klíč ke Claude se pamatuje');
 await page.setInputFiles('#fileInput', await file('sam.png', ['#ffffff']));
 sent.length = shared.length = pairs.length = 0; broken = true;
 await page.click('#sharedBtn:not([disabled])');
@@ -562,7 +564,7 @@ broken = false;
 await page.click('#sharedBtn:not([disabled])');
 await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent));
 check(sent.length === 1 && sent[0].info.red === 0 && !shared.length && !pairs.length && /stálo tě to asi 0,02 USD/.test(await page.textContent('#status')) && await page.isHidden('#tipCard') && (await page.inputValue('#pgnOut')).includes('Rd8#'), 'vlastním klíčem jde fotka bez podpisu přímo do Claude API: ' + await page.textContent('#status'));
-await page.uncheck('#rememberClaude');
+await page.click('#setNow'); await page.uncheck('#rememberClaude');
 check(await page.evaluate(() => localStorage.getItem('photo-to-pgn-key')) === null, 'odškrtnutím se klíč z prohlížeče smaže');
 check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

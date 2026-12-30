@@ -515,6 +515,10 @@ test('turnaj: pokračování na dalším listu se pozná a připojí, u každéh
   const [x, y] = S.alignSheets(a, b, { Chess });
   assert.deepEqual([x.findIndex(p => p.part === 1), y.findIndex(p => p.part === 1)], [120, 122]); // přechod je u každého jinde
   assert.deepEqual(S.reconcile(S.mergeSheets(a, b, { Chess }), { Chess }).plies.map(p => p.san), moves);
+  // hlavní stránka: dvě fotky jsou buď od obou hráčů, nebo první list a pokračování v jakémkoli pořadí
+  assert.equal(Tour.nextOf(paper(first), paper(late.slice(0, 120)), Chess), null);
+  assert.deepEqual(Tour.nextOf(paper(first), paper(moves.slice(120)), Chess), [0, 1]);
+  assert.deepEqual(Tour.nextOf(paper(moves.slice(120)), paper(first), Chess), [1, 0]);
   // poslední řádek prvního listu nečitelný: pokračování se neposune; nedopsaný list: naváže se hned
   assert.equal(Tour.join(paper(first.slice(0, 118)), 60, paper(moves.slice(120))).findIndex(p => p.part), 120);
   assert.equal(Tour.join(paper(first.slice(0, 99)), 60, paper(moves.slice(100))).findIndex(p => p.part), 100);
