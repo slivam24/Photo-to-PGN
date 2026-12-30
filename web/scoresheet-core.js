@@ -305,7 +305,7 @@
     }
     // Za koncem partie bývá v políčkách výsledek nebo kus podpisu. Konec partie je:
     //  - výsledek zapsaný do políčka tahu (½ čte OCR i jako 7/2), tah to být nemůže,
-    //  - aspoň dva prázdné řádky (4 půltahy), za kterými jsou nejvýš 2 popsaná políčka.
+    //  - aspoň dva prázdné řádky (4 půltahy), za kterými jsou nejvýš 2 popsaná políčka (z vlastní čtečky 3: na 159 listech ubylo 9 tahů navíc, žádný skutečný).
     const filled = p => !!(p.written || p.san);
     const text = p => (p.written || '').trim();
     let cut = out.findIndex(p => !p.san && /^(1[-:]0|0[-:]1|1\/2|7\/2|½|1\/2-(1\/2)?)$/.test(text(p)));
@@ -313,7 +313,7 @@
     if (cut < 0) cut = out.length;
     for (let i = 0, gap = 0; i < cut; i++) {
       if (filled(out[i])) { gap = 0; continue; }
-      if (++gap >= 4 && out.slice(i + 1, cut).filter(filled).length <= 2) { cut = i - gap + 1; break; }
+      if (++gap >= 4 && out.slice(i + 1, cut).filter(filled).length <= (out[0].texts ? 3 : 2)) { cut = i - gap + 1; break; }
     }
     // Čtečka si v prázdných políčkách občas vymyslí tah: za prázdným řádkem nejvýš 3 popsaná políčka a všechna nejistá (160 listů: ubylo 33 tahů navíc, jeden skutečný)
     for (let i = 1; i < cut - 1; i++) {

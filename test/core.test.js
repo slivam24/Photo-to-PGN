@@ -649,6 +649,13 @@ test('výsledek s dlouhou pomlčkou, čárkou i slovem, neexistující den', () 
   assert.deepEqual(['31.2.2026', '29.2.2028', '5. 1. 2027'].map(S.normDate), ['????.??.??', '2028.02.29', '2027.01.05']);
 });
 
+test('konec partie z vlastní čtečky: za dvěma prázdnými řádky se zahodí i tři vymyšlené tahy', () => {
+  const ply = (i, written, texts) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written, texts, unsure: false });
+  const sheet = texts => ['e4', 'e5', 'Jf3', 'Jc6', '', '', '', '', 'Jd4', 'g6', 'g4'].map((t, i) => ply(i, t, texts && [[t, -0.1]]));
+  assert.equal(S.orderPlies(sheet(true)).length, 4);
+  assert.equal(S.orderPlies(sheet(false)).length, 11); // z jiného čtení jen dva
+});
+
 test('skládání zápisu z vlastní čtečky: rozhodne čtení i obvyklost, opravy platí a po kouscích vyjde totéž', async () => {
   const { composer, usable, cells } = await import('../web/tahy/skladani.mjs');
   const sheet = ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'a6'].map((t, i) => ({ written: t, texts: [[t, -0.05], [i === 5 ? 'h6' : 'x', -4]], san: '' }));
@@ -666,6 +673,10 @@ test('skládání zápisu z vlastní čtečky: rozhodne čtení i obvyklost, opr
   const hole = sheet.map((p, i) => (i === 2 ? { written: '', san: '' } : p));
   assert.equal((await make(hole)()).unsure[2], true);
   assert.equal((await make(hole.map((p, i) => (i === 2 ? { ...p, san: 'Nh3', claudeConfidence: 'high' } : p)))()).sans[2], 'Nh3');
+  // otazník: přečtený text nemusí sedět přesně, stačí, že jiný možný tah skoro nepřichází v úvahu
+  const doubt = async (texts, san) => { const x = await make([{ written: texts[0][0], texts, san: '' }])({ 0: undefined }); assert.equal(x.sans[0], san); return x.unsure[0]; };
+  assert.equal(await doubt([['Jg3', -0.5], ['Jf3', -1], ['x', -14]], 'Nf3'), false);
+  assert.equal(await doubt([['Jf3', -0.5], ['Jh3', -4], ['x', -14]], 'Nf3'), true);
   // jeden list od Clauda: skládá se jako dřív
   assert.equal(usable(sheet), true);
   assert.equal(usable([{ texts: sheet[0].texts, sheets: [sheet[0], { written: 'e4' }] }]), false);

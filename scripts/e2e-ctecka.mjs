@@ -125,6 +125,7 @@ await p.fill('#own1', text);
 await p.fill('#own2', text);
 await p.click('#ownBtn');
 await p.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ownStatus').textContent));
+await still(); // než motor projde celou partii, může na chvíli prohodit podobně psané tahy (1. f4 a 9. e4)
 const own = await p.inputValue('#pgnOut');
 check(sans(own).join(' ') === truth.join(' '), 'přepis od modelu dá celou partii');
 check(own.includes('[White "Test Hráč"]') && own.trim().endsWith('1-0'), 'hlavička a výsledek z přepisu');
