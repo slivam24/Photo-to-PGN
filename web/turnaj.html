@@ -33,6 +33,11 @@ header h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
 header p { margin: 4px 0 0; color: var(--muted); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
 .card h2 { margin: 0; font-size: 17px; }
+.ways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.ways label { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; font-size: 14px; color: var(--muted); }
+.ways label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.ways input { margin: 3px 0 0; accent-color: var(--accent); }
+.ways b { display: block; font-size: 16px; color: var(--fg); }
 .note { margin: 0; font-size: 13px; color: var(--muted); }
 .note a { color: var(--accent); }
 label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -98,7 +103,7 @@ a { color: var(--accent); }
 <main inert>
   <header>
     <h1>Turnaj: partiáře do PGN</h1>
-    <p>Vlož fotky partiářů, a když máš, i PGN s rozlosováním. Claude partiáře opíše, aplikace ověří tahy podle pravidel a sestaví PGN. Jednu partii přepíšeš na <a href="index.html">hlavní stránce</a>.</p>
+    <p>Vlož fotky partiářů, a když máš, i PGN s rozlosováním. Partiáře se přečtou, aplikace ověří tahy podle pravidel a sestaví PGN. Jednu partii přepíšeš na <a href="index.html">hlavní stránce</a>.</p>
   </header>
 
   <section class="card" aria-labelledby="hPgnIn">
@@ -108,7 +113,7 @@ a { color: var(--accent); }
       <input type="file" id="pgnInput" accept=".pgn,text/plain" hidden>
       <span id="pgnInfo"></span>
     </div>
-    <p class="note">PGN s partiemi bez tahů, jaké vygeneruje losovací program. Podle jmen v něm se partiáře přiřadí. Bez něj se hlavička každé partie přečte z partiáře a upravíš ji ručně.</p>
+    <p class="note">PGN s partiemi bez tahů, jaké vygeneruje losovací program. Podle jmen v něm se partiáře přiřadí. Vlastní čtečka jména nečte, partii pak vybereš ručně. Bez rozlosování vznikne partie z každé dvojice partiářů a hlavičku upravíš ručně.</p>
   </section>
 
   <section class="card" aria-labelledby="hPhotos">
@@ -128,11 +133,18 @@ a { color: var(--accent); }
 
   <section class="card" aria-labelledby="hRead">
     <h2 id="hRead">3. Čtení</h2>
+    <div class="ways" role="radiogroup" aria-labelledby="hRead">
+      <label><input type="radio" name="way" autocomplete="off" value="own" checked><span><b>Vlastní čtečka</b>Zdarma a bez odesílání fotek. Nečte jména a opravíš víc tahů ručně, nejlíp čte partie s oběma partiáři.</span></label>
+      <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější, přečte i jména. Bez vlastního klíče platí čtení autor aplikace.</span></label>
+    </div>
+    <p class="note" id="ownInfo">Čte se přímo v tvém prohlížeči a počet fotek není omezený. Poprvé se stáhne asi 14 MB, jeden partiář pak trvá 10 až 20 sekund, sto partiářů zhruba půl hodiny. Stránku nech po tu dobu otevřenou, přečtené partie už můžeš kontrolovat. Na partiáři musí být vidět celá tabulka tahů. Čtečka je učená na české notaci, anglickou čte špatně.</p>
+    <div id="claudeBox" style="display:grid;gap:12px" hidden>
     <p style="margin:0"><b>Čtení platí autor aplikace.</b> Oba partiáře partie na jedné fotce ho stojí asi 1,20 Kč, partiář vyfocený zvlášť asi 0,75 Kč. Turnaj se 100 partiemi po dvou partiářích na jedné fotce vyjde asi na 130 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
     <label class="field">Vlastní klíč k Claude API (nepovinné, začíná sk-ant, platíš pak ty)
       <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
     </label>
     <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
+    </div>
     <label class="field">Notace na partiářích (když některý hráč píše jinak, pozná se to samo)
       <select id="notation"><option value="czech">česká, slovenská (K D V S J)</option><option value="unknown">poznat samo</option><option value="english">anglická (K Q R B N)</option><option value="german">německá (K D T L S)</option><option value="polish">polská (K H W G S)</option></select>
     </label>
@@ -141,7 +153,7 @@ a { color: var(--accent); }
       <button class="btn" type="button" id="stopBtn" hidden>Zastavit</button>
     </div>
     <p class="status" id="readStatus" role="status"></p>
-    <p class="note">Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a partie s oběma partiáři na jedné fotce stojí odhadem 0,05 USD bez daně, partiář vyfocený zvlášť 0,03 USD. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
+    <p class="note" id="keyInfo" hidden>Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a partie s oběma partiáři na jedné fotce stojí odhadem 0,05 USD bez daně, partiář vyfocený zvlášť 0,03 USD. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
     <details id="batchBox">
       <summary>Levnější čtení s čekáním</summary>
       <div style="display:grid;gap:12px;margin-top:12px">
@@ -198,7 +210,7 @@ a { color: var(--accent); }
   <div class="result" id="result" hidden>
     <section class="card" aria-labelledby="hReview">
       <h2 id="hReview">Kontrola tahů</h2>
-      <p class="note" id="headNote">Hlavička je přečtená z partiáře. Zkontroluj ji a oprav, jména piš ve tvaru Příjmení, Jméno.</p>
+      <p class="note" id="headNote">Zkontroluj hlavičku a doplň, co se z partiáře nepřečetlo. Jména piš ve tvaru Příjmení, Jméno.</p>
       <div id="review"></div>
       <div class="row"><button class="btn primary" type="button" id="nextBtn">Další partie k ověření</button></div>
     </section>
@@ -219,7 +231,7 @@ a { color: var(--accent); }
     </div>
   </section>
 
-  <footer>Photo-to-PGN · čtení přes Claude API (Anthropic), kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
+  <footer>Photo-to-PGN · čtení vlastní čtečkou (<a href="ctecka/HCS-citace.txt">učená i na sadě HCS</a>) a přes Claude API (Anthropic), kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
 </main>
 
 <script src="chess.js"></script>
@@ -315,7 +327,7 @@ a { color: var(--accent); }
 
   function renderPhotos() {
     const w = waiting().length, unclear = photos.some(p => !p.unsure && noTable(p));
-    $('tableNote').hidden = !unclear;
+    $('tableNote').hidden = !unclear; $('tableNote').textContent = tableNote();
     $('hideBtn').hidden = $('coveredBtn').hidden = !w;
     $('hideBtn').textContent = 'Schovat podpisy (zbývá ' + w + ')';
     $('photoList').replaceChildren(...photos.map((p, i) => {
@@ -327,7 +339,7 @@ a { color: var(--accent); }
     }));
     updateRead();
   }
-  $('tableNote').textContent = 'U označených fotek nejde celou tabulku tahů najít, takže se oba partiáře nepřečtou společně, ale každý zvlášť, a chyb bude nejspíš víc. Když předěl nevede mezi partiáři, klepni na fotku a posuň ho. Jinak: ' + SheetGrid.ADVICE;
+  const tableNote = () => 'U označených fotek nejde celou tabulku tahů najít, takže ' + (ownWay() ? 'je vlastní čtečka nepřečte' : 'se oba partiáře nepřečtou společně, ale každý zvlášť, a chyb bude nejspíš víc') + '. Když předěl nevede mezi partiáři, klepni na fotku a posuň ho. Jinak: ' + SheetGrid.ADVICE;
   $('pickPhotos').onclick = () => $('photoInput').click();
   $('photoInput').addEventListener('change', e => {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ať prohlížeč rozdělaný turnaj sám nesmaže
@@ -340,7 +352,7 @@ a { color: var(--accent); }
   $('hideBtn').onclick = () => edit(photos.findIndex(p => !p.ready));
   $('coveredBtn').onclick = async () => {
     const list = waiting();
-    if (!confirm('Opravdu není na žádné ze zbývajících fotek (' + list.length + ') vidět podpis? Odešlou se tak, jak jsou.')) return;
+    if (!confirm('Opravdu není na žádné ze zbývajících fotek (' + list.length + ') vidět podpis? Uloží se tak, jak jsou, a při čtení Claudem se i odešlou.')) return;
     $('coveredBtn').disabled = $('hideBtn').disabled = $('twoAll').disabled = $('photoList').inert = true;
     let bad = 0, turned = 0;
     for (const [i, p] of list.entries()) {
@@ -362,7 +374,7 @@ a { color: var(--accent); }
       okText: waiting().some(q => q !== p) ? 'Hotovo, další fotka' : 'Hotovo',
       onOk: async ({ rot, masks, two, cut }) => {
         const other = two !== p.two || (two && cut !== p.cut) || rot;
-        if (other && (p.batch || p.sheets.some(s => s.text)) && !confirm('Fotka už je ' + (p.batch ? 'odeslaná ke čtení' : 'přečtená') + '. Po téhle změně se bude číst (a platit) znovu. Pokračovat?')) return false;
+        if (other && (p.batch || p.sheets.some(s => s.text)) && !confirm('Fotka už je ' + (p.batch ? 'odeslaná ke čtení' : 'přečtená') + '. Po téhle změně se bude číst znovu (Claude se i znovu platí). Pokračovat?')) return false;
         if (other) { p.two = two; p.cut = cut; p.sheets = newSheets(two); p.batch = ''; }
         try { await bake(p, rot, masks); } catch (e) { say('photoStatus', p.name + ': ' + e.message, true); }
         renderPhotos();
@@ -379,6 +391,9 @@ a { color: var(--accent); }
   }
 
   /* ---------- 3. Čtení ---------- */
+  const WAY = 'photo-to-pgn-turnaj-way', ways = [...document.querySelectorAll('input[name=way]')], ownWay = () => ways[0].checked;
+  try { ways[1].checked = localStorage.getItem(WAY) === 'claude'; ways[0].checked = !ways[1].checked; } catch (e) { /* bez úložiště */ }
+  ways.forEach(w => w.addEventListener('change', () => { try { localStorage.setItem(WAY, w.value); } catch (e) { /* bez úložiště */ } renderPhotos(); }));
   const KEY = 'photo-to-pgn-key';
   try { const k = localStorage.getItem(KEY); if (k) { $('apiKey').value = k; $('rememberKey').checked = true; } } catch (e) { /* bez úložiště */ }
   function saveKey() {
@@ -392,17 +407,20 @@ a { color: var(--accent); }
   $('apiKey').addEventListener('input', () => updateRead());
   let controller = null, sharedCount = 0, sharedKc = 0;
   // Co zbývá přečíst: { p } = oba partiáře z fotky naráz, { p, s, k } = jeden partiář
-  const todo = p => (p.batch ? [] : p.two && !p.solo && p.sheets.every(s => !s.text) ? [{ p }] : p.sheets.map((s, k) => ({ p, s, k })).filter(x => !x.s.text || (x.s.doubt && !x.s.alone)));
+  const todo = p => (p.batch ? [] : ownWay() ? p.sheets.map((s, k) => ({ p, s, k })).filter(x => !x.s.text) : p.two && !p.solo && p.sheets.every(s => !s.text) ? [{ p }] : p.sheets.map((s, k) => ({ p, s, k })).filter(x => !x.s.text || (x.s.doubt && !x.s.alone)));
   const unread = () => photos.filter(p => p.ready).flatMap(todo);
   const PAIR_KC = 1.2, SHEET_KC = 0.75; // cena čtení s DPH
   const count = jobs => jobs.reduce((sum, x) => sum + (x.s ? 1 : 2), 0); // partiářů
   const price = jobs => jobs.reduce((sum, x) => sum + (x.s ? SHEET_KC : PAIR_KC), 0);
   function updateRead() {
     const jobs = unread(), n = count(jobs), wait = photos.filter(p => p.batch).length;
+    $('ownInfo').hidden = !ownWay(); $('claudeBox').hidden = $('keyInfo').hidden = ownWay();
+    $('batchBox').hidden = ownWay() && !wait; // odeslaná dávka jde vyzvednout pořád
+    ways.forEach(w => { w.disabled = !!controller; });
     $('readBtn').disabled = !n || !!controller;
-    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownKey() ? ', asi ' + (price(jobs) / 25).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(price(jobs)) + ' Kč)') : '');
+    $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownWay() ? ', zdarma)' : ownKey() ? ', asi ' + (price(jobs) / 25).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(price(jobs)) + ' Kč)') : '');
     $('stopBtn').hidden = !controller;
-    $('batchBtn').disabled = !n || !!controller || !!ownKey();
+    $('batchBtn').disabled = !n || !!controller || !!ownKey() || ownWay();
     $('batchBtn').textContent = 'Poslat k levnějšímu čtení' + (n ? ' (' + n + ', asi ' + Math.ceil(price(jobs) / 2) + ' Kč)' : '');
     $('batchGet').hidden = $('batchDrop').hidden = !wait;
     $('batchGet').disabled = $('batchDrop').disabled = !!controller;
@@ -433,7 +451,41 @@ a { color: var(--accent); }
     sharedCount += ok; $('tipCard').hidden = false;
     $('tipText').textContent = 'Přečtené partiáře: ' + sharedCount + '. Autora to stálo asi ' + Math.ceil(sharedKc) + ' Kč. Pokud ti aplikace pomohla, můžeš přispět na další čtení. Funguje stejně i bez příspěvku.';
   }
+  // Vlastní čtečka v prohlížeči: po jednom partiáři, výsledek je v s.text jako JSON { rows, plies }
+  async function readOwn() {
+    controller = new AbortController(); updateRead();
+    const { signal } = controller, queue = unread(), stop = () => { if (signal.aborted) throw new Error('zastaveno'); };
+    let ok = 0, bad = 0, fatal = '';
+    const progress = share => say('readStatus', 'Přečteno ' + ok + ' z ' + queue.length + (bad ? ', nepovedlo se ' + bad : '') + '. ' + (share == null ? '' : 'Další partiář: ' + Math.round(share * 100) + ' %.'));
+    say('readStatus', 'Připravuji čtečku…');
+    try {
+      const reader = await import('./ctecka/ctecka.mjs').then(async m => { await m.load(); return m; }).catch(() => { throw new Error('Čtečku se nepodařilo načíst. Je zařízení připojené k internetu?'); });
+      for (const { p, s, k } of queue) {
+        if (signal.aborted) break;
+        const { sheets } = p;
+        if (!photos.includes(p) || !sheets.includes(s)) continue; // mezitím odebraná nebo jinak rozříznutá
+        progress(0);
+        try {
+          const img = new Image(), url = URL.createObjectURL(await sheetBlob(p, k));
+          img.src = url;
+          try { await img.decode(); } finally { URL.revokeObjectURL(url); }
+          const [found] = await reader.findSheets(SheetGrid, img, true);
+          if (!found) throw new Error('nevidím celou tabulku tahů');
+          const plies = await reader.readSheet(SheetGrid, found.canvas, found.grid, share => { stop(); progress(share); });
+          if (!plies.length) throw new Error('na fotce nejsou žádné tahy');
+          s.text = JSON.stringify({ rows: found.grid.rows * found.grid.blocks.length, plies }); s.error = ''; ok++;
+        } catch (e) {
+          if (signal.aborted) break;
+          s.error = e.message; bad++;
+        }
+        if (photos.includes(p) && p.sheets === sheets) { savePhoto(p); renderPhotos(); if (s.text) matchAll(true); }
+      }
+    } catch (e) { fatal = e.message; }
+    controller = null; renderPhotos(); matchAll();
+    say('readStatus', (fatal ? fatal + ' ' : signal.aborted ? 'Zastaveno. ' : 'Hotovo. ') + 'Přečteno ' + ok + ' z ' + queue.length + (bad ? ', ' + bad + ' se nepovedlo (u fotky je důvod). Vyfoť partiář znovu, nebo zvol čtení Claudem' : '') + '.', fatal || bad);
+  }
   $('readBtn').onclick = async () => {
+    if (ownWay()) { readOwn(); return; }
     const apiKey = ownKey(), shared = !apiKey;
     saveKey();
     controller = new AbortController(); updateRead();
@@ -556,6 +608,12 @@ a { color: var(--accent); }
   const allReads = () => photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text);
   const langs = new Map(); // notace poznaná z textu, ať se nepočítá znovu
   function readOf(s, text = s.text, chosen = $('notation').value) { // přepis -> půltahy s českými písmeny figur a hlavička
+    if (text[0] === '{') { // z vlastní čtečky
+      const { rows, plies: cells } = JSON.parse(text), end = {}, read = Scoresheet.orderPlies(cells, end), key = chosen + text;
+      read.forEach((p, i) => { if (p.at == null) p.at = i ? read[i - 1].at + 1 : 0; }); // i prázdné políčko má na fotce místo
+      if (!langs.has(key)) langs.set(key, Scoresheet.asCzech(read, { Chess, lang: chosen }).lang);
+      return { headers: { result: end.result || '' }, plies: Scoresheet.toCzech(read, langs.get(key)), rows, lang: langs.get(key), game: s.game };
+    }
     const t = Transcript.parse(text), end = {}, from = Math.min(...t.plies.map(p => p.move_number));
     if (from > 20) t.plies.forEach(p => { p.move_number -= from - 1; }); // pokračování s přepsanými čísly (61, 62…): řádek na papíře je první
     const rows = Math.max(0, ...t.plies.map(p => p.move_number), ...(from > 20 ? [] : (text.match(/^\s*\d+(?=\s*\.)/gm) || []).map(Number)));
@@ -686,7 +744,8 @@ a { color: var(--accent); }
     renderGames();
   }
   const head = g => (own ? (done[g] && done[g].headers) || NO_DRAW : games[g]);
-  const label = g => (head(g).white || '?') + ' – ' + (head(g).black || '?');
+  // bez jmen se partie pozná aspoň podle fotky
+  const label = g => (head(g).white || '?') + ' – ' + (head(g).black || '?') + (head(g).white || head(g).black || !inGame(g).length ? '' : ' (' + inGame(g)[0].p.name + ')');
   // Partie, jak jdou za sebou v tabulce a v PGN: podle rozlosování, bez něj podle fotek
   const shown = () => (own ? [...new Set(allReads().map(x => x.s.game))].filter(g => g != null && g >= 0) : games.map((_, g) => g));
   function state(g) {

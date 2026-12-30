@@ -202,6 +202,40 @@ await page.click('#okBtn');
 await page.waitForFunction(() => /nepodařilo připravit/.test(document.getElementById('turnNote').textContent), null, { timeout: 10000 });
 check(await page.isEnabled('#okBtn'), 'po chybě při přípravě fotky jde zkusit znovu');
 
+// Turnaj vlastní čtečkou: dva nakreslené partiáře na fotce, partie se vybere jednou a druhý partiář jde s ním; nic se neodešle
+await page.setViewportSize({ width: 1200, height: 900 });
+const outside = []; page.on('request', r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(`http://localhost:${port}/`)) outside.push(r.url()); });
+await page.goto(`http://localhost:${port}/turnaj.html`);
+const both = await page.evaluate(async src => {
+  const i = new Image(); i.src = 'data:image/png;base64,' + src; await i.decode();
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 2100; c.height = 1400; x.fillStyle = '#fff'; x.fillRect(0, 0, 2100, 1400);
+  x.drawImage(i, 0, 0); x.drawImage(i, 1100, 0);
+  return c.toDataURL().split(',')[1];
+}, drawn);
+const draw = [['Morphy, Paul', 'Vévoda, Karl'], ['Novák, Jan', 'Malý, Petr']].map(([w, b], i) => `[Event "Opera"]\n[Round "1.${i + 1}"]\n[White "${w}"]\n[Black "${b}"]\n[Result "*"]\n\n*\n`).join('\n');
+await page.setInputFiles('#pgnInput', { name: 'opera.pgn', mimeType: 'text/plain', buffer: Buffer.from(draw) });
+await page.check('#twoAll');
+await page.setInputFiles('#photoInput', { name: 'dva.png', mimeType: 'image/png', buffer: Buffer.from(both, 'base64') });
+page.once('dialog', d => d.accept());
+await page.click('#coveredBtn');
+await page.waitForFunction(() => /zdarma/.test(document.querySelector('#readBtn').textContent) && !document.querySelector('#readBtn').disabled, null, { timeout: 30000 });
+await page.click('#readBtn:not([disabled])');
+await page.waitForFunction(() => /^Hotovo/.test(document.querySelector('#readStatus').textContent), null, { timeout: 120000 });
+check(/Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'turnaj přečte fotku vlastní čtečkou: ' + await page.textContent('#readStatus'));
+await page.locator('#loose select').first().selectOption('0');
+await page.waitForFunction(() => /ověření|půltahů/.test(document.querySelector('#games tr').textContent), null, { timeout: 60000 });
+check(await page.isHidden('#looseCard') && !/jen 1 partiář/.test(await page.textContent('#games')), 'druhý partiář z fotky jde do stejné partie: ' + await page.textContent('#games tr'));
+await page.click('#games button');
+await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2, null, { timeout: 60000 }).catch(() => {});
+check(await page.locator('#crops canvas').count() === 2, 'u kontrolovaného tahu jsou výřezy z obou partiářů');
+await page.reload();
+await page.waitForFunction(() => /ověření|půltahů/.test((document.querySelector('#games tr') || document.body).textContent), null, { timeout: 60000 });
+check(await page.isDisabled('#readBtn'), 'po znovunačtení je partiář dál přečtený');
+check(!outside.length, 'při čtení vlastní čtečkou se nic neodeslalo' + outside.join(' '));
+page.once('dialog', d => d.accept());
+await page.click('#clearBtn');
+await page.waitForFunction(() => !document.querySelector('#games tr') && !document.querySelector('main').inert);
+
 // Turnaj ve dvou kartách: druhá čeká, až se první zavře
 await page.goto(`http://localhost:${port}/turnaj.html`);
 await page.waitForSelector('main:not([inert])');

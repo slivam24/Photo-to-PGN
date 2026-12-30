@@ -62,6 +62,8 @@ await context.route('https://api.anthropic.com/**', async route => {
 
 const url = `http://localhost:${server.address().port}/turnaj.html`;
 await page.goto(url);
+check(await page.isChecked('input[value=own]') && await page.isHidden('#claudeBox') && await page.isHidden('#batchBox'), 'turnaj začíná na vlastní čtečce');
+await page.check('input[value=claude]'); // zbytek zkouší čtení Claudem, volba zůstane i po znovunačtení
 await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
 await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
 const file = async (name, colors, signs) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await photo(colors, signs), 'base64') });
@@ -230,7 +232,7 @@ await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
 await settled();
 const names = () => page.$$eval('#games tr', t => t.map(r => r.children[1].textContent));
-check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,? – ?' && await page.isHidden('#looseCard'), 'bez PGN vzniknou partie z partiářů, dva se stejnými tahy k sobě: ' + (await names()).join(' | '));
+check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,? – ? (d.png)' && await page.isHidden('#looseCard'), 'bez PGN vzniknou partie z partiářů, dva se stejnými tahy k sobě: ' + (await names()).join(' | '));
 check((await rows())[2] === 'doplň jména hráčů' || /ověření/.test((await rows())[2]), 'nepřečtená jména čekají na člověka');
 await page.click('#games tr:nth-child(3) button');
 await page.waitForSelector('#photos img');
@@ -281,7 +283,7 @@ await covered();
 await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 4);
 await settled();
-check((await names())[3] === '? – ?', 'nová partie nezdědí hlavičku odebrané fotky: ' + (await names())[3]);
+check((await names())[3] === '? – ? (e.png)', 'nová partie nezdědí hlavičku odebrané fotky: ' + (await names())[3]);
 // dodatečné rozlosování: přečtené partiáře se přiřadí bez dalšího čtení
 const paid = shared.length;
 await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
