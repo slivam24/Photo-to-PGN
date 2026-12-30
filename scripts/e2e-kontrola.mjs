@@ -189,6 +189,7 @@ await page.goto(`http://localhost:${port}/index.html`);
 await page.setInputFiles('#fileInput', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(drawn, 'base64') });
 await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 120000 });
+await page.waitForFunction(() => !document.querySelector('#pgnCard').inert, null, { timeout: 60000 }); // konec partie se skládá na pozadí
 const own = await page.inputValue('#pgnOut');
 check(/1\. e4 e5 2\. Nf3 d6/.test(own) && await page.locator('#crops canvas').count() === 1, 'vlastní čtečka přečte nakreslený partiář: ' + await page.textContent('#status') + ' ' + own.split('\n\n')[1]);
 await page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
@@ -207,6 +208,26 @@ const partly = await page.evaluate(async sans => {
 }, OPERA.map(cz));
 check(partly.first.partial && partly.first.st.stopped < 0 && partly.first.st.done === OPERA.length && !/zastavil/.test(partly.first.text), 'rozdělané skládání se nehlásí jako zastavené: ' + JSON.stringify(partly.first));
 check(!partly.partial && partly.end.stopped < 0 && partly.end.flagged >= 7, 'na pozadí se doskládá celá partie a nečitelné tahy dá ověřit: ' + JSON.stringify(partly.end));
+// Po opravě se čeká jen na pár dalších tahů; nesložené tahy nejdou vybrat a nehlásí se jako zastavené (hodiny zase napřed)
+const fixed = await page.evaluate(async sans => {
+  const box = document.body.appendChild(document.createElement('div')), now = Date.now, review = ScoresheetReview.create(box, { czech: true, onEdit() {} });
+  await review.load({ plies: sans.map((t, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: t, texts: [[t, -0.01]], confidence_value: 0.99, ocr: true, san: '', alternatives: [] })), notation: 'czech' });
+  await review.settled();
+  const mv = () => [...box.querySelectorAll('.ss-mv')], before = mv().map(x => x.firstChild.textContent);
+  mv()[4].click(); // 3. d4
+  let t = now(); Date.now = () => (t += 200);
+  let mid;
+  try {
+    [...box.querySelectorAll('.ss-picks .ss-opt')].find(x => x.getAttribute('aria-pressed') !== 'true').click();
+    while (box.querySelector('.ss-wait')) await new Promise(ok => setTimeout(ok, 5));
+    mid = { title: box.querySelector('.ss-detail h4').textContent, off: mv().filter(x => x.disabled).length, red: mv().filter(x => x.classList.contains('stop')).length, same: mv().slice(-5).every((x, i) => x.firstChild.textContent === before.slice(-5)[i]) };
+    await review.settled();
+  } finally { Date.now = now; }
+  const out = { mid, off: mv().filter(x => x.disabled).length, stopped: review.getStats().stopped, partial: review.partial(), n: review.getSans().length };
+  box.remove();
+  return out;
+}, OPERA.map(cz));
+check(fixed.mid.title === 'Tah 3. černý' && fixed.mid.off > 20 && !fixed.mid.red && fixed.mid.same && !fixed.partial && !fixed.off && fixed.stopped < 0 && fixed.n > 25, 'po opravě jde hned pokračovat, zbytek se doskládá na pozadí: ' + JSON.stringify(fixed));
 
 // Mobilní šířka
 await page.setViewportSize({ width: 390, height: 844 });

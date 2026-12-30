@@ -44,7 +44,9 @@ async function read(files) {
   const t = Date.now();
   await page.click('#readBtn:not([disabled])');
   await page.waitForFunction(() => /Přečteno|^$/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 180000 });
-  return { page, errors, sent, seconds: Math.round((Date.now() - t) / 1000), status: await page.textContent('#status'), pgn: await page.inputValue('#pgnOut') };
+  const seconds = Math.round((Date.now() - t) / 1000);
+  await page.waitForFunction(() => !document.querySelector('#pgnCard').inert, null, { timeout: 60000 }); // konec partie se skládá na pozadí
+  return { page, errors, sent, seconds, status: await page.textContent('#status'), pgn: await page.inputValue('#pgnOut') };
 }
 
 // Každé čtení na vlastní stránce, dvě naráz
