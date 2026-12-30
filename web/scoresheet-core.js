@@ -223,7 +223,7 @@
     const sheets = [ply.texts, ply.alsoTexts].filter(Boolean).map(list => {
       const keys = new Map();
       list.forEach(([t, l]) => normalizeWritten(t, lang).forEach(k => { if (!(keys.get(k) >= l)) keys.set(k, l); }));
-      return { keys, other: Math.min(...keys.values()) - 1 }; // čtení, které mezi možnými není, je ještě méně pravděpodobné
+      return { keys, other: Math.min(-7, ...keys.values()) - 1 }; // čtení, které mezi možnými není, je ještě méně pravděpodobné
     });
     const chance = k => sum(sheets.map(s => (s.keys.has(k) ? s.keys.get(k) : s.other)));
     const all = new Set(sheets.flatMap(s => [...s.keys.keys()])), top = Math.max(...[...all].map(chance));
@@ -536,14 +536,15 @@
     return mergeAligned(a, b);
   }
   function mergeAligned(a, b) {
+    const texts = p => p.texts || [[p.written, 0]]; // jeden list čtečkou, druhý Claudem
     const out = [];
     for (let i = 0; i < Math.max(a.length, b.length); i++) {
       const p = Object.assign({}, a[i] || b[i]), q = b[i];
       if (a[i] && q && (q.written || '').trim()) {
         p.sheets = [a[i], q];
         if (!(p.written || '').trim()) Object.assign(p, { written: q.written, texts: q.texts, confidence_value: q.confidence_value, alternatives: q.alternatives, ocr: q.ocr, confidence: q.confidence, unsure: q.unsure, trusted: q.trusted, missing: false });
-        else if (p.unsure && !q.unsure) Object.assign(p, { written: q.written, texts: q.texts, confidence_value: q.confidence_value, alternatives: q.alternatives, confidence: q.confidence, unsure: false, also: [p.written], alsoTexts: p.texts }); // jisté čtení na druhém listu má přednost
-        else Object.assign(p, { also: [q.written], alsoTexts: q.texts });
+        else if (p.unsure && !q.unsure) Object.assign(p, { written: q.written, texts: q.texts, confidence_value: q.confidence_value, alternatives: q.alternatives, confidence: q.confidence, unsure: false, also: [p.written], alsoTexts: q.texts && texts(p) }); // jisté čtení na druhém listu má přednost
+        else Object.assign(p, { also: [q.written], alsoTexts: p.texts && texts(q) });
         p.ocr = p.ocr || q.ocr;
       }
       out.push(p);

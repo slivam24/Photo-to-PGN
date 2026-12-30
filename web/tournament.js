@@ -72,7 +72,10 @@
     return part.filter(Boolean).length / part.length;
   }
   // Změřeno na 8 partiářích: tatáž partie aspoň 0,60 (Sonnet), různé partie nejvýš 0,10
-  const SAME_GAME = 0.4;
+  // Vlastní čtečka čte hůř: na 148 srpnových listech mají různé partie nejvýš 0,26 (v druhé půlce i celé naráz 0,10), po srovnání listů 98 % pod 0,12
+  const LIMITS = { same: 0.4, late: 0.4, different: 0.2 }, READER_LIMITS = { same: 0.3, late: 0.2, different: 0.12 };
+  const limits = (a, b) => (a.concat(b).some(p => p.texts) ? READER_LIMITS : LIMITS);
+  const sameGame = (a, b) => agreement(a, b) >= limits(a, b).same;
 
   /* ---------- Pokračování na dalším listu ---------- */
 
@@ -147,16 +150,22 @@
     for (let again = true; again;) {
       again = false;
       reads.forEach((r, i) => reads.forEach((q, j) => {
-        if (i === j || out[i] != null || r.next || q.next || q.game === -1 || !(agreement(r.plies, q.plies) >= SAME_GAME)) return;
+        if (i === j || out[i] != null || r.next || q.next || q.game === -1 || !sameGame(r.plies, q.plies)) return;
         if (out[j] != null) { again = put(i, out[j]) || again; return; }
         const g = pick(scores[i].map(([w, b], k) => [Math.max(w, scores[j][k][0]), Math.max(b, scores[j][k][1])])); // z každého listu čitelnější jméno
         if (put(i, g)) { put(j, g); again = true; }
       }));
     }
+    // Čtečka jména nečte: stačí vybrat partii u jednoho partiáře, druhý ze stejné fotky jde s ním
+    reads.forEach((r, i) => {
+      if (out[i] != null || r.next || r.headers.white || r.headers.black) return;
+      const j = reads.findIndex((q, k) => k !== i && q.photo === r.photo && !q.next && out[k] != null && out[k] >= 0);
+      if (j >= 0 && !different(r.plies, reads[j].plies)) put(i, out[j]);
+    });
     return placeNexts(reads, out, r => pick(scores[reads.indexOf(r)]));
   }
 
-  const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < 0.2; };
+  const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < limits(a, b).different; };
 
   /**
    * Bez rozlosování: partiáře téže partie k sobě, ostatní dostanou novou partii (čísla od next). reads jako u assign, navíc photo.
@@ -167,7 +176,7 @@
     reads.forEach((r, i) => {
       if (out[i] != null || r.next) return;
       const free = j => !reads[j].next && out[j] != null && out[j] >= 0 && out.filter((x, k) => x === out[j] && !reads[k].next).length < SHEETS_PER_GAME;
-      let j = reads.findIndex((q, k) => free(k) && agreement(r.plies, q.plies) >= SAME_GAME && agreement(r.plies, q.plies, true) >= SAME_GAME);
+      let j = reads.findIndex((q, k) => free(k) && sameGame(r.plies, q.plies) && agreement(r.plies, q.plies, true) >= limits(r.plies, q.plies).late);
       if (j < 0) j = reads.findIndex((q, k) => free(k) && q.photo === r.photo && !different(r.plies, q.plies));
       out[i] = j < 0 ? next++ : out[j];
     });

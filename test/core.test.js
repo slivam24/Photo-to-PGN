@@ -274,6 +274,25 @@ test('čtečka: rozhodnou i další možná čtení a vymyšlené tahy za koncem
   assert.ok(Math.abs(Math.exp(texts(out, 0)[0][1]) - decode(out, 0)[1]) < 0.01);
 });
 
+test('turnaj z vlastní čtečky: listy se spojí i při horším čtení a druhý list z fotky jde s prvním', () => {
+  const T = require('../web/tournament.js');
+  const files = 'abcdefgh', mix = (i, n) => Math.floor(Math.abs(Math.sin(i * 12.9 + n * 78.2)) * 43758) % 64, game = (n, wrong, texts) => ({ headers: {}, game: null, plies: Array.from({ length: 40 }, (_, i) => {
+    const k = mix(i, n), written = 'J' + files[(k + (i % 5 < wrong ? 3 : 0)) % 8] + ((k >> 3) + 1);
+    return { move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written, texts: texts && [[written, -0.1]] };
+  }) });
+  const at = (r, photo, g) => Object.assign(r, { photo, game: g == null ? null : g });
+  // b má stejně jen asi třetinu tahů: pod prahem Clauda, nad prahem čtečky
+  const a = game(1, 0, true), b = game(1, 3, true), c = game(5, 0, true);
+  b.plies[3].written = b.plies[4].written = b.plies[33].written = b.plies[34].written = 'Jh8';
+  assert.deepEqual(T.group([at(a, 1), at(b, 2), at(c, 3)], 0), [0, 0, 1]);
+  const plain = r => Object.assign({}, r, { plies: r.plies.map(p => Object.assign({}, p, { texts: undefined })) });
+  assert.deepEqual(T.group([plain(a), plain(b), plain(c)], 0), [0, 1, 2]);
+  // bez jmen: vybraná partie platí i pro druhý list z téže fotky, jiná partie na fotce zůstane na uživateli
+  const games = [{ white: 'A, B', black: 'C, D' }, { white: 'E, F', black: 'G, H' }];
+  assert.deepEqual(T.assign(games, [at(a, 1, 1), at(b, 1)]), [1, 1]);
+  assert.deepEqual(T.assign(games, [at(a, 1, 1), at(c, 1)]), [1, null]);
+});
+
 test('druhá kontrola: na papíře je jiný tah, který jde zahrát i se zbytkem partie', () => {
   const plies = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'].map((san, i) => ({ san, written: ['e4', 'e5', 'Jf3', 'Jc6', 'Sb5', 'Jf6'][i], also: i === 5 ? ['Jh6'] : [] }));
   assert.deepEqual(S.secondLook(plies, {}, { Chess, lang: 'czech' }), { 4: { paper: 'Bb5' } });
