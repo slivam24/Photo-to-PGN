@@ -80,6 +80,15 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .ways input { margin: 3px 0 0; accent-color: var(--accent); }
 .ways b { display: block; font-size: 16px; color: var(--fg); }
 details summary { cursor: pointer; }
+.crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
+.crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+/* Široký displej: šachovnice a tahy (scoresheet-review.js) | fotky; šířka přes celé okno, ne jen přes sloupec stránky */
+@media (min-width: 1280px) {
+  main { grid-template-columns: minmax(0, 1fr); }
+  .result { width: min(1800px, 100vw - 48px); justify-self: center; grid-template-columns: minmax(814px, 1.5fr) minmax(0, 1fr); }
+  .crops canvas { aspect-ratio: 10 / 3; object-fit: contain; background: var(--bg); } /* stejná výška u všech tahů */
+  .crops[hidden]:not(:empty) { display: grid !important; visibility: hidden; } /* tah bez výřezu: místo zůstane, ať fotka neposkočí */
+}
 details.photos-card summary { cursor: pointer; font-weight: 600; }
 footer { color: var(--muted); font-size: 12px; }
 </style>
@@ -175,6 +184,7 @@ footer { color: var(--muted); font-size: 12px; }
     </section>
     <details class="card photos-card" id="photosCard" open>
       <summary id="photosSummary">Fotka pro porovnání</summary>
+      <div class="crops" id="crops" hidden></div>
       <div class="zoom" role="group" aria-label="Zvětšení fotky">Zvětšení:
         <button type="button" aria-pressed="true">1×</button><button type="button" aria-pressed="false">2×</button><button type="button" aria-pressed="false">3×</button><button type="button" aria-pressed="false">4×</button><button type="button" aria-pressed="false">5×</button>
       </div>
@@ -294,11 +304,20 @@ footer { color: var(--muted); font-size: 12px; }
   const run = ScoresheetCompute.create(), waitPgn = on => ['pgnCard', 'feedbackBox'].forEach(id => { $(id).inert = on; });
   const review = ScoresheetReview.create($('review'), { run, sheet: $('photosCard'), onPeek: () => { const z = document.querySelectorAll('.zoom button'); if (z[0].getAttribute('aria-pressed') === 'true') z[1].click(); else showCell(shownCell); }, czech: true, onEdit: () => { unsaved = true; waitPgn(true); }, onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
+  let grids = []; // fotky s nalezenou tabulkou: { img, grid, plies (políčko na listu ke každému půltahu) }
   let shownCell = null, unsaved = false; // unsaved: přečtená partie, kterou si uživatel ještě neodnesl
   addEventListener('beforeunload', e => { if (controller || unsaved) e.preventDefault(); });
   function showCell(p) {
     shownCell = p;
     const card = $('photosCard'), photos = $('photos');
+    // bez polohy políček z Googlu: výřezy tahu podle tabulky nalezené na fotce, jako na stránce turnaje
+    const crops = grids.flatMap(({ img, grid, plies }, k) => {
+      const q = p && plies[p.from], c = grid && q && q.at != null && SheetGrid.crop(img, grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w'), d = document.createElement('div');
+      d.append((k ? 'Partiář soupeře' : 'Partiář'), c || '');
+      return c ? [d] : [];
+    });
+    $('crops').hidden = !crops.length;
+    if (crops.length) $('crops').replaceChildren(...crops);
     $('photos').querySelectorAll('.shot').forEach((shot, k) => {
       const mark = shot.querySelector('.mark'), s = sheets[k];
       const b = p && s && s.lay.cellBox ? s.lay.cellBox(p.move_number, p.color) : null;
@@ -494,7 +513,7 @@ footer { color: var(--muted); font-size: 12px; }
     // každý partiář může být v jiné notaci, dál se počítá s českými písmeny
     const asCzech = list => list.map(x => Scoresheet.asCzech(x.plies, { Chess, lang: $('notation').value }));
     const merge = ([a, b]) => (b ? run('mergeSheets', a.plies, b.plies, 'czech') : a.plies);
-    const box = $('photos'); box.textContent = '';
+    const box = $('photos'); box.textContent = ''; grids = []; $('crops').replaceChildren();
     for (const k of sheets.keys()) {
       const cv = await uprightPhoto(k), shot = document.createElement('div');
       shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
@@ -504,11 +523,20 @@ footer { color: var(--muted); font-size: 12px; }
     }
     const second = joint && joint.second && asCzech(joint.second), main = joint ? reads : asCzech(reads);
     readLang = main[0].lang; allCzech = main.every(x => x.lang === 'czech' || x.lang === 'slovak');
+    if (!google && sheets.length === main.length && !sheets.some(s => s.lay.cellBox)) {
+      main.forEach(x => x.plies.forEach((p, i) => { p.at = i; }));
+      const rows = main.length > 1 ? await run('alignSheets', main[0].plies, main[1].plies, 'czech') : [main[0].plies], imgs = [...box.querySelectorAll('img')];
+      await Promise.all(imgs.map(i => i.decode().catch(() => {})));
+      grids = imgs.map((img, k) => ({ img, grid: img.naturalWidth ? SheetGrid.detect(img) : null, plies: rows[k] }));
+    }
     await review.load({ headers, notation: 'czech', plies: await merge(main),
       second: second && { plies: await merge(second), notation: 'czech' },
       notes: [second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', Scoresheet.notationNote((second || (joint ? [] : main)).map(x => x.lang))].filter(Boolean).join(' ') });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
+    // vedle šachovnice je místo na přiblížený tah
+    const zoom = document.querySelectorAll('.zoom button');
+    if (sheets.some(s => s.lay.cellBox) && matchMedia('(min-width: 1280px)').matches && zoom[0].getAttribute('aria-pressed') === 'true') zoom[1].click();
     $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true; unsaved = true;
     updatePgn();
     const st = review.getStats();

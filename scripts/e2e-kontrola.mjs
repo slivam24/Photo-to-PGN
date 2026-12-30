@@ -59,18 +59,34 @@ check(flagged >= 2, 'nejisté tahy zvýrazněné (' + flagged + ')');
 await page.screenshot({ path: join(outDir, 'web-vysledek.png'), fullPage: true });
 
 // Oprava tahu ručně: u 11... vybrat Jfd7 místo Jbd7
+// Klik do 300 ms po překreslení se zahazuje: počkat, až motor i přepočet na pozadí skončí a stránku už nic samo nepřekreslí
+const calm = async () => {
+  await page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+  await page.waitForTimeout(350);
+};
+await calm();
 await page.click('.ss-mv[aria-label^="11. černý"]');
-await page.waitForTimeout(350); // klik hned po překreslení se zahazuje
+await calm();
 // tah je buď mezi návrhy (tlačítka), nebo v nabídce Jiný tah
 if (await page.$('.ss-detail select option[value="Nfd7"]')) await page.selectOption('.ss-detail select', 'Nfd7');
 else await page.click('.ss-detail .ss-opt:has-text("fd7")');
-await page.waitForSelector('.ss-wait', { state: 'detached' });
+await calm();
 pgn = await page.inputValue('#pgnOut');
 check(pgn.includes('Nfd7'), 'ruční oprava se promítne do PGN');
 check(await guarded(), 'po opravě stažené partie zase varuje');
 
+// Široký displej: šachovnice vedle tahů, při potvrzování se nic neposune a vybraný tah je v seznamu vidět
+await page.setViewportSize({ width: 1400, height: 800 });
+const places = () => page.evaluate(() => { const [d, ...r] = ['.ss-detail', '.ss-board', '.ss-acts', '.ss-opts select', '.ss-moves', '.ss-mv.cur'].map(q => document.querySelector(q).getBoundingClientRect()), m = r[3], c = r.pop();
+  return { at: r.map(x => [x.left - d.left, x.top - d.top, x.width, x.height].map(Math.round).join()).join(' '), ok: m.left >= d.right && c.top >= m.top && c.bottom <= m.bottom && document.documentElement.scrollWidth <= innerWidth }; });
+const spots = [];
+for (const move of ['1. bílý', '7. bílý', '16. černý', '2. černý']) { await page.click('.ss-mv[aria-label^="' + move + '"]'); await calm(); spots.push(await places()); }
+check(spots.every(x => x.ok && x.at === spots[0].at), 'tři sloupce: všechno drží na místě: ' + [...new Set(spots.map(x => x.at))].join(' | '));
+check(await page.locator('.ss-board [data-file]').count() === 8 && await page.locator('.ss-board [data-rank]').count() === 8, 'souřadnice na šachovnici');
+await page.setViewportSize({ width: 1200, height: 900 });
+
 // Klik do stojící stránky: než se provede, stránka se překreslí na jiný tah, a nesmí zapsat nic
-await page.waitForTimeout(3000); // motor dopočítá
+await calm();
 const now = () => page.textContent('.ss-detail h4');
 const at = await page.locator('.ss-mv[aria-label^="5. bílý"]').boundingBox();
 await page.evaluate(() => setTimeout(() => { const t = performance.now(); while (performance.now() - t < 900); document.querySelector('.ss-mv[aria-label^="9. bílý"]').click(); }, 50));
@@ -162,6 +178,7 @@ check(!overflow, 'na telefonu nic nepřetéká do strany');
 // Chyba při přípravě fotky: hlášku je vidět a tlačítko jde zmáčknout znovu
 await page.goto(`http://localhost:${port}/index.html`);
 await page.setInputFiles('#fileInput', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 300; c.height = 400; return c.toDataURL().split(',')[1]; }), 'base64') });
+await page.waitForSelector('#sharedBtn:not([disabled])', { state: 'attached' });
 await page.evaluate(() => document.getElementById('sharedBtn').click()); // otevře jen okno na podpisy, čte se až po jeho potvrzení
 await page.waitForSelector('#okBtn:not([disabled])');
 await page.evaluate(() => { HTMLCanvasElement.prototype.toBlob = () => { throw new Error('zkouška'); }; HTMLCanvasElement.prototype.toDataURL = HTMLCanvasElement.prototype.toBlob; });
