@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Partiář do PGN</title>
-<meta name="description" content="Přepis šachového partiáře z fotky do PGN: rozpoznání textu Google Cloud Vision a kontrola tahů podle pravidel.">
+<meta name="description" content="Přepis šachového partiáře z fotky do PGN: čtení přímo v prohlížeči a kontrola tahů podle pravidel.">
 <style>
 :root {
   --bg: #f3f5f2; --surface: #ffffff; --fg: #1d2420; --muted: #5d6a62; --line: #d5ddd7;
@@ -65,9 +65,8 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
 .shot { position: relative; width: calc(var(--zoom, 1) * 100%); }
 .shot img { display: block; cursor: pointer; }
-.shot .mark, .row-crop .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
-.row-crop { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #fff; margin: 0 0 8px; }
-.row-crop img { position: absolute; max-width: none; }
+.shot .mark { position: absolute; background: rgba(255, 230, 0, .45); mix-blend-mode: multiply; border-radius: 3px; pointer-events: none; }
+.row-crop { width: 100%; display: block; border: 1px solid var(--line); border-radius: 6px; margin: 0 0 8px; }
 @media (max-width: 899px) { :root:has(.ss-sheet.open) .row-crop { display: none; } } /* celá fotka je vysunutá nahoře */
 @media (min-width: 900px) {
   .row-crop { display: none; } /* fotka je vidět vedle kontroly tahů */
@@ -97,30 +96,26 @@ footer { color: var(--muted); font-size: 12px; }
 <main>
   <header>
     <h1>Partiář do PGN</h1>
-    <p>Vyfoť zapsaný partiář. Google Vision nebo Claude ho přečte, aplikace ověří každý tah podle pravidel. Co nejde přečíst, doplníš ručně. Pořádáš turnaj? <a href="turnaj.html" style="color:var(--accent)">Hromadné zadání partiářů</a></p>
+    <p>Vyfoť zapsaný partiář. Aplikace ho přečte sama nebo přes Clauda a ověří každý tah podle pravidel. Co nejde přečíst, doplníš ručně. Pořádáš turnaj? <a href="turnaj.html" style="color:var(--accent)">Hromadné zadání partiářů</a></p>
   </header>
 
   <section class="card" aria-labelledby="hWay">
     <h2 id="hWay">Čím partiář přečíst</h2>
     <div class="ways" role="radiogroup" aria-labelledby="hWay">
-      <label><input type="radio" name="way" autocomplete="off" value="vision" checked><span><b>Google Vision</b>Zdarma. U hůř čitelného písma opravíš víc tahů ručně.</span></label>
+      <label><input type="radio" name="way" autocomplete="off" value="own" checked><span><b>Vlastní čtečka</b>Zdarma a bez odesílání fotky. U hůř čitelného písma opravíš víc tahů ručně.</span></label>
       <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější, oprav bývá mnohem méně. Bez vlastního klíče platí čtení autor aplikace.</span></label>
     </div>
-    <p class="note" id="visionInfo">Bez vlastního klíče přečte fotku aplikace přes server autora (Google Apps Script), který ji neukládá, nejvýš 100 fotek denně pro všechny dohromady.</p>
+    <p class="note" id="ownInfo">Čte se přímo v tvém prohlížeči, fotka zařízení neopustí a počet fotek není omezený. Poprvé se stáhne asi 14 MB, jeden list pak trvá zhruba 10 až 20 sekund. Jména a hlavičku partie doplníš ručně. Čtečka je učená na české notaci, anglickou čte špatně.</p>
     <p class="note" id="claudeInfo" hidden>Jeden partiář stojí autora asi 0,75 Kč, oba partiáře partie asi 1,20 Kč. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat. Nejdřív na fotce schováš podpisy. Upravená fotka pak jde přes server autora (Google Apps Script), který ji neukládá, do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <p class="note" id="claudeOwn" hidden>Čte se tvým klíčem a platíš ty. Nejdřív na fotce schováš podpisy, upravená fotka pak jde z prohlížeče přímo do Claude API firmy Anthropic; ta ji zpracuje podle svých podmínek.</p>
     <details id="keyBox">
-      <summary>Vlastní klíče (nepovinné)</summary>
+      <summary>Vlastní klíč ke Claude (nepovinný)</summary>
       <div class="card" style="border:0;padding:8px 0 0">
-        <label class="field">Google Cloud Vision (začíná AIza)
-          <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="AIza…">
-        </label>
-        <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu, omez proto klíč v Google Cloud na tuto adresu)</label>
         <label class="field">Claude API (začíná sk-ant)
           <input type="password" id="claudeKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
         </label>
         <label class="check"><input type="checkbox" id="rememberClaude"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
-        <p class="note">Aplikace čte i bez nich. S vlastním klíčem jde fotka z prohlížeče přímo ke Googlu nebo do Claude API, denní limit aplikace se tě netýká a čtení platíš ty: u Googlu je prvních 1000 fotek měsíčně zdarma, u Claude stojí jeden partiář odhadem 0,03 USD a oba partiáře partie 0,05 USD bez daně. Klíč ke Claude získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Klíče zůstávají jen v tvém prohlížeči.</p>
+        <p class="note">Aplikace čte i bez něj. S vlastním klíčem jde fotka z prohlížeče přímo do Claude API, denní limit aplikace se tě netýká a čtení platíš ty: jeden partiář stojí odhadem 0,03 USD a oba partiáře partie 0,05 USD bez daně. Klíč ke Claude získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. Klíč zůstává jen v tvém prohlížeči.</p>
       </div>
     </details>
   </section>
@@ -134,7 +129,7 @@ footer { color: var(--muted); font-size: 12px; }
       <input type="file" id="fileInput" accept="image/*" hidden>
     </div>
     <div class="thumbs" id="thumbs"></div>
-    <p class="note">Celý list rovně shora, ostře a bez stínu. Čísla tahů a nadpisy Bílý/Černý musí být na fotce vidět, podle nich se pozná tabulka.</p>
+    <p class="note">Celý list rovně shora, ostře a bez stínu. Celá tabulka tahů musí být na fotce vidět, podle jejích linek se poznají řádky.</p>
     <p class="note" id="secondNote" hidden>Máš i partiář soupeře? Přidej ho jako druhou fotku, nebo vyfoť oba listy vedle sebe na jednu. Obě čtení se porovnají a tahů k opravě bude méně.</p>
     <label class="field">Notace na partiáři (jiná se většinou pozná sama)
       <select id="notation">
@@ -175,7 +170,7 @@ footer { color: var(--muted); font-size: 12px; }
       <details id="claudeBox" hidden>
         <summary>Dočíst nejasné tahy Claudem (vlastní klíč, platí se)</summary>
         <div class="card" style="border:0;padding:8px 0 0">
-          <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Čte se tvým klíčem ke Claude z oddílu Vlastní klíče nahoře na stránce.</p>
+          <p class="note">Claudovi se pošlou jen výřezy řádků, u kterých se čtení zastavilo, a dosud přečtené tahy. Čte se tvým klíčem ke Claude z oddílu Vlastní klíč nahoře na stránce.</p>
           <div class="row"><button class="btn primary" type="button" id="claudeBtn">Dočíst Claudem</button></div>
           <p class="status" id="claudeStatus" role="status"></p>
         </div>
@@ -205,8 +200,8 @@ footer { color: var(--muted); font-size: 12px; }
     <p class="status" id="pgnStatus" role="status"></p>
     <div id="feedbackBox" hidden>
       <h3 style="margin:8px 0 0;font-size:15px">Pomoz vylepšit čtení partiářů</h3>
-      <p class="note">Po opravě tahů můžeš poslat, co aplikace přečetla v tabulce tahů (text a jeho polohu na listu, i podpis, pokud je v tabulce), jaké tahy to ve skutečnosti byly a výsledek. Z toho se dají aplikaci vyzkoušet zlepšení čtení. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace a použijí se jen k vylepšení rozpoznávání. Přečtený text a opravené tahy mohou být veřejně dostupné (nic z nich neprozradí, kdo je poslal), text s polohou na listu zůstane jen u autora.</p>
-      <label class="check"><input type="checkbox" id="feedbackConsent"> Souhlasím s odesláním přečtené tabulky tahů a opravené partie</label>
+      <p class="note">Po opravě tahů můžeš poslat, jaké tahy čtečka přečetla, jaké to ve skutečnosti byly a výsledek. Podle toho se dá čtení zlepšit. Neodesílá se fotka, jména hráčů, hlavička partie ani nic o tobě. Data se uloží do tabulky autora aplikace a použijí se jen k vylepšení rozpoznávání. Přečtené a opravené tahy mohou být veřejně dostupné, nic z nich neprozradí, kdo je poslal.</p>
+      <label class="check"><input type="checkbox" id="feedbackConsent"> Souhlasím s odesláním přečtených tahů a opravené partie</label>
       <div class="row"><button class="btn" type="button" id="feedbackBtn" disabled>Odeslat opravy</button></div>
       <p class="status" id="feedbackStatus" role="status"></p>
     </div>
@@ -221,14 +216,12 @@ footer { color: var(--muted); font-size: 12px; }
     </div>
   </section>
 
-  <footer>Photo-to-PGN · rozpoznání textu Google Cloud Vision a Claude, kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
+  <footer>Photo-to-PGN · čtení vlastní čtečkou (<a href="ctecka/HCS-citace.txt">učená i na sadě HCS</a>) a Claudem, kontrola tahů knihovnou chess.js a motorem <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2">Stockfish</a> · GNU GPL 3</footer>
 </main>
 
 <script src="chess.js"></script>
 <script src="scoresheet-core.js"></script>
-<script src="ocr-layout.js"></script>
 <script src="transcript.js"></script>
-<script src="vision-ocr.js"></script>
 <script src="engine.js"></script>
 <script src="compute.js"></script>
 <script src="scoresheet-review.js"></script>
@@ -239,12 +232,11 @@ footer { color: var(--muted); font-size: 12px; }
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const KEY = 'photo-to-pgn-google-key';
-  let photos = [], controller = null, lay = null, sheets = []; // photos[1]: partiář soupeře téže partie
-
+  let photos = [], controller = null, sheets = []; // photos[1]: partiář soupeře téže partie
 
   const CLAUDE_KEY = 'photo-to-pgn-key'; // stejný jako na stránce turnaje
-  const KEYS = [[KEY, 'apiKey', 'rememberKey'], [CLAUDE_KEY, 'claudeKey', 'rememberClaude']];
+  try { localStorage.removeItem('photo-to-pgn-google-key'); } catch (e) {} // dřívější klíč ke Google Vision už k ničemu není
+  const KEYS = [[CLAUDE_KEY, 'claudeKey', 'rememberClaude']];
   function saveKeys() {
     try { for (const [name, field, keep] of KEYS) if ($(keep).checked && $(field).value.trim()) localStorage.setItem(name, $(field).value.trim()); else localStorage.removeItem(name); } catch (e) {}
   }
@@ -258,7 +250,7 @@ footer { color: var(--muted); font-size: 12px; }
   const WAY = 'photo-to-pgn-way', ways = [...document.querySelectorAll('input[name=way]')];
   function showWay() {
     const claude = ways[1].checked;
-    $('visionInfo').hidden = $('readBtn').hidden = claude;
+    $('ownInfo').hidden = $('readBtn').hidden = claude;
     $('sharedBtn').hidden = !claude;
     $('claudeInfo').hidden = !claude || !!ownClaude(); $('claudeOwn').hidden = !claude || !ownClaude();
   }
@@ -293,7 +285,7 @@ footer { color: var(--muted); font-size: 12px; }
   }
   async function setFile(f) {
     if (!f) return;
-    try { const p = await VisionOcr.prepareImage(f); if (photos.length < 2) photos.push(p); status(''); } catch (e) { status(e.message, 'err'); }
+    try { const p = await ScoresheetReader.prepareFile(f); if (photos.length < 2) photos.push(p); status(''); } catch (e) { status(e.message, 'err'); }
     renderThumb();
   }
   $('takePhoto').onclick = () => $('cameraInput').click();
@@ -304,29 +296,37 @@ footer { color: var(--muted); font-size: 12px; }
   const run = ScoresheetCompute.create(), waitPgn = on => ['pgnCard', 'feedbackBox'].forEach(id => { $(id).inert = on; });
   const review = ScoresheetReview.create($('review'), { run, sheet: $('photosCard'), onPeek: () => { const z = document.querySelectorAll('.zoom button'); if (z[0].getAttribute('aria-pressed') === 'true') z[1].click(); else showCell(shownCell); }, czech: true, onEdit: () => { unsaved = true; waitPgn(true); }, onChange: updatePgn, onSelect: showCell, engine: ChessEngine });
   // Na fotkách (narovnaných) orámovat políčko půltahu, který se právě kontroluje
-  let grids = []; // fotky s nalezenou tabulkou: { img, grid, plies (políčko na listu ke každému půltahu) }
+  let grids = []; // ke každé fotce { img, grid (tabulka nebo null), plies (políčko na listu ke každému půltahu) }
+  const cellOf = ({ grid, plies }, i) => { const q = grid && plies[i]; return q && q.at != null ? SheetGrid.cell(grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w') : null; };
+  // Obdélník políčka (row = celého řádku) v bodech fotky
+  function boxOf(entry, i, row) {
+    const c = cellOf(entry, i), s = entry.grid && entry.grid.scale;
+    if (!c) return null;
+    const from = row ? 0 : c.from, to = row ? c.width : c.to, y = c.y + Math.tan(c.angle) * ((from + to - c.width) / 2), half = c.height * 0.6 + Math.abs(Math.tan(c.angle)) * (to - from) / 2;
+    return { x0: (c.x - c.width / 2 + from) * s, x1: (c.x - c.width / 2 + to) * s, y0: (y - half) * s, y1: (y + half) * s };
+  }
+  const cropOf = ({ img, grid, plies }, i) => { const q = grid && plies[i]; return q && q.at != null ? SheetGrid.crop(img, grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w') : null; };
   let shownCell = null, unsaved = false; // unsaved: přečtená partie, kterou si uživatel ještě neodnesl
   addEventListener('beforeunload', e => { if (controller || unsaved) e.preventDefault(); });
   function showCell(p) {
     shownCell = p;
     const card = $('photosCard'), photos = $('photos');
-    // bez polohy políček z Googlu: výřezy tahu podle tabulky nalezené na fotce, jako na stránce turnaje
-    const crops = grids.flatMap(({ img, grid, plies }, k) => {
-      const q = p && plies[p.from], c = grid && q && q.at != null && SheetGrid.crop(img, grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w'), d = document.createElement('div');
+    const crops = grids.flatMap((entry, k) => {
+      const c = p && cropOf(entry, p.from), d = document.createElement('div');
       d.append((k ? 'Partiář soupeře' : 'Partiář'), c || '');
       return c ? [d] : [];
     });
     $('crops').hidden = !crops.length;
     if (crops.length) $('crops').replaceChildren(...crops);
     $('photos').querySelectorAll('.shot').forEach((shot, k) => {
-      const mark = shot.querySelector('.mark'), s = sheets[k];
-      const b = p && s && s.lay.cellBox ? s.lay.cellBox(p.move_number, p.color) : null;
+      const mark = shot.querySelector('.mark'), b = p && grids[k] ? boxOf(grids[k], p.from) : null;
       mark.hidden = !b;
       if (!b) return;
       const W = +shot.dataset.w, H = +shot.dataset.h;
       Object.assign(mark.style, { left: 100 * b.x0 / W + '%', top: 100 * b.y0 / H + '%', width: 100 * (b.x1 - b.x0) / W + '%', height: 100 * (b.y1 - b.y0) / H + '%' });
-      // posunout jen uvnitř panelu s fotkami (na širokém displeji má vlastní posuvník), stránku nechat být
-      if (k === 0 && card.scrollHeight > card.clientHeight + 4) {
+      // zvětšená fotka: posunout jen uvnitř panelu s fotkami, stránku nechat být; nezvětšená stojí, tah ukazuje výřez nad ní
+      const zoomed = document.querySelector('.zoom button').getAttribute('aria-pressed') === 'false';
+      if (zoomed && k === 0 && card.scrollHeight > card.clientHeight + 4) {
         const y = shot.offsetTop + shot.offsetHeight * b.y0 / H;
         if (y < card.scrollTop + 40 || y > card.scrollTop + card.clientHeight - 80) card.scrollTop = y - card.clientHeight / 3;
       }
@@ -339,18 +339,10 @@ footer { color: var(--muted); font-size: 12px; }
     // Na úzkém displeji je fotka až pod kontrolou tahů: výřez řádku (s řádkem nad a pod) přímo nad šachovnicí.
     // Volá se před překreslením kontroly, proto až po něm.
     setTimeout(() => {
-      const d = document.querySelector('#review .ss-detail'), shot = $('photos').querySelector('.shot'), s = sheets[0];
-      const r = d && shot && p && s && s.lay.rowBox ? s.lay.rowBox(p.move_number) : null, c = r && s.lay.cellBox(p.move_number, p.color);
+      const d = document.querySelector('#review .ss-detail'), c = d && p && grids[0] && cropOf(grids[0], p.from);
       if (!c) return;
-      const W = +shot.dataset.w, H = +shot.dataset.h, pad = (r.y1 - r.y0) * 0.7;
-      const x0 = Math.max(0, r.x0), x1 = Math.min(W, r.x1), y0 = Math.max(0, r.y0 - pad), y1 = Math.min(H, r.y1 + pad), w = x1 - x0, h = y1 - y0;
-      const pct = (v, of) => 100 * v / of + '%';
-      const crop = document.createElement('div'); crop.className = 'row-crop'; crop.style.aspectRatio = w + ' / ' + h;
-      const img = document.createElement('img'); img.src = shot.querySelector('img').src; img.alt = 'Řádek tahu na fotce';
-      Object.assign(img.style, { width: pct(W, w), left: pct(-x0, w), top: pct(-y0, h) });
-      const mark = document.createElement('div'); mark.className = 'mark';
-      Object.assign(mark.style, { left: pct(c.x0 - x0, w), top: pct(c.y0 - y0, h), width: pct(c.x1 - c.x0, w), height: pct(c.y1 - c.y0, h) });
-      crop.append(img, mark); d.querySelectorAll('.row-crop').forEach(x => x.remove()); d.querySelector('h4').after(crop);
+      c.className = 'row-crop'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Řádek tahu na fotce');
+      d.querySelectorAll('.row-crop').forEach(x => x.remove()); d.querySelector('h4').after(c);
     });
   }
   // Zvětšení fotky 1×–5× (fotka se posouvá uvnitř panelu, vybrané políčko zůstane v záběru)
@@ -363,47 +355,56 @@ footer { color: var(--muted); font-size: 12px; }
   });
   // Klepnutí do fotky vybere půltah v políčku, kam se klepne (nebo nejbližší)
   $('photos').addEventListener('click', e => {
-    const shot = e.target.closest('.shot'), k = [...$('photos').querySelectorAll('.shot')].indexOf(shot), s = sheets[k];
-    if (!s || !s.lay.cellBox) return;
+    const shot = e.target.closest('.shot'), entry = grids[[...$('photos').querySelectorAll('.shot')].indexOf(shot)];
+    if (!entry) return;
     const r = shot.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * +shot.dataset.w, y = (e.clientY - r.top) / r.height * +shot.dataset.h;
     let best = null;
-    s.lay.columns.forEach(c => { for (let n = c.from; n <= c.to; n++) ['w', 'b'].forEach(color => {
-      // políčka se kvůli přetékajícímu písmu překrývají: rozhoduje vzdálenost od středu (v poměru k velikosti políčka)
-      const b = s.lay.cellBox(n, color), d = Math.hypot((x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), (y - (b.y0 + b.y1) / 2) / (b.y1 - b.y0));
-      if (d < (best ? best.d : 1)) best = { d, n, color };
-    }); });
-    if (best) review.selectMove(best.n, best.color);
+    entry.plies.forEach((_, i) => {
+      // rozhoduje vzdálenost od středu (v poměru k velikosti políčka)
+      const b = boxOf(entry, i), d = b ? Math.hypot((x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), (y - (b.y0 + b.y1) / 2) / (b.y1 - b.y0)) : 1;
+      if (d < (best ? best.d : 1)) best = { d, i };
+    });
+    if (best) review.selectMove((best.i >> 1) + 1, best.i % 2 ? 'b' : 'w');
   });
   function updatePgn() { waitPgn(review.partial()); $('pgnStatus').textContent = ''; $('pgnOut').value = review.getPgn({ markUncertain: $('markUncertain').checked }); }
   $('markUncertain').addEventListener('change', updatePgn);
   $('czechView').addEventListener('change', e => review.setCzech(e.target.checked));
 
   $('readBtn').addEventListener('click', async () => {
-    const apiKey = $('apiKey').value.trim(); // bez vlastního klíče čte Apps Script s klíčem aplikace a denním limitem
-    saveKeys();
-    controller = new AbortController();
+    const { signal } = controller = new AbortController();
     $('readBtn').disabled = $('sharedBtn').disabled = true; $('cancelBtn').hidden = false;
-    status('Rozpoznávám text…', 'busy');
+    status('Připravuji čtečku…', 'busy');
     try {
-      const read = []; // předchozí výsledek zůstane použitelný, dokud se nepovede celé nové čtení
+      const reader = await import('./ctecka/ctecka.mjs').then(async m => { await m.load(); return m; }).catch(() => { throw new Error('Čtečku se nepodařilo načíst. Je zařízení připojené k internetu?'); });
+      const reads = [], found = []; // předchozí výsledek zůstane použitelný, dokud se nepovede celé nové čtení
+      let left = 0; // vynechaný list z jiné partie
       for (const [k, photo] of photos.entries()) {
-        if (photos.length > 1) status('Rozpoznávám text (' + (k ? 'partiář soupeře' : 'první partiář') + ')…', 'busy');
-        const response = await VisionOcr.annotate(photo.data, { apiKey, proxy: FEEDBACK_URL, signal: controller.signal });
-        // Na jediné fotce můžou být vedle sebe partiáře obou hráčů
-        for (const l of photos.length > 1 ? [OcrLayout.layout(response)] : OcrLayout.layoutSheets(response)) {
-          if (l.error) throw new Error((photos.length > 1 ? (k ? 'Partiář soupeře: ' : 'První partiář: ') : '') + l.error + ' Vyfoť celý list i s čísly tahů.');
-          const end = {};
-          const plies = Scoresheet.orderPlies(l.plies.map(p => Object.assign({}, p)), end);
-          plies.forEach(p => { if (p.missing) p.hint = l.hints.get(p.move_number + p.color); });
-          const h = l.headers || {};
-          h.result = l.result || (Scoresheet.normResult(h.result) !== '*' ? h.result : '') || end.result || '';
-          read.push({ lay: l, plies, h, preview: photo.preview }); // fotka zůstane k výsledku, i když ji uživatel pak odebere
+        const name = photos.length > 1 ? (k ? 'partiář soupeře' : 'první partiář') : 'partiář', stop = () => { if (signal.aborted) throw new Error('Čtení zrušeno.'); };
+        stop();
+        status('Hledám tabulku tahů (' + name + ')…', 'busy');
+        const img = new Image(); img.src = photo.preview; await img.decode();
+        const list = await reader.findSheets(SheetGrid, img, photos.length > 1); // na jediné fotce můžou být vedle sebe dva listy
+        if (!list.length) throw new Error('Na fotce není vidět celá tabulka tahů (' + name + '). ' + SheetGrid.ADVICE + ' Nebo ho nech přečíst Claudem.');
+        const got = [];
+        for (const [i, s] of list.entries()) {
+          const end = {}, plies = Scoresheet.orderPlies(await reader.readSheet(SheetGrid, s.canvas, s.grid, share => {
+            stop();
+            status('Čtu ' + (list.length > 1 ? (i + 1) + '. list' : name) + '… ' + Math.round(share * 100) + ' %', 'busy');
+          }), end);
+          plies.forEach((p, j) => { if (p.at == null) p.at = j ? plies[j - 1].at + 1 : 0; p.photo = found.length + i; }); // i prázdné políčko má na fotce místo
+          got.push({ plies, h: { result: end.result || '' } });
         }
+        const parts = got.length > 1 ? Scoresheet.photoSheets(got[0].plies, got[1].plies, list[0].grid.rows * list[0].grid.blocks.length * 2) : [got[0].plies];
+        if (parts.length < got.length && parts[0] !== got[0].plies) got[0].h = got[1].h; // výsledek je na pokračovacím listu
+        else if (parts.length < got.length) { left++; list.pop(); }
+        parts.forEach((plies, i) => reads.push({ plies, h: got[i].h }));
+        found.push(...list.map(s => ({ grid: s.grid, preview: s.canvas.toDataURL('image/jpeg', 0.9), photo: photo.preview })));
       }
-      sheets = read;
-      await showReading(sheets, true);
+      if (!reads.some(r => r.plies.length)) throw new Error('Čtečka na partiáři nenašla žádné tahy. Vyfoť ho zblízka a ostře, nebo ho nech přečíst Claudem.');
+      sheets = found;
+      await showReading(reads, true);
       const st = review.getStats();
-      status((sheets.length > photos.length ? 'Na fotce jsou partiáře obou hráčů, čtení se porovnala. ' : '') + (st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.'));
+      status((left ? 'Na druhém listu na fotce je nejspíš jiná partie, vynechal se. ' : reads.length > photos.length ? 'Na fotce jsou partiáře obou hráčů, čtení se porovnala. ' : '') + (st.stopped >= 0 ? 'Přečteno ' + st.done + ' půltahů automaticky. Oprav tah, u kterého se přepis zastavil, a pokračuje se dál.' : 'Přečteno všech ' + st.done + ' půltahů. Projdi tahy a potvrď je podle fotky.') + ' Jména doplň v hlavičce.');
     } catch (e) {
       status(e.message, 'err');
     } finally {
@@ -486,7 +487,7 @@ footer { color: var(--muted); font-size: 12px; }
         if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
         return { plies, h: t.headers };
       };
-      sheets = list.map(c => ({ lay: {}, preview: c.preview }));
+      sheets = list.map(c => ({ preview: c.preview, photo: c.preview }));
       await showReading(list.map(c => readOf(joint ? c.pair : c.text)), false, joint && { second: list[0].doubt ? list.map(c => readOf(c.text)) : null });
       $('tipCard').hidden = !!apiKey;
       status('Přečteno ' + review.getStats().done + ' půltahů' + (cost ? ', stálo tě to asi ' + cost.toFixed(2).replace('.', ',') + ' USD' : '') + '. Projdi tahy a potvrď je podle fotky.');
@@ -500,11 +501,10 @@ footer { color: var(--muted); font-size: 12px; }
   });
 
   // Zobrazí kontrolu tahů. reads: jedno nebo dvě čtení téže partie { plies, h }; fotky k porovnání jsou v sheets.
-  // google: čtení z Google Vision (jen k němu patří dočtení Claudem a odeslání oprav OCR)
+  // own: čtení vlastní čtečkou (jen k němu patří dočtení Claudem a odeslání oprav); půltahy mají at (políčko v tabulce) a photo (pořadí v sheets)
   // joint: společné čtení obou partiářů (figury píše česky); second = při nejistém čtení ještě každý partiář zvlášť
-  let readLang, allCzech; // notace první fotky, pro dočítání Claudem; allCzech: všechny listy psané česky nebo slovensky
-  async function showReading(reads, google, joint) {
-    lay = google ? sheets[0].lay : null; // dočítání Claudem pracuje s první fotkou
+  let readLang; // notace první fotky, pro dočítání Claudem
+  async function showReading(reads, own, joint) {
     // Hlavička z obou partiářů: co chybí nebo nedává smysl v prvním, vezme se ze druhého
     const pick = (k, ok) => (reads.map(s => s.h[k] || '').find(v => v && (!ok || ok(v))) || reads[0].h[k] || '');
     const longest = k => reads.map(s => s.h[k] || '').sort((p, q) => q.length - p.length)[0]; // jména: delší čtení bývá úplnější
@@ -515,33 +515,28 @@ footer { color: var(--muted); font-size: 12px; }
     const merge = ([a, b]) => (b ? run('mergeSheets', a.plies, b.plies, 'czech') : a.plies);
     const box = $('photos'); box.textContent = ''; grids = []; $('crops').replaceChildren();
     for (const k of sheets.keys()) {
-      const cv = await uprightPhoto(k), shot = document.createElement('div');
-      shot.className = 'shot'; shot.dataset.w = cv.width; shot.dataset.h = cv.height;
-      const img = document.createElement('img'); img.src = cv.toDataURL('image/jpeg', 0.85); img.alt = k ? 'Partiář soupeře' : 'Partiář';
+      const shot = document.createElement('div'), img = await loadPhoto(k);
+      shot.className = 'shot'; shot.dataset.w = img.naturalWidth; shot.dataset.h = img.naturalHeight; img.alt = k ? 'Partiář soupeře' : 'Partiář';
       const mark = document.createElement('div'); mark.className = 'mark'; mark.hidden = true;
       shot.append(img, mark); box.append(shot);
     }
     const second = joint && joint.second && asCzech(joint.second), main = joint ? reads : asCzech(reads);
-    readLang = main[0].lang; allCzech = main.every(x => x.lang === 'czech' || x.lang === 'slovak');
-    if (!google && sheets.length === main.length && !sheets.some(s => s.lay.cellBox)) {
-      main.forEach(x => x.plies.forEach((p, i) => { p.at = i; }));
-      const rows = main.length > 1 ? await run('alignSheets', main[0].plies, main[1].plies, 'czech') : [main[0].plies], imgs = [...box.querySelectorAll('img')];
-      await Promise.all(imgs.map(i => i.decode().catch(() => {})));
-      grids = imgs.map((img, k) => ({ img, grid: img.naturalWidth ? SheetGrid.detect(img) : null, plies: rows[k] }));
+    readLang = main[0].lang;
+    if (own || sheets.length === main.length) {
+      if (!own) main.forEach((x, k) => x.plies.forEach((p, i) => { p.at = i; p.photo = k; }));
+      const rows = main.length > 1 ? await run('alignSheets', main[0].plies, main[1].plies, 'czech') : [main[0].plies];
+      grids = [...box.querySelectorAll('img')].map((img, k) => ({ img, grid: sheets[k].grid || SheetGrid.detect(img), plies: (rows.find(r => r.some(q => q.photo === k)) || []).map(q => (q.photo === k ? q : null)) }));
     }
     await review.load({ headers, notation: 'czech', plies: await merge(main),
       second: second && { plies: await merge(second), notation: 'czech' },
       notes: [second ? 'partiáře se rozcházejí nebo jsou špatně čitelné. Projdi celou partii tah po tahu, i neoznačené tahy můžou být špatně.' : '', Scoresheet.notationNote((second || (joint ? [] : main)).map(x => x.lang))].filter(Boolean).join(' ') });
     $('photosSummary').textContent = sheets.length > 1 ? 'Fotky pro porovnání' : 'Fotka pro porovnání';
     $('photosCard').hidden = !sheets.length;
-    // vedle šachovnice je místo na přiblížený tah
-    const zoom = document.querySelectorAll('.zoom button');
-    if (sheets.some(s => s.lay.cellBox) && matchMedia('(min-width: 1280px)').matches && zoom[0].getAttribute('aria-pressed') === 'true') zoom[1].click();
     $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true; unsaved = true;
     updatePgn();
     const st = review.getStats();
-    $('claudeBox').hidden = !google || st.stopped < 0; $('claudeStatus').textContent = '';
-    $('feedbackBox').hidden = !google || !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
+    $('claudeBox').hidden = !own || st.stopped < 0; $('claudeStatus').textContent = '';
+    $('feedbackBox').hidden = !own || !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
     $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -563,15 +558,15 @@ footer { color: var(--muted); font-size: 12px; }
     }
     $('ownBtn').disabled = true; ownStatus('Skládám partii…');
     try {
-      // Fotky už přečtené Googlem zůstanou i s polohou políček, jinak se ukážou bez zvýraznění
-      if (!sheets.length || !photos.length || !photos.every(p => sheets.some(s => s.preview === p.preview))) sheets = photos.map(p => ({ lay: {}, preview: p.preview }));
+      // Fotky, na kterých už čtečka tabulku našla, zůstanou otočené a rozdělené
+      if (!sheets.length || !photos.length || !photos.every(p => sheets.some(s => s.photo === p.preview))) sheets = photos.map(p => ({ preview: p.preview, photo: p.preview }));
       await showReading(reads, false);
       ownStatus('Přepis načten: ' + review.getStats().done + ' půltahů. Projdi tahy a potvrď je podle fotky.');
     } catch (e) { ownStatus(e.message, true); }
     $('ownBtn').disabled = false;
   });
   /* ---------- Odeslání oprav se souhlasem (scripts/opravy-apps-script.gs) ---------- */
-  // Adresa Apps Scriptu: příjem oprav a čtení fotek pro návštěvníky bez vlastního klíče
+  // Adresa Apps Scriptu: příjem oprav a čtení přes Claude pro návštěvníky bez vlastního klíče
   const FEEDBACK_URL = 'https://script.google.com/macros/s/AKfycbx62wvtMXg1R143r_MIqUx_8c94KauGnjiZkBeUtWOhcEJydlVBHMtK9vNJHs1pKxHb/exec';
   let feedbackSent = false;
   function updateFeedbackBtn() { $('feedbackBtn').disabled = !$('feedbackConsent').checked || feedbackSent; }
@@ -581,7 +576,7 @@ footer { color: var(--muted); font-size: 12px; }
     if (!plies.some(p => p[0])) { $('feedbackStatus').textContent = 'Není co odeslat: žádný tah nebyl přečtený z fotky.'; return; }
     feedbackSent = true; updateFeedbackBtn();
     try {
-      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: 'czech', plies, result: review.getHeaders().result || '*', ocr: allCzech ? sheets.map(s => s.lay.tableWords()) : [] }) /* test z tabulky počítá s češtinou */ });
+      const res = await fetch(FEEDBACK_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ v: 2, lang: 'czech', plies, result: review.getHeaders().result || '*' }) });
       const answer = await res.text(); // 'ok', 'plno' (denní limit) nebo 'chyba'
       if (answer !== 'ok') {
         feedbackSent = false; updateFeedbackBtn();
@@ -599,34 +594,24 @@ footer { color: var(--muted); font-size: 12px; }
   function loadScript(src) {
     return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => bad(new Error('Knihovnu Claude API se nepodařilo načíst.')); document.head.append(s); });
   }
-  // Fotka otočená stejně jako narovnané souřadnice z OcrLayout (lay.quarter čtvrtotáček)
-  async function uprightPhoto(k) {
-    k = k || 0;
-    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Fotku se nepodařilo otevřít.')); i.src = sheets[k].preview; });
-    const W = img.naturalWidth, H = img.naturalHeight, q = sheets[k].lay.quarter || 0, cv = document.createElement('canvas');
-    const full = q % 2 ? H : W, crop = sheets[k].lay.crop || { x0: 0 }; // crop: jeden ze dvou listů na společné fotce
-    cv.width = (crop.x1 || full) - crop.x0; cv.height = q % 2 ? W : H;
-    const ctx = cv.getContext('2d');
-    ctx.translate(-crop.x0, 0);
-    if (q === 1) { ctx.translate(0, W); ctx.rotate(-Math.PI / 2); }
-    if (q === 2) { ctx.translate(W, H); ctx.rotate(Math.PI); }
-    if (q === 3) { ctx.translate(H, 0); ctx.rotate(Math.PI / 2); }
-    ctx.drawImage(img, 0, 0);
-    return cv;
+  async function loadPhoto(k) {
+    const img = new Image(); img.src = sheets[k].preview;
+    await img.decode().catch(() => { throw new Error('Fotku se nepodařilo otevřít.'); });
+    return img;
   }
   // Řádky from..from+count-1 pod sebou do jednoho obrázku
-  function cropRows(cv, from, count) {
+  function cropRows(from, count) {
     const boxes = [];
     for (let n = from; n < from + count; n++) {
-      const b = lay.rowBox(n);
-      if (b) boxes.push({ x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(cv.width, b.x1), y1: Math.min(cv.height, b.y1) });
+      const e = grids.find(g => boxOf(g, 2 * n - 2)), b = e && boxOf(e, 2 * n - 2, true), img = e && e.img;
+      if (b) boxes.push({ img, x0: Math.max(0, b.x0), y0: Math.max(0, b.y0), x1: Math.min(img.naturalWidth, b.x1), y1: Math.min(img.naturalHeight, b.y1) });
     }
     if (!boxes.length) return null;
     const w = Math.max(...boxes.map(b => b.x1 - b.x0)), h = boxes.reduce((a, b) => a + b.y1 - b.y0, 0);
     const out = document.createElement('canvas'); out.width = Math.round(w); out.height = Math.round(h);
     const ctx = out.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out.width, out.height);
     let y = 0;
-    boxes.forEach(b => { ctx.drawImage(cv, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, 0, y, b.x1 - b.x0, b.y1 - b.y0); y += b.y1 - b.y0; });
+    boxes.forEach(b => { ctx.drawImage(b.img, b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0, 0, y, b.x1 - b.x0, b.y1 - b.y0); y += b.y1 - b.y0; });
     return out.toDataURL('image/jpeg', 0.9).split(',')[1];
   }
   function claudeStatus(text, kind) {
@@ -638,19 +623,18 @@ footer { color: var(--muted); font-size: 12px; }
   $('claudeBtn').addEventListener('click', async () => {
     if (claudeCtl) { claudeCtl.abort(); return; }
     const apiKey = ownClaude();
-    if (!apiKey) { claudeStatus('Nejdřív vlož klíč ke Claude nahoře do Vlastních klíčů.', 'err'); $('keyBox').open = true; $('claudeKey').focus(); return; }
+    if (!apiKey) { claudeStatus('Nejdřív vlož klíč ke Claude nahoře do oddílu Vlastní klíč.', 'err'); $('keyBox').open = true; $('claudeKey').focus(); return; }
     saveKeys();
     claudeCtl = new AbortController(); $('claudeBtn').textContent = 'Zastavit';
     let cost = 0, calls = 0, next = 0;
     try {
       if (!window.AnthropicSDK) await loadScript('anthropic-sdk.js');
-      const cv = await uprightPhoto();
       for (;;) {
         const st = review.getStats(next);
         // Od prvního nejistého tahu (dřívější špatné čtení by zablokovalo další). Konec: vše přečteno, Claude neposunul čtení dál, nebo pojistka proti utrácení
         if (st.unsure < 0 || calls >= 40) break;
         const from = { move_number: Math.floor(st.unsure / 2) + 1, color: st.unsure % 2 ? 'b' : 'w' };
-        const image = cropRows(cv, from.move_number, 6);
+        const image = cropRows(from.move_number, 6);
         if (!image) break;
         claudeStatus('Claude čte od tahu ' + from.move_number + '… (zatím asi ' + cost.toFixed(2) + ' USD)', 'busy');
         const r = await ScoresheetReader.readCells({ apiKey, image, sans: review.getSans().slice(0, st.unsure), from, notation: readLang, signal: claudeCtl.signal });

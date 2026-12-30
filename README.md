@@ -2,19 +2,19 @@
 
 Přepis šachového partiáře z fotky do PGN.
 
-Na hlavní stránce (`web/index.html`) se nahoře přepíná, čím partiář přečíst. První volba je **zdarma**: text z fotky rozpozná **Google Cloud Vision** (prvních 1000 fotek měsíčně zdarma) a aplikace ho sama přiřadí k tahům a ověří podle pravidel šachu. Co nejde přečíst, doplníš ručně. Zbytek zápisu je v PGN jako komentář, takže partii dokončíš v editoru. Druhá volba je **Claude**: čte výrazně přesněji a platí ho autor aplikace, do společného denního limitu. Kdo chce, zadá v oddílu Vlastní klíče svůj klíč ke Google Cloud Vision nebo Claude API.
+Na hlavní stránce (`web/index.html`) se nahoře přepíná, čím partiář přečíst. První volba je **zdarma**: tahy přečte vlastní čtečka přímo v prohlížeči, fotka zařízení neopustí, a aplikace je ověří podle pravidel šachu. Co nejde přečíst, doplníš ručně. Zbytek zápisu je v PGN jako komentář, takže partii dokončíš v editoru. Druhá volba je **Claude**: čte výrazně přesněji a platí ho autor aplikace, do společného denního limitu. Kdo chce, zadá v oddílu Vlastní klíč svůj klíč ke Claude API.
 
 Samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z auditu) je uložená ve větvi [`claude-verze`](../../tree/claude-verze). Na `main` se nepoužívá, je tam schovaná pro případ, že ji budeme chtít vrátit.
 
-## Jak funguje verze zdarma (Google Cloud Vision)
+## Jak funguje verze zdarma (vlastní čtečka)
 
-1. **Příprava fotky** (`web/vision-ocr.js`): malé fotky se zvětší na 2400 px na delší straně. OCR pak čte rukopis znatelně lépe a stojí to pořád jen 1 jednotku z 1000.
-2. **Rozpoznání textu** (`web/vision-ocr.js`): Google Cloud Vision, režim pro ručně psaný text (DOCUMENT_TEXT_DETECTION). Vrátí znaky a jejich polohu na fotce.
-3. **Rozložení partiáře** (`web/ocr-layout.js`): podle vytištěných čísel tahů (1–40) se najdou řádky, podle nadpisů Bílý/Černý (White/Black…) sloupce. Funguje pro české formuláře i pro formuláře s číslem uprostřed. Z hlavičky se přečtou hráči, turnaj a datum, z tabulky případně „bílý vzdal“.
-4. **Typické záměny OCR** (`web/scoresheet-core.js`): OCR čte například „g“ jako „9“, „b“ jako „6“, „J“ jako „√“, „d“ jako „α“. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami.
+1. **Hledání tabulky** (`findSheets` ve `web/ctecka/ctecka.mjs`, `web/sheet-grid.js`): podle linek se najde tabulka tahů, fotka se sama otočí, a když na ní leží dva listy vedle sebe, rozdělí se. Na 151 původních fotkách z telefonu to vyšlo správně u 149. Bez viditelné tabulky (zmačkaný list) čtečka nečte a poradí, jak list vyfotit.
+2. **Čtení políček** (`readSheet`): každé políčko se vyřízne a přečte ho malá naučená síť (`web/ctecka/ctecka.onnx`, spouští ji onnxruntime-web). Poprvé se stáhne asi 14 MB. Jeden list trvá na počítači asi 10 s, na telefonu s Androidem 15 s.
+3. **Jistota:** tah přečtený s jistotou pod 0,9 dostane otazník a nabídne se ke kontrole. Hlavičku (jména, datum) čtečka neumí, doplní se ručně.
+4. **Typické záměny** (`web/scoresheet-core.js`): „g“ a „9“, „b“ a „6“ a podobně. Ke každému přečtenému textu se vyzkoušejí i znění s těmito záměnami.
 5. **Kontrola podle pravidel** (`web/scoresheet-core.js`): každý zápis se porovná s tahy, které jsou v pozici možné, a vybere se nejpravděpodobnější celá partie. Kde zápis neodpovídá žádnému možnému tahu (nebo je políčko prázdné), přepis se zastaví a zeptá. Po ruční opravě pokračuje dál.
 
-Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe (`layoutSheets` ji rozdělí, když je na obou listech stejná partie). Obě čtení se porovnají. Tah, který mají oba přesně stejně, se neoznačuje ke kontrole; se zapnutým motorem ani tah, který má jeden přesně a druhý s jednou běžnou záměnou (Se2 místo Se7).
+Partiáře obou hráčů se dají přečíst najednou, ze dvou fotek nebo z jedné, kde leží vedle sebe. Když je na druhém listu pokračování partie, připojí se, a jiná partie se vynechá (`photoSheets`). Obě čtení se porovnají. Tah, který mají oba přesně stejně, se neoznačuje ke kontrole; se zapnutým motorem ani tah, který má jeden přesně a druhý s jednou běžnou záměnou (Se2 místo Se7).
 
 ### Společné čtení obou partiářů
 
@@ -27,7 +27,7 @@ Když je tabulka tahů na obou listech k nalezení (`web/sheet-grid.js`), pošlo
 
 ### Čtení vlastním modelem
 
-Kdo není spokojený s Google Cloud Vision, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u OCR. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 134 půltahů s Google Cloud Vision, 42 s Claude Haiku a 10 s Claude Sonnet. Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
+Kdo není spokojený s vlastní čtečkou, zkopíruje na stránce zadání, pošle ho s fotkou svému modelu (ChatGPT, Claude, Gemini…) a odpověď vloží zpět (`web/transcript.js`). Model jen opisuje, tahy ověří aplikace stejně jako u čtečky. Na 4 partiích zapsaných oběma hráči (363 půltahů) bylo po přečtení obou partiářů potřeba ručně opravit 55 půltahů s vlastní čtečkou, 42 s Claude Haiku a 10 s Claude Sonnet (134 s Google Cloud Vision, který aplikace používala dřív). Každý partiář patří do vlastního chatu: vidí-li model oba, opisuje jeden podle druhého a jeho chyby se neoznačí.
 
 ### Turnaj: hromadné zadání
 
@@ -48,7 +48,7 @@ Druhá kontrola (`secondLook`): když už v partii není nic nejistého, projde 
 
 Vynechaný tah a řádek navíc: když se zápisy obou hráčů rozejdou, `alignSheets` vloží do jednoho prázdné místo, nebo z druhého vynechá řádek, podle toho, s čím jde partie líp dohrát. Chybí-li jeden tah na obou listech nebo na jediném listu, `fillGaps` najde místo, kde chybí, a nechá tam prázdné políčko k doplnění. Celý vynechaný řádek na jediném listu nepozná.
 
-### Statistika chyb OCR
+### Statistika chyb čtečky
 
 Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názvem (`partie.jpg` + `partie.pgn`) a spusť:
 
@@ -56,9 +56,9 @@ Do složky `testdata/` dej fotku partiáře a správnou partii se stejným názv
 node scripts/chyby.mjs
 ```
 
-Nástroj pošle nové fotky do Google Cloud Vision (upravené stejně jako v aplikaci, klíč v proměnné `GOOGLE_VISION_KEY`; odpověď uloží, takže každá fotka stojí 1 jednotku jen jednou), vypíše nejčastější záměny znaků a změří, kolik tahů by bylo nutné v aplikaci opravit ručně a kolik z nich stačí vybrat jedním klepnutím mezi návrhy. (Tabulka záměn spočtená z fotek se zkoušela, ale přidávala ruční opravy.) Kromě fotek bere i testovací partie z oprav od uživatelů (`scripts/opravy-testy.mjs`). Stejně jako aplikace bere v úvahu šachový motor Stockfish (ohodnocení pozic se ukládá do `scripts/out/stockfish.json`, první běh trvá asi 2 minuty na fotku; `--bez-motoru` ho vypne). Fotky a odpovědi OCR se do repozitáře nedávají, jen PGN.
+Nástroj přečte fotky vlastní čtečkou v prohlížeči stejně jako aplikace (výsledek uloží do `testdata/<název>.ctecka.json`, `--znovu` je přečte znovu), vypíše nejčastější záměny znaků a změří, kolik tahů by bylo nutné v aplikaci opravit ručně a kolik z nich stačí vybrat jedním klepnutím mezi návrhy. Názvem jde vybrat jen některé fotky: `node scripts/chyby.mjs fotka-01`. Stejně jako aplikace bere v úvahu šachový motor Stockfish (ohodnocení pozic se ukládá do `scripts/out/stockfish.json`, první běh trvá asi 2 minuty na fotku; `--bez-motoru` ho vypne). Fotky a přečtené tahy se do repozitáře nedávají, jen PGN.
 
-Výsledek na partiáři Pachman – Vichorec (1963, úhledné písmo, 60 půltahů): OCR přečetlo přesně 27 tahů, ručně je potřeba opravit 10 tahů, všechny jedním klepnutím na návrh. U hůř čitelného rukopisu je ručních oprav výrazně víc: na 12 fotkách turnajových partií (1 100 půltahů) Google Cloud Vision přečte přesně jen 10 % tahů a ručně je potřeba opravit 48 % půltahů, z toho 93 % jedním klepnutím na návrh. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 9 špatných tahů z 1 160 aplikace neoznačí k ověření (OCR je přečetlo zřetelně, ale špatně, třeba „De7“ místo Dc7).
+Výsledek na 11 fotkách turnajových partií od cizích hráčů (1 038 půltahů): čtečka přečte přesně 60 % tahů a ručně je potřeba opravit 260 půltahů (25 %), z toho 96 % jedním klepnutím na návrh. S Google Cloud Vision to bylo 492 oprav a 12 % přesně. Měření opravuje tahy jako uživatel, dokud není celá partie správně; 13 špatných tahů aplikace neoznačí k ověření. Správnou délku partie zná měření předem; v aplikaci můžou za koncem partie zbýt tahy navíc, které ukončí tlačítko „Partie skončila tímto tahem“. Slabiny: anglický zápis, slabá tužka a zápis samými velkými písmeny.
 
 ## Jak funguje čtení přes Claude
 
@@ -73,19 +73,11 @@ Příklad z testu: Claude přečte 7. tah bílého jako `Dh3` (s nízkou jistoto
 
 Stránky jsou ve složce `web/` (stačí je otevřít přes libovolný webový server, třeba GitHub Pages).
 
-- `web/index.html` potřebuje klíč ke Google Cloud Vision (Google Cloud: projekt s platebním účtem, zapnuté Cloud Vision API, API klíč omezený na Cloud Vision API a na adresu stránky, tedy „HTTP referrers“ třeba `https://slivam24.github.io/Photo-to-PGN/*`). Prvních 1000 fotek měsíčně je zdarma.
+- `web/index.html` čte vlastní čtečkou bez klíče a bez serveru.
 
-### Společný klíč pro všechny návštěvníky
+### Společný klíč ke Claude pro všechny návštěvníky
 
-Návštěvníci bez vlastního klíče čtou fotky přes Google Apps Script (`scripts/opravy-apps-script.gs`, stejný jako pro opravy). Ten drží klíč aplikace a pustí nejvýš 100 fotek denně (`VISION_DAY_LIMIT`). Cloud Vision sám denní limit nemá a strop útraty pro něj Google nenabízí, proto ho hlídá skript. Klíč tak není ve veřejné stránce.
-
-Nastavení:
-
-1. V Google Cloud vytvoř klíč omezený jen na Cloud Vision API (bez omezení na web, Apps Script volá ze serveru).
-2. V Apps Scriptu: Nastavení projektu → Vlastnosti skriptu → `VISION_KEY` = klíč.
-3. Nasaď novou verzi skriptu a potvrď oprávnění volat externí služby.
-
-Stejný skript umí číst i přes Claude Sonnet klíčem autora (`CLAUDE_KEY`), pro hlavní stránku i turnaj. Denní limit je 200 partiářů pro všechny dohromady (`CLAUDE_DAY_LIMIT`). Po jeho naplnění se stránka zeptá, jestli to uživatel nutně potřebuje, a pustí ho dál až do denního maxima 400 (`CLAUDE_DAY_MAX`). Jeden partiář stojí odhadem 0,75 Kč, oba partiáře partie naráz 1,20 Kč s DPH (do limitu se počítají dva), jako druhá pojistka slouží předplacený kredit bez automatického dobíjení. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže cena a QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
+Návštěvníci bez vlastního klíče čtou přes Claude Sonnet klíčem autora. Drží ho Google Apps Script (`scripts/opravy-apps-script.gs`, stejný jako pro opravy) ve vlastnosti skriptu `CLAUDE_KEY`, ve veřejné stránce tak není. Platí to pro hlavní stránku i turnaj. Denní limit je 200 partiářů pro všechny dohromady (`CLAUDE_DAY_LIMIT`). Po jeho naplnění se stránka zeptá, jestli to uživatel nutně potřebuje, a pustí ho dál až do denního maxima 400 (`CLAUDE_DAY_MAX`). Jeden partiář stojí odhadem 0,75 Kč, oba partiáře partie naráz 1,20 Kč s DPH (do limitu se počítají dva), jako druhá pojistka slouží předplacený kredit bez automatického dobíjení. Zadání pro model je napevno ve skriptu a musí se shodovat s `web/transcript.js` (hlídá test). Skript nasaď dřív než stránku. Po čtení se ukáže cena a QR kód pro dobrovolný příspěvek (`web/qr-prispevek.svg`).
 
 Stránka se nasazuje přes GitHub Actions (`.github/workflows/pages.yml`): Settings → Pages → Source: **GitHub Actions**.
 
@@ -112,16 +104,15 @@ node scripts/e2e-kontrola.mjs
 
 - `npm test` – testy kontroly tahů (Node.js, bez internetu).
 - `npm run build` – sestaví `web/anthropic-sdk.js` (Anthropic TypeScript SDK pro prohlížeč, globální `AnthropicSDK`) a zkopíruje soubory do `web/`.
-- `scripts/e2e-vision.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s uloženou odpovědí Google Cloud Vision k `testdata/fotka-12` (fotka jen lokálně), s vlastním klíčem i přes Apps Script, a přepisu od vlastního modelu.
-- `scripts/e2e-kontrola.mjs` – zkouška kontroly tahů v prohlížeči (vložený přepis, bez placeného čtení), hledání řezu a otočení na nakreslených tabulkách, výpadku motoru a turnaje ve dvou kartách.
+- `scripts/e2e-ctecka.mjs` – zkouška hlavní stránky v prohlížeči (Playwright) s vlastní čtečkou na skutečných fotkách z `testdata/` (jen lokálně) a přepisu od vlastního modelu.
+- `scripts/e2e-kontrola.mjs` – zkouška kontroly tahů v prohlížeči (vložený přepis, bez placeného čtení), nakresleného partiáře přečteného vlastní čtečkou, hledání řezu a otočení na nakreslených tabulkách, výpadku motoru a turnaje ve dvou kartách.
 - `scripts/e2e-turnaj.mjs` – zkouška stránky turnaje s umělými fotkami a napodobenou odpovědí API; hlídá hlavně, že se podpis neodešle ani neuloží.
-- `scripts/chyby.mjs` – statistika chyb OCR (viz výše).
+- `scripts/chyby.mjs` – statistika chyb čtečky (viz výše).
 
 | Soubor | K čemu je |
 |---|---|
 | `web/scoresheet-core.js` | převod zápisu na legální tahy, typické záměny OCR, hledání nejlepší partie, PGN |
-| `web/vision-ocr.js` | příprava fotky a volání Google Cloud Vision |
-| `web/ocr-layout.js` | rozložení partiáře z výsledku OCR (řádky, sloupce, hlavička) |
+| `web/ctecka/` | vlastní čtečka: naučená síť, její spuštění a hledání listů na fotce |
 | `web/tournament.js` | turnaj: přiřazení partiářů k partiím, doplnění tahů do PGN |
 | `web/sheet-grid.js` | najde na fotce tabulku tahů, vyřízne řádek kontrolovaného tahu a složí výřezy pro společné čtení |
 | `web/signatures.js` | schování podpisů na fotce, rozdělení dvou partiářů |
@@ -132,7 +123,7 @@ node scripts/e2e-kontrola.mjs
 | `web/scoresheet-reader.js` | příprava fotek a volání Claude API |
 | `web/scoresheet-review.js` | kontrola a oprava přečtených tahů (komponenta pro stránku) |
 | `web/anthropic-sdk.js` | Anthropic TypeScript SDK 1.3.0 sestavené pro prohlížeč |
-| `web/` | stránky (`index.html` Google Cloud Vision, `turnaj.html` hromadné zadání) |
+| `web/` | stránky (`index.html` jedna partie, `turnaj.html` hromadné zadání) |
 | `test/` | testy |
 
 ## Licence
@@ -140,5 +131,7 @@ node scripts/e2e-kontrola.mjs
 GNU GPL 3 nebo novější. Přibalené knihovny ve `web/`:
 
 - šachový motor Stockfish.js 19.0.2 – GNU GPL 3, převzatý beze změny, zdrojový kód na https://github.com/nmrugg/stockfish.js/tree/v19.0.2 (`vendor/stockfish-NOTICE.txt`),
+- čtečka partiářů (`web/ctecka/`) – GNU GPL 3, učená mimo jiné na sadě Handwritten Chess Scoresheet: Eicher, O.; Farmer, D.; Li, Y.; Majid, N. Handwritten Chess Scoresheet Recognition Using a Convolutional BiLSTM Network. ICDAR Workshops, Springer, 2021, s. 245–259 (https://sites.google.com/view/chess-scoresheet-dataset, `web/ctecka/HCS-citace.txt`),
+- onnxruntime-web 1.31.1 – licence MIT (`web/ctecka/onnxruntime-LICENSE.txt`),
 - chess.js 0.10.3 – licence BSD (`vendor/chess.js-LICENSE.txt`),
 - Anthropic TypeScript SDK 1.3.0 – Apache 2.0, starší části MIT (`vendor/anthropic-sdk-LICENSE.txt`, `vendor/anthropic-sdk-LICENSE-MIT.txt`).

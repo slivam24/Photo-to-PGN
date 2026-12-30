@@ -486,9 +486,9 @@ check(/Otočené fotky: 1/.test(await page.textContent('#photoStatus')) && await
 shared.length = pairs.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));
-check(await page.isChecked('input[value=vision]') && await page.isVisible('#readBtn') && await page.isHidden('#sharedBtn'), 'hlavní stránka začíná na Google Vision');
+check(await page.isChecked('input[value=own]') && await page.isVisible('#readBtn') && await page.isHidden('#sharedBtn'), 'hlavní stránka začíná na vlastní čtečce');
 await page.check('input[value=claude]');
-check(await page.isHidden('#readBtn') && await page.isVisible('#sharedBtn') && await page.isHidden('#visionInfo') && await page.isVisible('#claudeInfo'), 'přepnutí na Claude vymění tlačítko i vysvětlení');
+check(await page.isHidden('#readBtn') && await page.isVisible('#sharedBtn') && await page.isHidden('#ownInfo') && await page.isVisible('#claudeInfo'), 'přepnutí na Claude vymění tlačítko i vysvětlení');
 await page.reload();
 check(await page.isChecked('input[value=claude]') && await page.isVisible('#sharedBtn'), 'volba čtení se pamatuje');
 await page.setInputFiles('#fileInput', await file('spolu.png', ['#ffffff', '#ff80ff']));
