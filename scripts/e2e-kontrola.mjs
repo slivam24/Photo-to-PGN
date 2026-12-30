@@ -137,11 +137,18 @@ await page.waitForTimeout(350);
 await page.evaluate(() => go()); await page.evaluate(() => kousky.settled());
 check(await page.evaluate(() => !kousky.partial() && kousky.getStats().flagged === 1 && calls.join() === 'hotovo'), 'označení vzdálených tahů se doplní na pozadí');
 await page.waitForTimeout(350); await page.click('#kousky .ss-btn.primary');
-await page.waitForSelector('#kousky .ss-wait', { state: 'detached' });
-check(await page.evaluate(() => kousky.partial() && calls.join() === 'hotovo,edit,edit') && /^Tah 1\. černý/.test(await page.textContent('#kousky h4')), 'po potvrzení se jde rovnou na další tah, PGN ještě čeká');
+check(await page.evaluate(() => !document.querySelector('#kousky .ss-wait') && calls.join() === 'hotovo,edit') && /^Tah 1\. černý/.test(await page.textContent('#kousky h4')), 'po potvrzení se jde rovnou na další tah, PGN ještě čeká');
 await page.waitForTimeout(350); await page.evaluate(() => { document.querySelector('#kousky .ss-btn.primary').click(); go(); }); // oprava uprostřed výpočtu na pozadí
 await page.evaluate(() => { const t = setInterval(() => go(), 50); return kousky.settled().then(() => clearInterval(t)); });
 check(await page.evaluate(() => Object.keys(kousky.getState().forced).join() === '0,1' && !kousky.partial() && kousky.getStats().flagged === 1 && calls.at(-1) === 'hotovo'), 'oprava během výpočtu na pozadí se neztratí');
+const fix = await page.evaluate(() => {
+  const board = document.querySelector('#kousky .ss-board'), pick = document.querySelector('#kousky .ss-picks .ss-opt[aria-pressed="false"]'), to = pick.lastChild.nodeName === '#text' ? pick.textContent : pick.childNodes[1].data;
+  pick.click();
+  return { to: to.slice(-2), on: document.querySelector('#kousky .ss-board .to').dataset.sq, same: board === document.querySelector('#kousky .ss-board'), locked: document.querySelector('#kousky .ss').inert, clear: getComputedStyle(document.querySelector('#kousky .ss')).opacity === '1', waits: kousky.partial() };
+});
+check(fix.to === fix.on && fix.same && fix.locked && fix.clear && fix.waits, 'opravený tah je na šachovnici hned, stránka se nepřestaví ani nezešedne: ' + JSON.stringify(fix));
+await page.evaluate(() => { const t = setInterval(() => go(), 50); return kousky.settled().then(() => clearInterval(t)); });
+check(await page.evaluate(() => !document.querySelector('#kousky .ss').inert && !document.querySelector('#kousky .ss-wait') && !kousky.partial()), 'po dopočítání opravy jde pokračovat');
 await page.evaluate(() => document.getElementById('kousky').remove());
 
 // Výpadek motoru: kontrola to řekne a s další partií ho zkusí znovu

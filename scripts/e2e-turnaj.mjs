@@ -364,7 +364,7 @@ await page.waitForFunction(() => /Nepovedlo se 1/.test(document.querySelector('#
 await settled();
 check((await rows()).length === 1 && !shared.length && !pairs.length && await page.isEnabled('#readBtn') && await page.isHidden('#batchGet'), 'výsledek dávky složí partii, nepovedený partiář jde přečíst znovu: ' + (await rows()).join(' | '));
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
-// Pomalý přepočet: kolečko, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
+// Pomalý přepočet: nápis, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
 await page.click('#games tr:nth-child(1) button');
 await calm();
 await page.evaluate(() => {
@@ -372,9 +372,9 @@ await page.evaluate(() => {
   Worker.prototype.postMessage = function (m) { if (m.job === 'reconcile') setTimeout(() => post.call(this, m), 1500); else post.call(this, m); };
   window.fast = () => { Worker.prototype.postMessage = post; };
 });
-await calm(); await page.click('text=Tah je správně');
+await calm(); await page.locator('#review .ss-picks .ss-opt[aria-pressed="false"]').first().click();
 await page.waitForSelector('.ss-wait', { state: 'visible' });
-check(/Přepočítávám/.test(await page.textContent('.ss-wait')) && await page.evaluate(() => document.querySelector('#review .ss').inert) && await page.isDisabled('#downloadBtn'), 'při přepočtu se točí kolečko a nejde zadávat');
+check(/Dopočítávám/.test(await page.textContent('.ss-wait')) && await page.evaluate(() => document.querySelector('#review .ss').inert) && await page.isDisabled('#downloadBtn'), 'při přepočtu je vidět nápis a nejde zadávat');
 await page.screenshot({ path: join(outDir, 'turnaj-prepocet.png') });
 await page.click('#games tr:nth-child(2) button');
 await page.waitForFunction(() => /Řeháček/.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-detail'));
