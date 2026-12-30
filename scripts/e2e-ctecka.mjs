@@ -116,7 +116,7 @@ check(r.sent.length === 2 && r.sent.every(u => u.startsWith('https://script.goog
 
 // 3. Přepis vlastním modelem po čtení čtečkou: odeslání oprav se skryje
 const p = r.page;
-await p.click('#ownBox summary');
+await p.click('#ownBox summary'); await p.click('#setNow');
 await p.click('#ownBtn');
 check(/nejsou žádné tahy/.test(await p.textContent('#ownStatus')), 'prázdný přepis se odmítne');
 const text = truth.reduce((s, m, i) => s + (i % 2 ? ' | ' : '\n' + (i / 2 + 1) + '. ') + m, 'Bílý: Test Hráč\nVýsledek: 1-0');
@@ -133,7 +133,7 @@ check(await p.locator('.shot').count() === 1, 'fotka zůstala');
 check(await p.isHidden('#feedbackBox') && await p.isHidden('#claudeBox'), 'odeslání oprav a dočtení Claudem skryté');
 // Bez fotky i bez předchozího čtení
 await p.reload();
-await p.click('#ownBox summary');
+await p.click('#ownBox summary'); await p.click('#setNow');
 await p.selectOption('#notation', 'english');
 await p.fill('#own1', text);
 await p.click('#ownBtn');
@@ -142,7 +142,7 @@ check(sans(await p.inputValue('#pgnOut')).length === truth.length && await p.isH
 check(!r.errors.length, 'přepis bez chyb v konzoli' + (r.errors.length ? ': ' + r.errors.join(' | ') : ''));
 // Psaní do hlavičky, zatímco motor na pozadí překresluje: kurzor zůstane a číslice nevybírají tahy
 await p.reload();
-await p.click('#ownBox summary');
+await p.click('#ownBox summary'); await p.click('#setNow');
 await p.selectOption('#notation', 'english');
 await p.fill('#own1', text);
 await p.click('#ownBtn');

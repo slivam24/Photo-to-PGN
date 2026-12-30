@@ -7,22 +7,22 @@
 <meta name="description" content="Hromadný přepis partiářů z turnaje: fotky se přiřadí k partiím z rozlosování a tahy se doplní do PGN.">
 <style>
 :root {
-  --bg: #f3f5f2; --surface: #ffffff; --fg: #1d2420; --muted: #5d6a62; --line: #d5ddd7;
-  --accent: #2f6b4f; --accent-fg: #ffffff; --accent-soft: #e2efe7; --warn: #a8461f;
+  --bg: #e8edf4; --surface: #ffffff; --fg: #17213a; --muted: #56617a; --line: #c9d3e2;
+  --accent: #27449e; --accent-fg: #ffffff; --accent-soft: #e6ecfb; --warn: #a8461f;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
-    --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+    --bg: #121826; --surface: #1b2436; --fg: #e5eaf5; --muted: #9aa6bf; --line: #33405a;
+    --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #141a17; --surface: #1d2521; --fg: #e4ebe6; --muted: #98a69d; --line: #33403a;
-  --accent: #6fbf94; --accent-fg: #0f1a14; --accent-soft: #233a2e; --warn: #f08a5d;
+  --bg: #121826; --surface: #1b2436; --fg: #e5eaf5; --muted: #9aa6bf; --line: #33405a;
+  --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -137,7 +137,7 @@ a { color: var(--accent); }
       <label><input type="radio" name="way" autocomplete="off" value="own" checked><span><b>Vlastní čtečka</b>Zdarma a bez odesílání fotek. Nečte jména a opravíš víc tahů ručně, nejlíp čte partie s oběma partiáři.</span></label>
       <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější, přečte i jména. Bez vlastního klíče platí čtení autor aplikace.</span></label>
     </div>
-    <p class="note" id="ownInfo">Čte se přímo v tvém prohlížeči a počet fotek není omezený. Poprvé se stáhne asi 14 MB, jeden partiář pak trvá 10 až 20 sekund, sto partiářů zhruba půl hodiny. Stránku nech po tu dobu otevřenou, přečtené partie už můžeš kontrolovat. Na partiáři musí být vidět celá tabulka tahů. Čtečka je učená na české notaci, anglickou čte špatně.</p>
+    <p class="note" id="ownInfo">Čte se přímo v tvém prohlížeči a počet fotek není omezený. Poprvé se stáhne asi 19 MB, jeden partiář pak trvá 10 až 20 sekund, sto partiářů zhruba půl hodiny. Stránku nech po tu dobu otevřenou, přečtené partie už můžeš kontrolovat. Na partiáři musí být vidět celá tabulka tahů. Čtečka je učená na české notaci, anglickou čte špatně.</p>
     <div id="claudeBox" style="display:grid;gap:12px" hidden>
     <p style="margin:0"><b>Čtení platí autor aplikace.</b> Oba partiáře partie na jedné fotce ho stojí asi 1,20 Kč, partiář vyfocený zvlášť asi 0,75 Kč. Turnaj se 100 partiemi po dvou partiářích na jedné fotce vyjde asi na 130 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
     <label class="field">Vlastní klíč k Claude API (nepovinné, začíná sk-ant, platíš pak ty)

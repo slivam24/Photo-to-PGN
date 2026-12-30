@@ -191,6 +191,8 @@ await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Přečteno/.test(document.querySelector('#status').textContent) || document.querySelector('#status.err'), null, { timeout: 120000 });
 const own = await page.inputValue('#pgnOut');
 check(/1\. e4 e5 2\. Nf3 d6/.test(own) && await page.locator('#crops canvas').count() === 1, 'vlastní čtečka přečte nakreslený partiář: ' + await page.textContent('#status') + ' ' + own.split('\n\n')[1]);
+await page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+check(await page.locator('#review .ss-crop canvas').count() === 1, 'výřez fotky nad šachovnicí přežije překreslení');
 check(await page.evaluate(() => performance.getEntriesByType('resource').some(e => /tahy\.onnx/.test(e.name))), 'zápis z vlastní čtečky skládá model obvyklých tahů');
 
 // Skládání po kouscích: konec partie nejde přečíst, ale dokud se skládá, není to zastavení (hodiny napřed: každý kousek je jeden půltah)
@@ -267,6 +269,21 @@ check(await other.evaluate(() => document.querySelector('main').inert), 'druhá 
 await page.close();
 await other.waitForSelector('main:not([inert])');
 check(await other.textContent('#otherTab') === '', 'po zavření první karty se druhá sama načte');
+
+// Hlavní stránka: druhý list je pokračování, připojí se i v obráceném pořadí; po projití všech tahů tlačítko vede k PGN
+const two = await ctx.newPage();
+await two.goto(`http://localhost:${port}/index.html`);
+two.on('pageerror', e => errors.push(e.message));
+await two.click('#ownBox > summary');
+await two.fill('#own1', '1. Vxd7 | Vxd7\n2. Vd1 | De6\n3. Sxd7+ | Jxd7\n4. Db8+ | Jxb8\n5. Vd8#');
+await two.fill('#own2', '1. e4 | e5\n2. Jf3 | d6\n3. d4 | Sg4\n4. dxe5 | Sxf3\n5. Dxf3 | dxe5\n6. Sc4 | Jf6\n7. Db3 | De7\n8. Jc3 | c6\n9. Sg5 | b5\n10. Jxb5 | cxb5\n11. Sxb5+ | Jbd7\n12. 0-0-0 | Vd8');
+await two.click('#ownBtn');
+await two.waitForFunction(() => /Přepis načten/.test(document.querySelector('#ownStatus').textContent) && !document.querySelector('#pgnCard').inert);
+check(/12\. O-O-O Rd8 13\. Rxd7 Rxd7/.test((await two.inputValue('#pgnOut')).replace(/\n/g, ' ')) && /17\. Rd8#/.test(await two.inputValue('#pgnOut')), 'pokračování na druhém listu se připojí');
+const early = await two.isVisible('#doneBtn');
+for (let i = 0; i < 40 && !await two.isVisible('#doneBtn'); i++) { await two.evaluate(() => { const b = document.querySelector('.ss-acts .primary'); if (b && !document.querySelector('.ss').inert) b.click(); }); await two.waitForTimeout(150); }
+check(!early && await two.isVisible('#doneBtn'), 'po potvrzení všech tahů se ukáže cesta k PGN');
+await two.close();
 
 check(!errors.length, 'bez chyb v konzoli' + (errors.length ? ': ' + errors.join(' | ') : ''));
 await browser.close();

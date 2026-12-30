@@ -168,6 +168,16 @@
   const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < limits(a, b).different; };
 
   /**
+   * Dva listy, které uživatel vyfotil zvlášť: null = partiáře obou hráčů, jinak pořadí [první list, pokračování].
+   * Krátké pokračování nemá dost tahů na porovnání, to pozná až isNext. Na 56 srpnových dvojicích se soupeř s pokračováním nespletl.
+   */
+  function nextOf(a, b, Chess) {
+    const s = agreement(...Scoresheet.alignSheets(a, b)), [na, nb] = [a, b].map(p => isNext(p, Chess));
+    if (s === null ? !na && !nb : s >= limits(a, b).different) return null;
+    return na && !nb ? [1, 0] : [0, 1];
+  }
+
+  /**
    * Bez rozlosování: partiáře téže partie k sobě, ostatní dostanou novou partii (čísla od next). reads jako u assign, navíc photo.
    * Partiáře z různých fotek spojí jen shoda i v druhé půlce tahů: stejné zahájení mívají i různé partie.
    */
@@ -201,5 +211,5 @@
     return games.map((g, i) => (done[i] && done[i].sans.length ? fill(g, done[i]) : g.raw)).join('\n\n') + '\n';
   }
 
-  return { decode, parse, different, isNext, join, pairNext, assign, group, build, SHEETS_PER_GAME };
+  return { decode, parse, different, isNext, nextOf, join, pairNext, assign, group, build, SHEETS_PER_GAME };
 });

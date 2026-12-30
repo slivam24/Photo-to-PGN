@@ -19,6 +19,8 @@
 .ss-sum b { font-weight: 600; }
 .ss-sum.bad { color: var(--warn); }
 .ss-all { display: flex; gap: 8px; align-items: center; margin: 6px 0 0; font-size: 14px; }
+.ss-crop:empty { display: none; }
+.ss-h { margin: 8px 0 0; font-size: 15px; }
 .ss-notes { margin: 0; font-size: 13px; color: var(--muted); }
 .ss-head { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ss-head label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
@@ -137,6 +139,7 @@
 
   // Předělá strom a podle b a nechá na místě všechno, co je stejné: celé nové vykreslení na telefonu problikne
   function morph(a, b) {
+    if (a.className === 'ss-crop' && b.className === 'ss-crop') return; // výřez fotky sem dává stránka
     if (a.nodeName !== b.nodeName) return a.replaceWith(b);
     if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
     for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
@@ -443,7 +446,7 @@
       const done = res.plies.filter(p => p.san || p.pending).length;
       const flagged = res.plies.filter((p, i) => p.san && (doubts[i] || (p.flagged && !forced[i]))).length;
       const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && (!p.san || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
-      return { done, total: res.plies.length, flagged, stopped: res.stoppedAt, unsure };
+      return { done, total: res.plies.length, finished: !partial() && firstProblem(-1) < 0, flagged, stopped: res.stoppedAt, unsure };
     }
 
     function moveLabel(p) {
@@ -524,7 +527,7 @@
       const p = res.plies[cur];
       const g = positionBefore(cur);
       const box = el('div', { class: 'ss-detail', 'aria-live': 'polite' });
-      box.append(el('h4', { text: 'Tah ' + moveLabel(p) }));
+      box.append(el('h4', { text: 'Tah ' + moveLabel(p) }), el('div', { class: 'ss-crop' }));
       const w = p.written ? el('span', { class: 'ss-written', text: '„' + p.written + '“' }) : el('span', { text: 'nic (prázdné políčko)' });
       const line = el('p', null, [p.ocr ? 'Přečteno: ' : 'Na papíře: ', w]);
       if (p.also && p.also.length) line.append(', na partiáři soupeře: ', el('span', { class: 'ss-written', text: '„' + p.also[0] + '“' }));
@@ -635,8 +638,6 @@
 
     function render() {
       if (!res) return;
-      const p = cur >= 0 && res.plies[cur], cell = p ? cur + '.' + plies[cur].from : '';
-      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from }, p) : null); }
       // Klávesy patří vybranému tahu, ne tlačítku, na které se kleplo naposled; hlavičku a otevřený výběr tahu překreslení nepřeruší
       const act = document.activeElement;
       if (container.contains(act) && !act.closest('.ss-head') && (act.tagName !== 'SELECT' || cur !== drawnCur)) act.blur();
@@ -666,13 +667,13 @@
       } }), ' Projít všechny tahy a každý potvrdit podle fotky' + (checkAll ? ' (potvrzeno ' + confirmed + ' z ' + res.plies.length + ')' : '')]));
       if (data.notes) wrap.append(el('p', { class: 'ss-notes', text: 'Poznámka ke čtení: ' + data.notes }));
 
+      // Hlavička až za tahy: na telefonu by jinak byla mezi souhrnem a kontrolovaným tahem
       const head = el('div', { class: 'ss-head' });
       HEAD_FIELDS.forEach(([k, label]) => {
         head.append(el('label', null, [label, el('input', { value: headers[k] || '', autocomplete: 'off', oninput: e => { headers[k] = e.target.value; changed(); } })]));
       });
       head.append(el('label', null, ['Výsledek', el('select', { onchange: e => { headers.result = e.target.value; changed(); } },
         RESULTS.map(([v, t]) => { const o = el('option', { value: v, text: t }); if (headers.result === v) o.selected = true; return o; }))]));
-      wrap.append(head);
 
       const detail = renderDetail();
       const moves = el('div', { class: 'ss-moves', role: 'list', 'aria-label': 'Přečtené tahy' });
@@ -698,10 +699,13 @@
         el('span', null, [el('i', { class: 'flag' }), 'k ověření']),
         el('span', null, [el('i', { class: 'ok' }), 'potvrzeno']),
         el('span', { text: 'Klepnutím na tah ho zkontroluješ nebo změníš.' })
-      ]));
+      ]), el('h4', { class: 'ss-h', text: 'Kdo hrál a jak to dopadlo' }), head);
       wrap.inert = !!job;
       const old = container.querySelector('.ss');
       if (old) morph(old, wrap); else container.prepend(wrap);
+      // stránka dá výřez fotky do .ss-crop, proto až teď
+      const p = cur >= 0 && res.plies[cur], cell = p ? cur + '.' + plies[cur].from : '';
+      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from }, p) : null); }
       // seznam tahů s vlastním posuvníkem (široký displej): vybraný tah musí být vidět
       const list = container.querySelector('.ss-moves'), at = list.querySelector('.cur');
       if (list.scrollHeight > list.clientHeight) {
