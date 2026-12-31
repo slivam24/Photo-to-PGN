@@ -8,7 +8,7 @@
 <style>
 :root {
   --bg: #e8edf4; --surface: #ffffff; --fg: #17213a; --muted: #56617a; --line: #c9d3e2;
-  --accent: #27449e; --accent-fg: #ffffff; --accent-soft: #e6ecfb; --warn: #a8461f;
+  --accent: #27449e; --accent-fg: #ffffff; --accent-soft: #e6ecfb; --warn: #a8461f; --copy: #fff2b8; --good: #2f7d4f;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   color-scheme: light;
@@ -16,171 +16,217 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --bg: #121826; --surface: #1b2436; --fg: #e5eaf5; --muted: #9aa6bf; --line: #33405a;
-    --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d;
+    --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d; --copy: #243050; --good: #74c795;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
   --bg: #121826; --surface: #1b2436; --fg: #e5eaf5; --muted: #9aa6bf; --line: #33405a;
-  --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d;
+  --accent: #9fb5ff; --accent-fg: #111a33; --accent-soft: #26335a; --warn: #f08a5d; --copy: #243050; --good: #74c795;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; } /* .card a .result mají display: grid, který by hidden přebil */
-body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 var(--font-ui); }
-main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
-header h1 { margin: 0; font-size: 24px; letter-spacing: -.01em; }
-header p { margin: 4px 0 0; color: var(--muted); }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
-.card h2 { margin: 0; font-size: 17px; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 var(--font-ui); }
+main { max-width: 1120px; margin: 0 auto; padding: 16px 16px 48px; display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+main.checking > :not(.result) { display: none; } /* při kontrole je vidět jen otevřená partie */
+/* všechno přečtené: na řadě je přiřazení a kontrola, přidávání fotek jde pod ně */
+.work #startCard, .work #setBox { order: 1; } .work #tipCard, .work footer { order: 2; }
+.work h1 { font-size: 20px; }
+a { color: var(--accent); }
+.top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+h1 { margin: 0; font-size: clamp(28px, 7vw, 40px); line-height: 1.12; letter-spacing: -.02em; font-weight: 700; text-wrap: balance; }
+.lead { margin: 0; color: var(--muted); max-width: 46ch; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.card h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+/* Kde v práci pořadatel je */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.steps li { border-top: 4px solid var(--line); padding-top: 6px; color: var(--muted); font-size: 14px; line-height: 1.35; min-width: 0; }
+.steps b { display: block; font-size: 16px; font-weight: 600; }
+.steps .past { border-color: var(--good); }
+.steps [aria-current] { border-color: var(--accent); color: var(--fg); }
+/* Začátek: vlevo co udělat, vpravo papír s ukázkou, kterou vystřídají přidané fotky */
+.start { gap: 20px; }
+.start > * { min-width: 0; }
+.do { display: grid; gap: 14px; align-content: start; }
+.do .main .btn { flex: 1 1 150px; justify-content: center; min-height: 50px; }
+.going .lead { display: none; } main:not(.work) .going h1 { font-size: 24px; }
+.paper { border: 1px solid var(--line); border-radius: 4px; background: var(--copy); padding: 14px; display: grid; align-content: center; }
+.paper table { border-collapse: collapse; width: 100%; }
+.paper td { border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); height: 38px; padding: 0 10px; font: 19px/1 "Segoe Print", "Bradley Hand", Noteworthy, cursive; color: var(--accent); }
+.paper td:first-child { width: 40px; font: 13px var(--font-ui); text-align: right; color: var(--muted); }
+.paper td:last-child { width: 64px; text-align: center; padding: 0; }
+.paper p { margin: 12px 0 0; font: 14px/1.5 var(--font-mono); }
+.going .paper { align-content: start; }
+@media (min-width: 800px) {
+  main { padding-top: 24px; }
+  .start { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); padding: 28px; gap: 32px; }
+  .start.going { padding: 20px; }
+}
+@media (max-width: 799px) { .going .photo-list { max-height: 170px; } }
+.more { gap: 0; }
+.more > summary { font-weight: 600; }
+.more > div, .more > form { display: grid; gap: 14px; padding-top: 14px; }
+.note { margin: 0; font-size: 14px; color: var(--muted); }
+label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input[type=password], input[type=text] { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn { font: inherit; font-weight: 600; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 14px; cursor: pointer; min-height: 42px; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; max-width: 280px; }
+.status { margin: 0; font-size: 15px; }
+.status:empty { display: none; }
+.status.err { color: var(--warn); }
 .ways { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .ways label { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); cursor: pointer; font-size: 14px; color: var(--muted); }
 .ways label:has(:checked) { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
 .ways input { margin: 3px 0 0; accent-color: var(--accent); }
 .ways b { display: block; font-size: 16px; color: var(--fg); }
-.note { margin: 0; font-size: 13px; color: var(--muted); }
-.note a { color: var(--accent); }
-label.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
-input[type=password], input[type=text], textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; width: 100%; min-width: 0; }
-textarea { font-family: var(--font-mono); font-size: 13px; min-height: 180px; resize: vertical; }
-.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.btn { font: inherit; font-weight: 500; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 9px 14px; cursor: pointer; min-height: 42px; display: inline-flex; align-items: center; gap: 6px; }
-.btn:hover { border-color: var(--accent); }
-.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.btn:disabled { opacity: .45; cursor: default; }
-.btn:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
-select { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; max-width: 280px; }
-.status { margin: 0; font-size: 14px; min-height: 1.4em; }
-.status.err { color: var(--warn); }
-.spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; vertical-align: -2px; margin-right: 6px; }
-@media (prefers-reduced-motion: no-preference) { .spin { animation: spin 1s linear infinite; } }
-@keyframes spin { to { transform: rotate(360deg); } }
+details summary { cursor: pointer; }
+.photo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; max-height: 340px; overflow: auto; }
+.photo-list:empty { display: none; }
+.ph { font: inherit; font-size: 13px; text-align: left; color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px; cursor: pointer; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.ph.wait { border-color: var(--warn); }
+.ph img, .ph .none { width: 100%; height: 80px; object-fit: contain; }
+.ph .none { display: grid; place-items: center; color: var(--muted); text-align: center; }
+.ph b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ph small { color: var(--muted); font-size: 13px; line-height: 1.3; } .ph .err { color: var(--warn); }
+/* Přiřazení: z fotky je vidět horní část se jmény, klepnutím celá */
+#loose { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); }
+.loose { display: grid; gap: 8px; align-content: start; border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-width: 0; }
+.loose button { padding: 0; border: 0; background: none; cursor: zoom-in; display: block; }
+.loose img { width: 100%; display: block; border-radius: 4px; aspect-ratio: 5 / 2; object-fit: cover; object-position: top; }
+.loose.whole { grid-column: 1 / -1; } .loose.whole img { aspect-ratio: auto; } .loose.whole button { cursor: zoom-out; }
+.loose select { max-width: none; width: 100%; color: var(--fg); }
+.games { width: 100%; border-collapse: collapse; }
+.games th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; }
+.games th, .games td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.games td:last-child { text-align: right; padding-right: 0; }
+.games .warn { color: var(--warn); } .games .good { color: var(--good); }
 .result { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .photos { display: grid; gap: 8px; align-content: start; grid-template-columns: minmax(0, 1fr); overflow-x: auto; }
 .photos .sheet { display: grid; gap: 8px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+.photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
 .crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+.done.primary { position: sticky; bottom: 12px; z-index: 4; }
+.done { justify-self: start; }
 @media (min-width: 900px) {
   .result { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .photos-card { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
 }
 /* Široký displej: šachovnice a tahy (scoresheet-review.js) | fotky; šířka přes celé okno, ne jen přes sloupec stránky */
 @media (min-width: 1280px) {
-  main { grid-template-columns: minmax(0, 1fr); }
   .result { width: min(1800px, 100vw - 48px); justify-self: center; grid-template-columns: minmax(814px, 1.5fr) minmax(0, 1fr); }
   .crops canvas { aspect-ratio: 10 / 3; object-fit: contain; background: var(--bg); } /* stejná výška u všech tahů */
   .crops[hidden]:not(:empty) { display: grid !important; visibility: hidden; } /* tah bez výřezu: místo zůstane, ať fotka neposkočí */
 }
-details.photos-card summary { cursor: pointer; font-weight: 600; }
+details.photos-card summary { font-weight: 600; }
 footer { color: var(--muted); font-size: 12px; }
-a { color: var(--accent); }
-.photo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; max-height: 420px; overflow: auto; }
-.photo-list:empty { display: none; }
-.ph { font: inherit; font-size: 12px; text-align: left; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px; cursor: pointer; display: grid; gap: 4px; align-content: start; min-width: 0; }
-.ph.wait { border-color: var(--warn); }
-.ph img, .ph .none { width: 100%; height: 96px; object-fit: contain; border-radius: 4px; background: var(--surface); }
-.ph .none { display: grid; place-items: center; color: var(--muted); text-align: center; }
-.ph b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ph small { color: var(--muted); font-size: 12px; } .ph .err { color: var(--warn); }
-.loose { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; align-items: start; border-top: 1px solid var(--line); padding-top: 12px; }
-.loose img { width: 100%; border-radius: 6px; border: 1px solid var(--line); }
-.loose div { display: grid; gap: 8px; } .loose select { max-width: 100%; width: 100%; }
-.games { width: 100%; border-collapse: collapse; font-size: 14px; }
-.games th { text-align: left; font-weight: 500; color: var(--muted); font-size: 13px; }
-.games th, .games td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.games td:last-child { text-align: right; padding-right: 0; }
-.games tr.cur td { background: var(--accent-soft); }
-.games .warn { color: var(--warn); }
-.photos img { cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
 #result.draw .ss-head label:not(:last-child), #result.draw #headNote { display: none; } /* hráči a turnaj jsou z rozlosování, mění se jen výsledek */
-@media (max-width: 560px) { .loose { grid-template-columns: 1fr; } .games .rnd { display: none; } }
+@media (max-width: 560px) {
+  .steps li { font-size: 12px; } .steps b { font-size: 13px; }
+  .games .rnd { display: none; }
+}
 </style>
 </head>
 <body>
 <p class="status err" id="otherTab" role="alert" style="padding:0 16px"></p>
 <main inert>
-  <header>
-    <h1>Turnaj: partiáře do PGN</h1>
-    <p>Vlož fotky partiářů, a když máš, i PGN s rozlosováním. Partiáře se přečtou, aplikace ověří tahy podle pravidel a sestaví PGN. Jednu partii přepíšeš na <a href="index.html">hlavní stránce</a>.</p>
-  </header>
+  <header class="top"><b>Partiář do PGN</b><a href="index.html">Zadat jednu partii</a></header>
 
-  <section class="card" aria-labelledby="hPgnIn">
-    <h2 id="hPgnIn">1. Rozlosování (nepovinné)</h2>
-    <div class="row">
-      <button class="btn" type="button" id="pickPgn">Vybrat PGN</button>
-      <input type="file" id="pgnInput" accept=".pgn,text/plain" hidden>
-      <span id="pgnInfo"></span>
-    </div>
-    <p class="note">PGN s partiemi bez tahů, jaké vygeneruje losovací program. Podle jmen v něm se partiáře přiřadí. Vlastní čtečka jména nečte, partii pak vybereš ručně. Bez rozlosování vznikne partie z každé dvojice partiářů a hlavičku upravíš ručně.</p>
-  </section>
+  <ol class="steps" id="steps" aria-label="Postup"></ol>
 
-  <section class="card" aria-labelledby="hPhotos">
-    <h2 id="hPhotos">2. Fotky partiářů</h2>
-    <p class="note"><b>Foť bez podpisů:</b> přikryj je papírkem, ale všechny řádky s tahy a výsledek nech vidět. Nejlépe oba partiáře jedné partie vedle sebe, zblízka, každý celý, rovně a ostře. Kde se podpis přece dostal na fotku, schovej ho tady. Fotka se neuloží ani neodešle, dokud ji neprojdeš.</p>
-    <label class="check"><input type="checkbox" id="twoAll"> Na každé fotce jsou dva partiáře vedle sebe</label>
-    <div class="row">
-      <button class="btn" type="button" id="pickPhotos">Přidat fotky</button>
-      <input type="file" id="photoInput" accept="image/*" multiple hidden>
-      <button class="btn primary" type="button" id="hideBtn" hidden></button>
-      <button class="btn" type="button" id="coveredBtn" hidden>Podpisy jsou zakryté na všech</button>
-    </div>
-    <p class="status" id="photoStatus" role="status"></p>
-    <p class="status err" id="tableNote" hidden></p>
-    <div class="photo-list" id="photoList"></div>
-  </section>
-
-  <section class="card" aria-labelledby="hRead">
-    <h2 id="hRead">3. Čtení</h2>
-    <div class="ways" role="radiogroup" aria-labelledby="hRead">
-      <label><input type="radio" name="way" autocomplete="off" value="own" checked><span><b>Vlastní čtečka</b>Zdarma a bez odesílání fotek. Nečte jména a opravíš víc tahů ručně, nejlíp čte partie s oběma partiáři.</span></label>
-      <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější, přečte i jména. Bez vlastního klíče platí čtení autor aplikace.</span></label>
-    </div>
-    <p class="note" id="ownInfo">Čte se přímo v tvém prohlížeči a počet fotek není omezený. Poprvé se stáhne asi 19 MB, jeden partiář pak trvá 10 až 20 sekund, sto partiářů zhruba půl hodiny. Stránku nech po tu dobu otevřenou, přečtené partie už můžeš kontrolovat. Na partiáři musí být vidět celá tabulka tahů. Čtečka je učená na české notaci, anglickou čte špatně.</p>
-    <div id="claudeBox" style="display:grid;gap:12px" hidden>
-    <p style="margin:0"><b>Čtení platí autor aplikace.</b> Oba partiáře partie na jedné fotce ho stojí asi 1,20 Kč, partiář vyfocený zvlášť asi 0,75 Kč. Turnaj se 100 partiemi po dvou partiářích na jedné fotce vyjde asi na 130 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
-    <label class="field">Vlastní klíč k Claude API (nepovinné, začíná sk-ant, platíš pak ty)
-      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
-    </label>
-    <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
-    </div>
-    <label class="field">Notace na partiářích (když některý hráč píše jinak, pozná se to samo)
-      <select id="notation"><option value="czech">česká, slovenská (K D V S J)</option><option value="unknown">poznat samo</option><option value="english">anglická (K Q R B N)</option><option value="german">německá (K D T L S)</option><option value="polish">polská (K H W G S)</option></select>
-    </label>
-    <div class="row">
-      <button class="btn primary" type="button" id="readBtn" disabled>Přečíst partiáře</button>
-      <button class="btn" type="button" id="stopBtn" hidden>Zastavit</button>
-    </div>
-    <p class="status" id="readStatus" role="status"></p>
-    <p class="note" id="keyInfo" hidden>Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a partie s oběma partiáři na jedné fotce stojí odhadem 0,05 USD bez daně, partiář vyfocený zvlášť 0,03 USD. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
-    <details id="batchBox">
-      <summary>Levnější čtení s čekáním</summary>
-      <div style="display:grid;gap:12px;margin-top:12px">
-        <p class="note">Stojí autora polovinu a čte stejně dobře, jen se na výsledek čeká: většinou do hodiny, nejdéle 24 hodin. Po odeslání můžeš stránku zavřít. Vrať se ve stejném prohlížeči a výsledek tady vyzvedni. Fotky zůstanou u Anthropic nejdéle 29 dní. S vlastním klíčem tohle čtení nejde.</p>
-        <div class="row">
-          <button class="btn" type="button" id="batchBtn"></button>
-          <button class="btn primary" type="button" id="batchGet" hidden></button>
-          <button class="btn" type="button" id="batchDrop" hidden>Nečekat na výsledek</button>
-        </div>
-        <p class="status" id="batchStatus" role="status"></p>
+  <section class="card start" id="startCard">
+    <div class="do">
+      <h1>Přepiš partie celého turnaje do&nbsp;PGN</h1>
+      <p class="lead">Nahraj fotky partiářů z celého kola. Aplikace je přečte a pohlídá, jestli tahy jdou zahrát. Ty opravíš jen to, čím si není jistá.</p>
+      <div class="row main">
+        <button class="btn primary" type="button" id="hideBtn" hidden></button>
+        <button class="btn" type="button" id="coveredBtn" hidden>Podpisy jsou zakryté na všech</button>
+        <button class="btn primary" type="button" id="readBtn" hidden disabled>Přečíst partiáře</button>
+        <button class="btn" type="button" id="stopBtn" hidden>Zastavit čtení</button>
+        <button class="btn" type="button" id="pickPhotos">Přidat fotky</button>
+        <input type="file" id="photoInput" accept="image/*" multiple hidden>
       </div>
-    </details>
+      <p class="status" id="photoStatus" role="status"></p>
+      <p class="status" id="readStatus" role="status"></p>
+      <p class="status err" id="tableNote" hidden></p>
+      <label class="check"><input type="checkbox" id="twoAll"> Na každé fotce jsou dva partiáře vedle sebe</label>
+      <p class="note" id="photoTip">Nejlíp se čtou oba partiáře jedné partie na společné fotce, zblízka, rovně a ostře. Foť je ve stejném pořadí, jako jdou partie v rozlosování. Podpisy přikryj papírkem, nebo je pak schováš tady; dokud fotku neprojdeš, neuloží se ani neodešle.</p>
+      <p class="note" id="ownInfo">Čte se zdarma přímo v tvém zařízení, fotky z něj neodejdou. Poprvé se stáhne asi 19&nbsp;MB, jeden partiář pak trvá 10 až 20 sekund. Stránku nech otevřenou, hotové partie můžeš mezitím kontrolovat.</p>
+      <div class="row">
+        <button class="btn" type="button" id="pickPgn">Přidat rozlosování</button>
+        <input type="file" id="pgnInput" accept=".pgn,text/plain" hidden>
+        <span id="pgnInfo"></span>
+      </div>
+      <p class="note" id="pgnTip">Nepovinné: PGN s partiemi bez tahů z losovacího programu. Jména, kola i data se pak vezmou z něj. Bez něj je doplníš ručně.</p>
+    </div>
+    <div class="paper">
+      <div id="sample" role="img" aria-label="Ukázka: zapsané partie kola a stejné partie v PGN">
+        <table aria-hidden="true"><tr><td>1<td>Bílek – Hora<td>1:0<tr><td>2<td>Malá – Vrba<td>½:½<tr><td>3<td>Kos – Dubová<td>0:1</table>
+        <p aria-hidden="true">[White "Bílek"] [Black "Hora"]<br>1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 1-0</p>
+      </div>
+      <div class="photo-list" id="photoList"></div>
+    </div>
   </section>
+
+  <details class="card more" id="setBox">
+    <summary id="setNow">Nastavení čtení</summary>
+    <div>
+      <div class="ways" role="radiogroup" aria-label="Čím partiáře přečíst">
+        <label><input type="radio" name="way" autocomplete="off" value="own" checked><span><b>Vlastní čtečka</b>Zdarma, fotky zůstanou u tebe. Nečte jména a opravíš víc tahů. Je učená na české notaci, anglickou čte špatně.</span></label>
+        <label><input type="radio" name="way" autocomplete="off" value="claude"><span><b>Claude</b>Přesnější a přečte i jména. Fotky se odesílají firmě Anthropic a čtení je placené, bez tvého klíče ho platí autor.</span></label>
+      </div>
+      <label class="field">Jak jsou na partiářích psané figury (když některý hráč píše jinak, pozná se to samo)
+        <select id="notation"><option value="czech">česky, slovensky (K D V S J)</option><option value="unknown">poznat samo</option><option value="english">anglicky (K Q R B N)</option><option value="german">německy (K D T L S)</option><option value="polish">polsky (K H W G S)</option></select>
+      </label>
+      <div id="claudeBox" style="display:grid;gap:12px" hidden>
+        <p class="note"><b>Čtení platí autor aplikace.</b> Oba partiáře partie na jedné fotce ho stojí asi 1,20 Kč, partiář vyfocený zvlášť asi 0,75 Kč. Turnaj se 100 partiemi po dvou partiářích na jedné fotce vyjde asi na 130 Kč. Na konci můžeš dobrovolně přispět. Denní limit je 200 partiářů pro všechny dohromady; když je naplněný a nutně to potřebuješ, můžeš pokračovat.</p>
+        <label class="field">Vlastní klíč ke Claude API (nepovinný, začíná sk-ant, čtení pak platíš ty)
+          <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <label class="check"><input type="checkbox" id="rememberKey"> Zapamatovat v tomto prohlížeči (na GitHub Pages ho přečtou i ostatní stránky téhož účtu)</label>
+      </div>
+      <p class="note" id="keyInfo" hidden>Klíč získáš na <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">platform.claude.com</a>. S vlastním klíčem jdou fotky z prohlížeče přímo do Claude API, čte je Claude Sonnet a partie s oběma partiáři na jedné fotce stojí odhadem 0,05 USD bez daně, partiář vyfocený zvlášť 0,03 USD. Bez něj jdou přes server autora (Google Apps Script), který je neukládá, také do Claude API firmy Anthropic.</p>
+      <details id="batchBox" class="more">
+        <summary>Levnější čtení s čekáním</summary>
+        <div>
+          <p class="note">Stojí autora polovinu a čte stejně dobře, jen se na výsledek čeká: většinou do hodiny, nejdéle 24 hodin. Po odeslání můžeš stránku zavřít. Vrať se ve stejném prohlížeči a výsledek tady vyzvedni. Fotky zůstanou u Anthropic nejdéle 29 dní. S vlastním klíčem tohle čtení nejde.</p>
+          <div class="row">
+            <button class="btn" type="button" id="batchBtn"></button>
+            <button class="btn primary" type="button" id="batchGet" hidden></button>
+            <button class="btn" type="button" id="batchDrop" hidden>Nečekat na výsledek</button>
+          </div>
+          <p class="status" id="batchStatus" role="status"></p>
+        </div>
+      </details>
+    </div>
+  </details>
 
   <section class="card" id="looseCard" aria-labelledby="hLoose" hidden>
-    <h2 id="hLoose">Nepřiřazené partiáře</h2>
-    <p class="note">Jména ani tahy neukázaly na jedinou partii. Vyber ji podle fotky.</p>
-    <div id="loose" style="display:grid;gap:12px"></div>
+    <h2 id="hLoose">Ke které partii fotky patří</h2>
+    <p class="note" id="looseNote"></p>
+    <div id="loose"></div>
+    <button class="btn primary done" type="button" id="looseBtn"></button>
+    <p class="status" id="looseStatus" role="status"></p>
   </section>
 
   <section class="card" id="gamesCard" aria-labelledby="hGames" hidden>
-    <h2 id="hGames">4. Partie</h2>
+    <h2 id="hGames">Partie</h2>
     <p class="status" id="gamesInfo"></p>
-    <label class="check"><input type="checkbox" id="onlyTodo"> Jen partie, na kterých je co dělat</label>
-    <details id="fillBox" hidden>
-      <summary>Vyplnit turnaj, datum a kolo hromadně</summary>
-      <form id="fillForm" style="display:grid;gap:12px;margin-top:12px">
+    <div class="row">
+      <button class="btn primary" type="button" id="checkBtn" hidden></button>
+      <button class="btn" type="button" id="downloadBtn">Stáhnout PGN s tahy</button>
+    </div>
+    <label class="check"><input type="checkbox" id="onlyTodo"> Ukázat jen partie ke kontrole</label>
+    <details id="fillBox" class="more" hidden>
+      <summary>Vyplnit turnaj, datum a kolo u všech partií naráz</summary>
+      <form id="fillForm">
         <label class="field">Turnaj <input type="text" id="fillEvent" autocomplete="off"></label>
         <label class="field">Datum <input type="text" id="fillDate" autocomplete="off" placeholder="5. 1. 2027"></label>
         <label class="field">Kolo <input type="text" id="fillRound" autocomplete="off"></label>
@@ -191,17 +237,14 @@ a { color: var(--accent); }
       </form>
     </details>
     <table class="games"><thead><tr><th class="rnd">Kolo</th><th>Partie</th><th>Stav</th><th></th></tr></thead><tbody id="games"></tbody></table>
-    <label class="check"><input type="checkbox" id="markUncertain" checked> Označit nejisté tahy komentářem v PGN</label>
-    <div class="row">
-      <button class="btn primary" type="button" id="downloadBtn">Stáhnout PGN s tahy</button>
-      <button class="btn" type="button" id="clearBtn">Smazat turnaj z prohlížeče</button>
-    </div>
-    <p class="note">Rozdělaná práce se ukládá v tomto prohlížeči, i fotky (už se schovanými podpisy). Až budeš hotov(a), smaž ji.</p>
+    <label class="check"><input type="checkbox" id="markUncertain" checked> Nejisté tahy označit v PGN komentářem</label>
+    <p class="note">Rozdělaná práce i fotky se schovanými podpisy se ukládají jen v tomto prohlížeči. Až si PGN stáhneš, turnaj smaž.</p>
+    <div class="row"><button class="btn" type="button" id="clearBtn">Smazat turnaj z prohlížeče</button></div>
   </section>
 
   <section class="card" id="doubtCard" aria-labelledby="hDoubt" hidden>
     <h2 id="hDoubt">Podezřelé tahy</h2>
-    <p class="note">Tahy, které jdou zahrát, ale motoru nebo zápisu neodpovídají. Hledají se jen v partiích, kde už není nic nejistého. U každého porovnej výřezy z partiářů a rozhodni.</p>
+    <p class="note">Jdou zahrát, ale podle šachového motoru nebo zápisu mohl hráč hrát něco jiného. Hledají se jen v partiích, kde už není nic nejistého. Porovnej je s partiářem a rozhodni.</p>
     <table class="games"><thead><tr><th>Partie</th><th>Tah</th><th>Proč</th><th></th></tr></thead><tbody id="doubts"></tbody></table>
     <div class="row"><button class="btn primary" type="button" id="doubtBtn">Projít podezřelé tahy</button></div>
     <p class="status" id="doubtStatus" role="status"></p>
@@ -209,10 +252,11 @@ a { color: var(--accent); }
 
   <div class="result" id="result" hidden>
     <section class="card" aria-labelledby="hReview">
+      <div class="row"><button class="btn" type="button" id="backBtn">Zpět na seznam partií</button><span class="note" id="bgNote"></span></div>
       <h2 id="hReview">Kontrola tahů</h2>
       <p class="note" id="headNote">Zkontroluj hlavičku a doplň, co se z partiáře nepřečetlo. Jména piš ve tvaru Příjmení, Jméno.</p>
       <div id="review"></div>
-      <div class="row"><button class="btn primary" type="button" id="nextBtn">Další partie k ověření</button></div>
+      <button class="btn done" type="button" id="nextBtn"></button>
     </section>
     <details class="card photos-card" open>
       <summary>Fotky pro porovnání (klepnutím zvětšíš)</summary>
@@ -256,7 +300,7 @@ a { color: var(--accent); }
   // Bez rozlosování: partie vznikají z partiářů, hlavička je v done[g].headers. Partie bez partiáře zůstane jen jako prázdné číslo.
   let own = true;
   const NO_DRAW = { white: '', black: '', round: '', result: '*' };
-  // photos: { id, name, blob, thumb, two, cut (0–1), ready, bad ([k] partiáře, na kterých se nenašla tabulka), unsure (možná otočená, uživatel ji neviděl), solo (společné čtení nejde), batch (id dávky, ve které fotka čeká na přečtení), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
+  // photos: { id, name, blob, thumb, two, cut (0–1), ready, bad ([k] partiáře, na kterých se nenašla tabulka), many (nejspíš víc než dva partiáře), unsure (možná otočená, uživatel ji neviděl), solo (společné čtení nejde), batch (id dávky, ve které fotka čeká na přečtení), sheets: [{ text, game (null | index | -1 nepoužít), error, pair, doubt, alone }] }
   // pair: text je ze společného čtení obou partiářů; doubt: bylo nejisté, alone je pak čtení samotného partiáře
   // blob je do projití (ready) původní soubor jen v paměti; potom fotka se zakrytými podpisy, ta se ukládá a odesílá
   let photos = [];
@@ -298,7 +342,7 @@ a { color: var(--accent); }
     const text = Tournament.decode(new Uint8Array(await f.arrayBuffer()));
     if (!Tournament.parse(text).length) { alert('V souboru ' + f.name + ' nejsou žádné partie.'); return; }
     if (photos.some(p => p.sheets.some(s => s.text)) && !confirm('Použít tohle rozlosování? Přečtené partiáře se přiřadí znovu a ruční opravy tahů i hlaviček se zahodí.')) return;
-    setPgn(text, f.name);
+    setPgn(text, f.name); picked = {};
     [saved, filled].forEach(o => Object.keys(o).forEach(k => delete o[k]));
     store(s => s.delete(IDBKeyRange.bound('g', 'g:'))); // klíče g0–g999
     photos.forEach(p => p.sheets.forEach(s => { s.game = null; })); savePhotos(photos);
@@ -315,9 +359,10 @@ a { color: var(--accent); }
     const t = el('canvas', { width: Math.round(200 * Math.min(1, c.width / c.height)), height: Math.round(200 * Math.min(1, c.height / c.width)) });
     t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
     p.thumb = t.toDataURL('image/jpeg', 0.7);
-    p.ready = true; p.bad = []; p.unsure = unsure;
+    p.ready = true; p.bad = []; p.many = false; p.unsure = unsure;
     if (p.two) { // společné čtení potřebuje tabulku na obou partiářích: říct to dřív, než se zaplatí čtení
-      p.bad = await SheetGrid.missing([(await sheetImage(p, 0)).preview, (await sheetImage(p, 1)).preview]);
+      const w = await SheetGrid.widths([(await sheetImage(p, 0)).preview, (await sheetImage(p, 1)).preview]);
+      p.bad = [0, 1].filter(k => !w[k]); p.many = w.some(x => x && x < SheetGrid.NARROW);
     }
     return savePhoto(p, true);
   }
@@ -326,25 +371,29 @@ a { color: var(--accent); }
   const noTable = p => !!(p.ready && p.bad && p.bad.length && p.sheets.every(s => !s.text));
 
   function renderPhotos() {
-    const w = waiting().length, unclear = photos.some(p => !p.unsure && noTable(p));
-    $('tableNote').hidden = !unclear; $('tableNote').textContent = tableNote();
+    const w = waiting().length, notes = [photos.some(p => !p.unsure && !p.many && noTable(p)) && tableNote(), photos.some(p => p.many) && MANY].filter(Boolean);
+    $('tableNote').hidden = !notes.length; $('tableNote').textContent = notes.join(' ');
+    $('startCard').classList.toggle('going', !!photos.length); $('sample').hidden = !!photos.length; $('photoTip').hidden = allReads().length > 0;
+    $('pickPhotos').classList.toggle('primary', !photos.length); $('pickPhotos').textContent = photos.length ? 'Přidat další fotky' : 'Přidat fotky';
     $('hideBtn').hidden = $('coveredBtn').hidden = !w;
     $('hideBtn').textContent = 'Schovat podpisy (zbývá ' + w + ')';
     $('photoList').replaceChildren(...photos.map((p, i) => {
       const read = p.sheets.filter(s => s.text).length, err = p.sheets.find(s => s.error);
-      const state = !p.ready ? 'podpisy neprojité' : p.batch ? 'čeká na levnější čtení' : err ? err.error : read ? 'přečteno' : p.unsure ? 'možná je otočená, klepni' : noTable(p) ? 'nevidím celou tabulku tahů (' + p.bad.map(k => ['vlevo', 'vpravo'][k]).join(' i ') + ')' : 'připraveno';
+      const state = !p.ready ? 'podpisy neprojité' : p.batch ? 'čeká na levnější čtení' : err ? err.error : p.many ? 'nejspíš víc než dva partiáře' : read ? 'přečteno' : p.unsure ? 'možná je otočená, klepni' : noTable(p) ? 'nevidím celou tabulku tahů (' + p.bad.map(k => ['vlevo', 'vpravo'][k]).join(' i ') + ')' : 'připraveno';
       return el('button', { type: 'button', className: 'ph' + (p.ready ? '' : ' wait'), title: p.name, onclick: () => edit(i) },
         p.thumb ? el('img', { src: p.thumb, alt: '' }) : el('span', { className: 'none', textContent: 'schovat podpisy' }),
-        el('b', { textContent: p.name }), el('small', { className: err || p.unsure || noTable(p) ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
+        el('b', { textContent: p.name }), el('small', { className: err || p.many || p.unsure || noTable(p) ? 'err' : '', textContent: (p.two ? '2 partiáře, ' : '') + state }));
     }));
     updateRead();
   }
+  const MANY = 'Na fotkách označených „nejspíš víc než dva partiáře“ se listy přečtou špatně. Na jedné fotce můžou být nejvýš dva: klepni na ni, odeber ji a přidej listy vyfocené po dvou.';
   const tableNote = () => 'U označených fotek nejde celou tabulku tahů najít, takže ' + (ownWay() ? 'je vlastní čtečka nepřečte' : 'se oba partiáře nepřečtou společně, ale každý zvlášť, a chyb bude nejspíš víc') + '. Když předěl nevede mezi partiáři, klepni na fotku a posuň ho. Jinak: ' + SheetGrid.ADVICE;
   $('pickPhotos').onclick = () => $('photoInput').click();
   $('photoInput').addEventListener('change', e => {
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // ať prohlížeč rozdělaný turnaj sám nesmaže
     let id = Math.max(0, ...photos.map(p => p.id));
-    for (const f of e.target.files) photos.push({ id: ++id, name: f.name, blob: f, two: $('twoAll').checked, cut: 0.5, ready: false, sheets: newSheets($('twoAll').checked) });
+    // výběr souborů na Windows dává první ten, na který se klepnulo naposled; podle pořadí fotek se navrhují partie
+    for (const f of [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, 'cs', { numeric: true }))) photos.push({ id: ++id, name: f.name, blob: f, two: $('twoAll').checked, cut: 0.5, ready: false, sheets: newSheets($('twoAll').checked) });
     e.target.value = '';
     say('photoStatus'); renderPhotos();
   });
@@ -394,6 +443,7 @@ a { color: var(--accent); }
   const WAY = 'photo-to-pgn-turnaj-way', ways = [...document.querySelectorAll('input[name=way]')], ownWay = () => ways[0].checked;
   try { ways[1].checked = localStorage.getItem(WAY) === 'claude'; ways[0].checked = !ways[1].checked; } catch (e) { /* bez úložiště */ }
   ways.forEach(w => w.addEventListener('change', () => { try { localStorage.setItem(WAY, w.value); } catch (e) { /* bez úložiště */ } renderPhotos(); }));
+  if (!ownWay()) $('setBox').open = true; // kdo čtení platí a kam jdou fotky, má být vidět
   const KEY = 'photo-to-pgn-key';
   try { const k = localStorage.getItem(KEY); if (k) { $('apiKey').value = k; $('rememberKey').checked = true; } } catch (e) { /* bez úložiště */ }
   function saveKey() {
@@ -414,9 +464,12 @@ a { color: var(--accent); }
   const price = jobs => jobs.reduce((sum, x) => sum + (x.s ? SHEET_KC : PAIR_KC), 0);
   function updateRead() {
     const jobs = unread(), n = count(jobs), wait = photos.filter(p => p.batch).length;
-    $('ownInfo').hidden = !ownWay(); $('claudeBox').hidden = $('keyInfo').hidden = ownWay();
+    $('ownInfo').hidden = !ownWay() || (photos.length > 0 && !n && !waiting().length); $('pgnTip').hidden = !own; $('claudeBox').hidden = $('keyInfo').hidden = ownWay();
     $('batchBox').hidden = ownWay() && !wait; // odeslaná dávka jde vyzvednout pořád
     ways.forEach(w => { w.disabled = !!controller; });
+    $('setNow').textContent = 'Nastavení čtení: ' + (ownWay() ? 'vlastní čtečka' : 'Claude') + ', figury ' + $('notation').selectedOptions[0].textContent;
+    $('bgNote').textContent = controller ? 'Na pozadí se dál čte, zbývá partiářů: ' + n + '.' : '';
+    $('readBtn').hidden = !n || !!controller;
     $('readBtn').disabled = !n || !!controller;
     $('readBtn').textContent = 'Přečíst partiáře' + (n ? ' (' + n + (ownWay() ? ', zdarma)' : ownKey() ? ', asi ' + (price(jobs) / 25).toFixed(2) + ' USD bez daně)' : ', autora to bude stát asi ' + Math.ceil(price(jobs)) + ' Kč)') : '');
     $('stopBtn').hidden = !controller;
@@ -425,7 +478,19 @@ a { color: var(--accent); }
     $('batchGet').hidden = $('batchDrop').hidden = !wait;
     $('batchGet').disabled = $('batchDrop').disabled = !!controller;
     $('batchGet').textContent = 'Vyzvednout výsledek (fotek: ' + wait + ')';
-    if (wait) $('batchBox').open = true;
+    if (wait) $('setBox').open = $('batchBox').open = true;
+    renderSteps();
+  }
+  // Pruh nahoře: co je hotové a co je teď na řadě
+  function renderSteps() {
+    const read = allReads().length, all = photos.reduce((n, p) => n + p.sheets.length, 0), w = waiting().length;
+    const loose = allReads().filter(x => x.s.game == null).length, list = shown().filter(g => done[g] !== null), left = list.filter(g => done[g] === undefined || state(g)[1]).length;
+    document.querySelector('main').classList.toggle('work', read > 0 && read === all && !w);
+    const steps = [['Fotky', w ? 'podpisy: zbývá ' + w : photos.length ? 'přidáno ' + photos.length : '', photos.length && !w], ['Čtení', all ? 'přečteno ' + read + ' z ' + all : '', read && read === all]];
+    if (!own || loose) steps.push(['Přiřazení', loose ? 'zbývá ' + loose : '', read && !loose]);
+    steps.push(['Kontrola', list.length ? (left ? 'zbývá ' + left + ' z ' + list.length : 'hotovo') : '', list.length && !left], ['PGN', '', false]);
+    const now = steps.findIndex(s => !s[2]);
+    $('steps').replaceChildren(...steps.map(([name, text, past], i) => { const li = el('li', { className: past ? 'past' : '' }, el('b', { textContent: name }), text); if (i === now) li.setAttribute('aria-current', 'step'); return li; }));
   }
   // Jeden partiář z fotky (u dvou vedle sebe levá nebo pravá část)
   const sheetBlob = (p, k) => (p.two ? Signatures.half(p.blob, p.cut, k) : p.blob);
@@ -627,16 +692,18 @@ a { color: var(--accent); }
     if (Scoresheet.normResult(t.headers.result) === '*') t.headers.result = end.result || '';
     return { headers: t.headers, plies, rows, lang, game: s.game };
   }
-  // Je na partiáři pokračování partie z předchozího listu?
-  const nexts = new Map();
-  function isNext(s) {
-    if (!nexts.has(s.text)) nexts.set(s.text, Tournament.isNext(readOf(s).plies, Chess));
-    return nexts.get(s.text);
+  // Je na partiáři pokračování partie z předchozího listu? Když má stejné tahy jako první list vedle na fotce, je to jen špatně přečtený partiář soupeře.
+  const nexts = new Map(), once = (key, fn) => { if (!nexts.has(key)) nexts.set(key, fn()); return nexts.get(key); };
+  function isNext({ p, s }) {
+    const looks = s => once(s.text, () => Tournament.isNext(readOf(s).plies, Chess));
+    if (!looks(s)) return false;
+    const mate = p.sheets.find(x => x !== s && x.text);
+    return !(mate && !looks(mate) && once(s.text + mate.text, () => Tournament.mates(readOf(s).plies, readOf(mate).plies)));
   }
   const inGame = g => allReads().filter(x => x.s.game === g);
   // Partiáře partie, každý hráč jednou; next = jeho pokračování na dalším listu
   function sheetsOf(g) {
-    const all = inGame(g), firsts = all.filter(x => !isNext(x.s)), more = all.filter(x => isNext(x.s)), key = x => ({ photo: x.p, k: x.k });
+    const all = inGame(g), firsts = all.filter(x => !isNext(x)), more = all.filter(isNext), key = x => ({ photo: x.p, k: x.k });
     if (!firsts.length) return more;
     Tournament.pairNext(firsts.map(key), more.map(key), photos).forEach((i, m) => { if (i >= 0) firsts[i].next = more[m]; });
     return firsts;
@@ -731,9 +798,9 @@ a { color: var(--accent); }
   // reread: přibylo čtení, partie s dvěma nejistými partiáři se spočítá znovu i při stejném počtu
   function matchAll(reread) {
     // pokračování se přiřazuje podle pořadí fotek, proto až když jsou přečtené všechny
-    const hold = controller || waiting().length || unread().length || photos.some(p => p.batch), list = allReads().filter(x => !hold || x.s.game != null || !isNext(x.s));
+    const hold = controller || waiting().length || unread().length || photos.some(p => p.batch), list = allReads().filter(x => !hold || x.s.game != null || !isNext(x));
     if (games.length || list.length) {
-      const reads = list.map(x => Object.assign(readOf(x.s), { photo: x.p, next: isNext(x.s) })), found = own ? Tournament.group(reads, games.length) : Tournament.assign(games, reads);
+      const reads = list.map(x => Object.assign(readOf(x.s), { photo: x.p, next: isNext(x) })), found = own ? Tournament.group(reads, games.length) : Tournament.assign(games, reads);
       if (own) found.forEach(g => { while (games.length <= g) games.push(NO_DRAW); });
       const moved = new Set();
       found.forEach((g, i) => { if (g !== list[i].s.game) { list[i].s.game = g; moved.add(list[i].p); if (g >= 0 && reads[i].next && done[g]) forget(g); } });
@@ -747,7 +814,7 @@ a { color: var(--accent); }
   // bez jmen se partie pozná aspoň podle fotky
   const label = g => (head(g).white || '?') + ' – ' + (head(g).black || '?') + (head(g).white || head(g).black || !inGame(g).length ? '' : ' (' + inGame(g)[0].p.name + ')');
   // Partie, jak jdou za sebou v tabulce a v PGN: podle rozlosování, bez něj podle fotek
-  const shown = () => (own ? [...new Set(allReads().map(x => x.s.game))].filter(g => g != null && g >= 0) : games.map((_, g) => g));
+  const shown = () => (own ? [...new Set(allReads().map(x => x.s.game))].filter(g => g != null && g >= 0 && g < games.length) : games.map((_, g) => g));
   function state(g) {
     const d = done[g];
     if (d === undefined) return ['počítám…', false, false];
@@ -762,17 +829,23 @@ a { color: var(--accent); }
     return ['bez nejistot, ' + d.sans.length + ' půltahů' + (d.n < 2 ? ', jen 1 partiář' : '') + (d.result === '*' && games[g].result === '*' ? ', chybí výsledek' : ''), d.result === '*' && games[g].result === '*', false];
   }
   function renderInfo() {
-    const list = shown(), st = list.map(state), wait = list.filter(g => done[g] === undefined).length, have = list.filter(g => done[g] !== null).length;
-    say('gamesInfo', (own ? 'Partie: ' + list.length : 'Partiář má ' + have + ' z ' + games.length + ' partií') + ', z toho k ověření ' + st.filter(s => s[1]).length + (wait ? ', počítá se ještě ' + wait : '') + (unlooked() ? (down ? '. Šachový motor neběží, bez druhé kontroly zůstává partií: ' : '. Motor ještě hledá podezřelé tahy, zbývá partií: ') + unlooked() : '') + '.');
+    const list = shown(), st = list.map(state), wait = list.filter(g => done[g] === undefined).length, have = list.filter(g => done[g] !== null).length, todo = st.filter(s => s[1]).length, others = todo - (open >= 0 && state(open)[1] ? 1 : 0);
+    say('gamesInfo', (own ? 'Partie: ' + list.length : 'Partiář má ' + have + ' z ' + games.length + ' partií') + ', ke kontrole ' + todo + (wait ? ', počítá se ještě ' + wait : '') + (unlooked() ? (down ? '. Šachový motor neběží, bez druhé kontroly zůstává partií: ' : '. Motor ještě hledá podezřelé tahy, zbývá partií: ') + unlooked() : '') + '.');
     $('downloadBtn').disabled = !!wait;
+    $('checkBtn').hidden = !todo; $('checkBtn').textContent = 'Zkontrolovat partie (' + todo + ')';
+    $('downloadBtn').classList.toggle('primary', !todo && done.some(Boolean));
+    $('games').parentElement.hidden = !have; // jen rozlosování bez partiářů: není co ukázat
+    $('nextBtn').textContent = others ? 'Další partie ke kontrole (zbývá ' + others + ')' : 'Zpět na seznam partií';
+    $('nextBtn').classList.toggle('primary', open >= 0 && done[open] !== undefined && !state(open)[1]);
+    renderSteps();
     renderDoubts();
   }
   let rows = []; // řádek tabulky podle partie; při výpočtu se mění jen ten hotový, ať klepnutí nemine tlačítko
   function row(i) {
     const st = state(i);
-    return el('tr', { className: i === open ? 'cur' : '' }, el('td', { className: 'rnd', textContent: head(i).round }), el('td', { textContent: label(i) }),
-      el('td', { className: st[2] ? 'warn' : '', textContent: st[0] }),
-      el('td', {}, done[i] ? el('button', { type: 'button', className: 'btn', textContent: 'Otevřít', ariaLabel: 'Otevřít ' + label(i), onclick: () => openGame(i, true) }) : ''));
+    return el('tr', {}, el('td', { className: 'rnd', textContent: head(i).round }), el('td', { textContent: label(i) }),
+      el('td', { className: st[2] ? 'warn' : done[i] && !st[1] ? 'good' : '', textContent: st[0] }),
+      el('td', {}, done[i] ? el('button', { type: 'button', className: 'btn', textContent: st[1] ? 'Zkontrolovat' : 'Otevřít', ariaLabel: (st[1] ? 'Zkontrolovat ' : 'Otevřít ') + label(i), onclick: () => openGame(i, true) }) : ''));
   }
   function renderGames() {
     $('gamesCard').hidden = !shown().length;
@@ -798,47 +871,112 @@ a { color: var(--accent); }
     });
     say('fillStatus', list.length ? 'Vyplněno, počet partií: ' + list.length + '.' : 'Všechny partie už kolo mají. Pokud je chceš přepsat, zruš zaškrtnutí.', !list.length);
     renderGames();
-    if (list.includes(open)) openGame(open);
   };
 
-  const urls = []; // obrázky otevřené partie a nepřiřazených partiářů
-  async function sheetImg(x, group) {
+  let urls = []; // obrázky otevřené partie
+  async function sheetImg(x) {
     const url = URL.createObjectURL(await sheetBlob(x.p, x.k));
-    urls.push({ group, url });
+    urls.push(url);
     return el('img', { src: url, alt: 'Partiář z fotky ' + x.p.name });
   }
-  const freeUrls = group => urls.filter(u => u.group === group).forEach(u => { URL.revokeObjectURL(u.url); urls.splice(urls.indexOf(u), 1); });
-  function gameSelect(x) {
-    const n = {}, more = {}, next = isNext(x.s); // první listy a pokračování v partiích
-    allReads().forEach(y => { const c = isNext(y.s) ? more : n; c[y.s.game] = (c[y.s.game] || 0) + 1; });
-    const room = i => (next ? (more[i] || 0) < Math.max(1, n[i] || 0) : (n[i] || 0) < Tournament.SHEETS_PER_GAME);
-    const s = el('select', { ariaLabel: 'Partie k fotce ' + x.p.name }, x.s.game == null ? el('option', { value: '', textContent: 'Vyber partii…' }) : '', el('option', { value: '-1', textContent: 'Nepoužít' }));
-    shown().forEach(i => { if (i === x.s.game || room(i)) s.append(el('option', { value: i, textContent: (head(i).round || '') + '  ' + label(i) })); });
-    if (own && (x.s.game == null || (n[x.s.game] || 0) + (more[x.s.game] || 0) > 1)) s.append(el('option', { value: games.length, textContent: 'Samostatná partie' }));
-    s.value = x.s.game == null ? '' : x.s.game;
-    s.onchange = () => {
+  // Vejde se list do partie? Počty se spočítají jednou pro celou nabídku.
+  function rooms() {
+    const n = {}, more = {};
+    allReads().forEach(y => { const c = isNext(y) ? more : n; c[y.s.game] = (c[y.s.game] || 0) + 1; });
+    return { sheets: g => (n[g] || 0) + (more[g] || 0), room: (x, g) => Tournament.room(isNext(x), n[g] || 0, more[g] || 0) };
+  }
+  // Přeřadí listy: [[list, partie]]; vrací, kolik se jich nevešlo
+  function assignTo(list) {
+    const touched = new Set(), moved = new Set();
+    let full = 0;
+    list.forEach(([x, g]) => {
+      if (g >= 0 && !rooms().room(x, g)) { full++; return; }
       const old = x.s.game;
-      x.s.game = s.value === '' ? null : +s.value; savePhoto(x.p);
+      x.s.game = g; moved.add(x.p);
       // přesunutý partiář: opravy tahů v původní partii patřily k němu
-      if (old != null && old >= 0) { delete saved[old]; if (sheetsOf(old).length) forget(old); }
-      if (x.s.game != null && x.s.game >= 0) forget(x.s.game);
-      matchAll();
-    };
+      if (old != null && old >= 0) { delete saved[old]; if (sheetsOf(old).length) touched.add(old); }
+      if (g >= 0) touched.add(g);
+    });
+    savePhotos([...moved]); touched.forEach(forget); matchAll();
+    return full;
+  }
+  const gameOption = i => el('option', { value: i, textContent: (head(i).round || '') + '  ' + label(i) });
+  // Změna partie u listu, který už v nějaké je
+  function gameSelect(x) {
+    const { sheets, room } = rooms(), s = el('select', { ariaLabel: 'Partie k fotce ' + x.p.name });
+    shown().forEach(i => { if (i === x.s.game || room(x, i)) s.append(gameOption(i)); });
+    if (own && sheets(x.s.game) > 1) s.append(el('option', { value: games.length, textContent: 'Samostatná partie' }));
+    s.append(el('option', { value: '-1', textContent: 'Nepoužít' }));
+    s.value = x.s.game;
+    s.onchange = () => assignTo([[x, +s.value]]);
     return s;
   }
-  let looseKey = '';
-  async function renderLoose() {
-    const list = games.length ? allReads().filter(x => x.s.game == null && !(controller && isNext(x.s))) : []; // pokračování se přiřadí po dočtení
-    $('looseCard').hidden = !list.length;
-    const key = list.map(x => x.p.id + '.' + x.k).join() + '|' + allReads().map(x => x.s.game).join();
-    if (key === looseKey) return;
-    looseKey = key; freeUrls('loose');
-    const rows = await Promise.all(list.slice(0, 20).map(async x => {
-      const h = readOf(x.s).headers;
-      return el('div', { className: 'loose' }, await sheetImg(x, 'loose'), el('div', {}, el('span', { textContent: x.p.name + (isNext(x.s) ? ' – pokračování partie' : '') + ' – přečteno: ' + (h.white || '?') + ' – ' + (h.black || '?') }), gameSelect(x)));
+
+  // Nepřiřazené fotky: aplikace partii navrhne, člověk návrhy projde a potvrdí všechny naráz
+  let picked = {}; // ruční volba, která ještě není potvrzená { 'fotka.list': hodnota výběru }
+  const cards = new Map(); // fotka -> { box, photo, url, fields: [{ select, xs }] }; karty zůstávají, ať se při čtení nepřekreslují pod rukou
+  // Zmenšená fotka na kartu, po jedné: plné fotky celého kola by zaplnily paměť telefonu
+  let shrinking = Promise.resolve();
+  const shrink = (p, img) => { shrinking = shrinking.then(async () => { const c = cards.get(p); if (c && c.photo === img) { c.url = URL.createObjectURL(await toBlob(await draw(p.blob, 0, [], 1600))); img.src = c.url; } }).catch(() => {}); };
+  const keyOf = x => x.p.id + '.' + x.k;
+  function suggest(list) {
+    if (own) return x => picked[keyOf(x)] || (list.filter(y => y.p === x.p).length > 1 ? 'new' : '');
+    const all = photos.flatMap(p => p.sheets.map((s, k) => ({ p, s, k }))).filter(x => x.s.text || x.p.two); // nepřečtená dvojice drží místo v pořadí
+    const found = Tournament.propose(games, all.map(x => {
+      const pick = picked[keyOf(x)];
+      return Object.assign(x.s.text ? readOf(x.s) : { headers: {}, plies: [] }, { photo: x.p, next: !!x.s.text && isNext(x), game: x.s.game != null ? x.s.game : pick == null ? null : pick === '' ? -1 : +pick });
     }));
-    if (key === looseKey) $('loose').replaceChildren(...rows, list.length > 20 ? 'a dalších ' + (list.length - 20) : '');
+    const by = new Map(all.map((x, i) => [keyOf(x), found[i]]));
+    return x => { const k = keyOf(x), g = by.get(k); return picked[k] != null ? picked[k] : g == null ? '' : String(g); };
   }
+  function looseSelect(xs, value, room) {
+    const s = el('select', { ariaLabel: 'Partie k fotce ' + xs[0].p.name }, el('option', { value: '', textContent: 'Vyber partii…' }));
+    if (own) s.append(el('option', { value: 'new', textContent: 'Samostatná partie' }));
+    shown().forEach(i => { if (String(i) === value || xs.every(x => room(x, i))) s.append(gameOption(i)); });
+    s.append(el('option', { value: '-1', textContent: 'Nepoužít' }));
+    s.value = value;
+    s.onchange = () => { xs.forEach(x => { picked[keyOf(x)] = s.value; }); renderLoose(); };
+    return s;
+  }
+  function renderLoose() {
+    const list = games.length ? allReads().filter(x => x.s.game == null && !(controller && isNext(x))) : []; // pokračování se přiřadí po dočtení
+    $('looseCard').hidden = !list.length;
+    const by = new Map(), value = list.length ? suggest(list) : null, { room } = rooms();
+    list.forEach(x => by.set(x.p, (by.get(x.p) || []).concat(x)));
+    cards.forEach((c, p) => { if (!by.has(p)) { URL.revokeObjectURL(c.url); cards.delete(p); } });
+    by.forEach((xs, p) => {
+      if (!cards.has(p)) {
+        const box = el('div', { className: 'loose' }), photo = el('img', { src: p.thumb, alt: '' });
+        const img = el('button', { type: 'button', ariaLabel: 'Ukázat celou fotku ' + p.name, onclick: () => box.classList.toggle('whole') }, photo);
+        cards.set(p, { box, photo, img, fields: [] }); shrink(p, photo);
+      }
+      const c = cards.get(p), groups = xs.every(x => value(x) === value(xs[0])) ? [xs] : xs.map(x => [x]);
+      if (c.fields.length === groups.length && c.box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT' && c.fields.every((f, i) => f.xs.length === groups[i].length)) return; // právě se v něm vybírá
+      c.fields = groups.map(xs => ({ xs, select: looseSelect(xs, value(xs[0]), room) }));
+      c.box.replaceChildren(c.img, ...c.fields.map(({ xs, select }) => {
+        const h = readOf(xs[0].s).headers, names = h.white || h.black ? ', přečteno: ' + (h.white || '?') + ' – ' + (h.black || '?') : '';
+        return el('label', { className: 'field' }, p.name + (p.two && xs.length < 2 ? ', partiář ' + ['vlevo', 'vpravo'][xs[0].k] : '') + (xs.every(isNext) && groups.length > 1 ? ', pokračování partie' : '') + names, select);
+      }));
+    });
+    const boxes = [...by.keys()].sort((a, b) => a.id - b.id).map(p => cards.get(p).box);
+    if (boxes.length !== $('loose').children.length || boxes.some((b, i) => b !== $('loose').children[i])) $('loose').replaceChildren(...boxes);
+    const ready = [...cards.values()].flatMap(c => c.fields).filter(f => f.select.value !== '').length;
+    $('looseNote').textContent = own ? 'Aplikace nepoznala, ke které partii tyhle listy patří. Vyber ji podle fotky.'
+      : 'Partie jsou navržené podle pořadí fotek a rozlosování. Porovnej jména na fotce s vybranou partií. Když něco nesedí, vyber správnou partii, další návrhy se posunou za ní. Klepnutím na fotku ji uvidíš celou.';
+    $('looseBtn').disabled = !ready;
+    $('looseBtn').textContent = 'Potvrdit přiřazení' + (ready ? ' (' + ready + ')' : '');
+  }
+  $('looseBtn').onclick = () => {
+    let next = games.length;
+    const list = [...cards.values()].flatMap(c => c.fields).filter(f => f.select.value !== '').flatMap(({ xs, select }) => {
+      const g = select.value === 'new' ? next++ : +select.value;
+      return xs.filter(x => x.p.sheets.includes(x.s) && x.s.game == null).map(x => [x, g]);
+    });
+    picked = {};
+    const full = assignTo(list);
+    say('looseStatus', full ? 'Listy, které se do vybrané partie nevešly: ' + full + '. V partii může být od každého hráče jeden list a jeho pokračování.' : '', full);
+    if (!full && $('looseCard').hidden) $('gamesCard').scrollIntoView({ block: 'start' });
+  };
 
   let open = -1, opening = 0, openData = null;
   // Výřezy právě kontrolovaného tahu z obou partiářů; fotka, na které se tabulka nenašla, zůstane jen celá
@@ -871,7 +1009,7 @@ a { color: var(--accent); }
   }
   // Oprava se uloží hned; výsledek se dopočítá v kontrole, nebo v compute(), když uživatel mezitím otevře jinou partii
   function keep() { if (open >= 0) { saved[open] = review.getState(); done[open] = undefined; saveGame(open); $('downloadBtn').disabled = true; } }
-  const review = ScoresheetReview.create($('review'), { run: front, sheet: document.querySelector('.photos-card'), onEdit: keep, czech: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
+  const review = ScoresheetReview.create($('review'), { run: front, sheet: document.querySelector('.photos-card'), onEdit: keep, czech: true, quick: true, engine: ChessEngine, onSelect: p => { selected = p; renderCrops(); }, onDone: nextDoubt, onChange: () => { if (open >= 0) { remember(open, review, openData, review.getState()); title(); renderGames(); } } });
   function title() {
     const h = review.getHeaders();
     $('hReview').textContent = 'Kontrola tahů: ' + (h.round ? h.round + ' ' : '') + (h.white || '?') + ' – ' + (h.black || '?');
@@ -903,7 +1041,17 @@ a { color: var(--accent); }
     await review.settled();
     if (open === g && walked && !review.selectNext()) nextGame();
   }
-  function closeGame() { open = -1; $('result').hidden = true; }
+  function closeGame() { open = -1; $('result').hidden = true; document.querySelector('main').classList.remove('checking'); }
+  // Zpět na seznam, i tlačítkem Zpět v telefonu
+  function leave() {
+    const g = open;
+    if (g < 0) return;
+    walked = null; closeGame(); renderGames(); compute(); lookAgain();
+    if (rows[g] && rows[g].isConnected) rows[g].scrollIntoView({ block: 'center' }); else $('gamesCard').scrollIntoView({ block: 'start' });
+  }
+  const inHistory = () => !!(history.state && history.state.game);
+  $('backBtn').onclick = () => { if (inHistory()) history.back(); else leave(); };
+  addEventListener('popstate', leave);
   // doubt: pořadí podezřelého tahu, na kterém procházení začne
   async function openGame(g, scroll, doubt) {
     open = g;
@@ -913,7 +1061,8 @@ a { color: var(--accent); }
     shots = []; cropKey = ''; bothSheets = false; $('bothBtn').hidden = true; $('crops').replaceChildren();
     $('result').classList.toggle('draw', !own);
     $('hReview').textContent = 'Kontrola tahů: ' + label(g);
-    $('result').hidden = false;
+    $('result').hidden = false; document.querySelector('main').classList.add('checking');
+    if (!inHistory()) history.pushState({ game: true }, '');
     renderGames();
     if (scroll) $('result').scrollIntoView({ block: 'start' });
     if (done.includes(undefined)) compute();
@@ -922,10 +1071,10 @@ a { color: var(--accent); }
     openData = d;
     review.load(d, saved[g], { onlyDoubts: doubt != null, at: doubt });
     title();
-    freeUrls('open');
+    urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
     const kids = [], found = [];
     const show = async x => {
-      const img = await sheetImg(x, 'open'); img.onclick = () => img.classList.toggle('big');
+      const img = await sheetImg(x); img.onclick = () => img.classList.toggle('big');
       const box = el('div', { className: 'sheet' }, img, el('label', { className: 'field' }, 'Patří k partii', gameSelect(x)));
       kids.push(box);
       await img.decode().catch(() => {});
@@ -939,10 +1088,10 @@ a { color: var(--accent); }
     $('photos').replaceChildren(...kids);
     shots = found; cropKey = ''; renderCrops();
   }
-  $('nextBtn').onclick = () => {
+  $('nextBtn').onclick = $('checkBtn').onclick = () => {
     const list = shown(), at = list.indexOf(open);
     for (let k = 1; k <= list.length; k++) { const g = list[(at + k) % list.length]; if (state(g)[1] && g !== open) { openGame(g, true); return; } }
-    $('gamesCard').scrollIntoView({ block: 'start' });
+    $('backBtn').click();
   };
   $('notation').addEventListener('change', () => { save('notation', $('notation').value); done.forEach((d, g) => { if (d) forget(g); }); matchAll(); });
 
