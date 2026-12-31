@@ -217,7 +217,7 @@
       if (composed !== plies) { composed = plies; compose = composer(plies); }
       const own = await compose;
       if (my !== turn) return false;
-      let r, open, made = null;
+      let r, open, made = null, list = plies;
       if (own) do {
         while (piece) await piece.catch(() => {});
         if (my !== turn) return false;
@@ -226,11 +226,12 @@
         if (!document.hidden) await new Promise(ok => setTimeout(ok)); // skládá se v hlavním vlákně: mezi kousky pustit klepnutí a překreslení
         if (my !== turn) return false;
       } while (!made.done && !enough(made.sans.length, 2, i => made.unsure[i]));
-      const ready = made && !made.done ? made.sans.length : plies.length; // zbytek se teprve skládá, hledat v něm tahy podle pravidel by jen zdržovalo
+      if (made) list = placed(plies, made.state);
+      const ready = made && !made.done ? made.sans.length : list.length; // zbytek se teprve skládá, hledat v něm tahy podle pravidel by jen zdržovalo
       do { // po kouscích, ať další oprava nečeká na dokončení celého výpočtu
         while (piece) await piece.catch(() => {}); // ve frontě nesmí čekat kousek, který už nikdo nepotřebuje
         if (my !== turn) return false;
-        piece = run('reconcile', plies.slice(0, ready), { lang, forced: made ? Object.assign({}, forced, made.sans) : forced, budget: BUDGET, second: data.second && { plies: secondPlies.slice(0, ready), lang: langOf(data.second.notation) } });
+        piece = run('reconcile', list.slice(0, ready), { lang, forced: made ? Object.assign({}, forced, made.sans) : forced, budget: BUDGET, second: data.second && { plies: secondPlies.slice(0, ready), lang: langOf(data.second.notation) } });
         try { r = await piece; } finally { piece = null; }
         if (my !== turn) return false;
         if (made) r.plies.forEach((p, i) => {
@@ -239,7 +240,7 @@
           p.flagged = !p.san || (!p.forced && made.unsure[i]);
         });
         // was = tah z předchozího výsledku, ať seznam neproblikne
-        for (let i = ready; i < plies.length; i++) { const q = plies[i], old = res && res.plies[i]; r.plies.push({ index: i, move_number: q.move_number, color: q.color, written: q.written || '', san: null, was: old && (old.san || old.was), pending: true, options: [], legal: [] }); }
+        for (let i = ready; i < list.length; i++) { const q = list[i], old = res && res.plies[i]; r.plies.push({ index: i, move_number: q.move_number, color: q.color, written: q.written || '', san: null, was: old && (old.san || old.was), pending: true, options: [], legal: [] }); }
         open = r.plies.findIndex(p => p.pending);
       } while (!made && open >= 0 && !enough(open, AHEAD, i => r.plies[i].flagged));
       // Ruční volby, které po dřívější opravě přestaly být legální, zapomenout
@@ -255,11 +256,12 @@
         }
         Object.keys(looked).forEach(i => { if (rechecked[i] !== r.plies[i].san) found[i] = looked[i]; });
       }
-      res = r; doubts = found;
-      if (need.length && ready === plies.length) analyse(need); // motor až na celou partii, ať nebere výkon skládání
+      res = r; doubts = found; view = list;
+      if (need.length && ready === list.length) analyse(need); // motor až na celou partii, ať nebere výkon skládání
       if (open >= 0) rest = finish(false);
       return true;
     }
+    let view = [], placed = null; // půltahy v pořadí, jak se hrálo: když hráč vynechal tah nebo řádek, liší se od plies (pořadí na papíře)
     let composed = null, compose = null; // zápis a jeho skládání; null, když není z vlastní čtečky nebo se model nestáhl
     async function composer(list) {
       if (!list.some(p => p.texts)) return null;
@@ -267,7 +269,8 @@
         const m = await import('./tahy/skladani.mjs');
         if (!m.usable(list)) return null;
         await m.load();
-        return m.composer(m.cells(list), { Chess: ChessC });
+        placed = m.placed;
+        return m.composer(m.cells(list), { Chess: ChessC, shifts: gaps && !list.some(p => p.sheets) });
       } catch (e) { return null; }
     }
     let piece = null;     // kousek, který se právě počítá
@@ -381,7 +384,7 @@
         if (!await layout()) return false;
         let end = saved ? saved.end : null;
         if (saved && saved.paper) { // nové čtení mohlo tahy posunout: opravy jdou za svým zápisem (starší uložená práce zápis nemá)
-          const to = Core.follows(saved.paper, plies), move = o => Object.fromEntries(Object.keys(o).filter(i => to[i] >= 0).map(i => [to[i], o[i]]));
+          const to = Core.follows(saved.paper, plies), move = o => Object.fromEntries(Object.keys(o).filter(i => !(to[i] < 0)).map(i => [to[i] ?? i, o[i]]));
           forced = move(forced); rechecked = move(rechecked);
           if (end != null) end = to[end - 1] >= 0 ? to[end - 1] + 1 : null;
         }
@@ -412,7 +415,7 @@
     }
     // Žádný tah tu nechybí: zpět k pořadí na papíře, volby před první mezerou platí dál
     function noGaps() {
-      const first = plies.findIndex(p => p.gap);
+      const first = view.findIndex(p => p.gap);
       gaps = false; tail = null;
       Object.keys(forced).forEach(k => { if (+k >= first) delete forced[k]; });
       edit(async () => await layout() && recompute(true), () => { cur = Math.max(0, firstProblem(first - 1)); });
@@ -422,7 +425,10 @@
     let tail = null;
     function endAfter(i) {
       if (i == null) { plies = plies.concat(tail || []); tail = null; }
-      else { tail = plies.slice(i + 1).concat(tail || []); plies = plies.slice(0, i + 1); Object.keys(forced).forEach(k => { if (+k > i) delete forced[k]; }); }
+      else {
+        const end = Math.max(...view.slice(0, i + 1).map((p, k) => (p.paper == null ? k : p.paper))) + 1; // kolik políček na papíře to je
+        tail = plies.slice(end).concat(tail || []); plies = plies.slice(0, end); Object.keys(forced).forEach(k => { if (+k > i) delete forced[k]; });
+      }
       edit(() => recompute(true));
     }
 
@@ -466,7 +472,7 @@
       const done = res.plies.filter(p => p.san || p.pending).length;
       const flagged = res.plies.filter((p, i) => p.san && (doubts[i] || (p.flagged && !forced[i]))).length;
       const unsure = res.plies.findIndex((p, i) => i >= (from || 0) && ((!p.san && !p.pending) || (p.flagged && !forced[i]))); // první nepřečtený nebo nejistý tah od indexu from
-      return { done, total: res.plies.length, finished: !partial() && firstProblem(-1) < 0, flagged, stopped: res.stoppedAt, unsure };
+      return { done, total: res.plies.length, finished: !partial() && firstProblem(-1) < 0, flagged, stopped: res.stoppedAt, unsure, shifted: view.some((p, i) => p.paper != null && p.paper !== i) };
     }
 
     function moveLabel(p) {
@@ -560,7 +566,7 @@
       }
       const legal = g.moves({ verbose: true });
       const chosen = p.san ? legal.find(m => m.san === p.san) : null;
-      if (plies[cur].gap && !forced[cur]) say.append(el('p', { text: 'Na papíře tu nejspíš chybí tah: další zápis bez něj nejde zahrát. Vyber, co se hrálo, zbytek partie pak zůstane na svém místě.' }));
+      if (view[cur].gap && !forced[cur]) say.append(el('p', { text: 'Na papíře tu nejspíš chybí tah: další zápis bez něj nejde zahrát. Vyber, co se hrálo, zbytek partie pak zůstane na svém místě.' }));
       else if (!p.san) say.append(el('p', { text: 'Tento zápis neodpovídá žádnému tahu, který je v pozici možný. Vyber správný tah, přepis pak pokračuje dál.' }));
       else if (doubts[cur]) say.append(el('p', { text: 'Podezřelý tah, porovnej ho ještě jednou s fotkou. ' + doubtText(doubts[cur]) }));
       else if (forced[cur]) say.append(el('p', { text: 'Tah jsi potvrdil(a) ručně.' }));
@@ -572,7 +578,7 @@
       const acts = el('div', { class: 'ss-acts' });
       if (p.san && (!forced[cur] || doubts[cur])) acts.append(el('button', { class: 'ss-btn primary', type: 'button', onclick: () => pick(p.san) }, [doubts[cur] ? 'Platí ' + show(p.san) : 'Tah je správně']));
       if (other(doubts[cur])) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => pick(other(doubts[cur])) }, ['Platí ' + show(other(doubts[cur]))]));
-      if (plies[cur].gap) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: noGaps }, ['Žádný tah tu nechybí']));
+      if (view[cur].gap) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: noGaps }, ['Žádný tah tu nechybí']));
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
       const nx = nextStep(cur);
       if (onlyDoubts && doubts[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => { skipped[cur] = true; goNext(); } }, ['Nevím']));
@@ -724,8 +730,8 @@
       const old = container.querySelector('.ss');
       if (old) morph(old, wrap); else container.prepend(wrap);
       // stránka dá výřez fotky do .ss-crop, proto až teď
-      const p = cur >= 0 && res.plies[cur], last = !!(p && p.san) && cur === res.plies.length - 1, cell = p ? cur + '.' + plies[cur].from + last : '';
-      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from, last }, p) : null); }
+      const p = cur >= 0 && res.plies[cur], last = !!(p && p.san) && cur === res.plies.length - 1, cell = p ? cur + '.' + view[cur].from + last : '';
+      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: view[cur].from, last }, p) : null); }
       // seznam tahů s vlastním posuvníkem (široký displej): vybraný tah musí být vidět
       const list = container.querySelector('.ss-moves'), at = list.querySelector('.cur');
       if (list.scrollHeight > list.clientHeight) {

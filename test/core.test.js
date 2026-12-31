@@ -712,3 +712,33 @@ test('skládání zápisu z vlastní čtečky: rozhodne čtení i obvyklost, opr
   assert.equal(usable([{ texts: sheet[0].texts, sheets: [sheet[0], { written: 'e4' }] }]), false);
   assert.equal(usable([{ written: 'e4' }]), false);
 });
+
+test('posunutý řádek: přeskočený zápis vypadne, vynechaný tah dostane prázdné políčko', async () => {
+  const { composer, cells, placed } = await import('../web/tahy/skladani.mjs');
+  const sans = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3 Nb8 d4 Nbd7'.split(' '), cz = { N: 'J', B: 'S', R: 'V', Q: 'D' };
+  const sheet = list => list.map(s => { const t = s.replace(/[NBRQ]/g, c => cz[c]).replace(/O/g, '0'); return { written: t, texts: [[t, -0.05], ['x', -9]], san: '' }; });
+  const predict = async (x, ratings) => new Float32Array(ratings.length * 4096), make = (l, shifts = true) => composer(cells(l), { Chess, predict, shifts });
+  // řádek navíc: tah zapsaný špatně a hned pod tím znovu
+  const extra = sheet([...sans.slice(0, 6), 'Bxa6', 'Qe7', ...sans.slice(6)]);
+  let r = await make(extra)();
+  assert.deepEqual(r.sans, sans);
+  assert.deepEqual(placed(extra, r.state).map(p => p.paper), sans.map((_, i) => (i < 6 ? i : i + 2)));
+  assert.notDeepEqual((await make(extra, false)()).sans.slice(0, 20), sans);
+  // vynechaný tah černého: půltah k doplnění, zbytek na svém místě
+  const less = sheet([...sans.slice(0, 5), ...sans.slice(6)]);
+  const whole = make(less), first = await whole();
+  assert.deepEqual(first.sans.slice(6, 17), sans.slice(6, 17));
+  assert.deepEqual(placed(less, first.state).map((p, i) => (p.gap ? i : -1)).filter(i => i >= 0), [5]);
+  assert.ok(first.unsure[5]);
+  // po kouscích totéž a oprava nezmění dřívější tahy
+  const steps = make(less);
+  let n = 0;
+  do { r = await steps({}, -1); n++; } while (!r.done && n < 99);
+  assert.deepEqual([r.sans, r.state], [first.sans, first.state]);
+  n = 0;
+  do { r = await steps({ 12: 'd4' }, -1); n++; } while (!r.done && n < 99);
+  assert.ok(n < 99);
+  assert.deepEqual(r.sans.slice(0, 12), first.sans.slice(0, 12));
+  // zápis bez posunu zůstane, jak je
+  assert.deepEqual((await make(sheet(sans))()).state.every(([off]) => !off), true);
+});

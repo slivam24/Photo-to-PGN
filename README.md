@@ -8,7 +8,7 @@ Samostatná verze jen s Claudem (jedna stránka bez sestavování, s opravami z 
 
 ## Jak funguje verze zdarma (vlastní čtečka)
 
-1. **Hledání tabulky** (`findSheets` ve `web/ctecka/ctecka.mjs`, `web/sheet-grid.js`): podle linek se najde tabulka tahů, fotka se sama otočí, a když na ní leží dva listy vedle sebe, rozdělí se. Na 151 původních fotkách z telefonu to vyšlo správně u 149. Bez viditelné tabulky (zmačkaný list) čtečka nečte a poradí, jak list vyfotit.
+1. **Hledání tabulky** (`findSheets` ve `web/ctecka/ctecka.mjs`, `web/sheet-grid.js`): podle linek se najde tabulka tahů, fotka se sama otočí, a když na ní leží dva listy vedle sebe, rozdělí se. Na 151 původních fotkách z telefonu to vyšlo správně u 149. Vybledlé linky se hledají citlivěji, jen když jsou bledá i vytištěná čísla řádků. Bez viditelné tabulky (zmačkaný list) nebo bez tahu v prvním řádku (ustřižená tabulka) čtečka nečte a poradí, jak list vyfotit.
 2. **Čtení políček** (`readSheet`): každé políčko se vyřízne a přečte ho malá naučená síť (`web/ctecka/ctecka.onnx`, spouští ji onnxruntime-web). Poprvé se stáhne asi 15 MB (s odhadem obvyklých tahů 19 MB). Jeden list trvá na počítači asi 10 s, na telefonu s Androidem 15 s.
 3. **Jistota:** čtečka dá ke každému políčku až 16 možných čtení s pravděpodobností. U dvou partiářů se pravděpodobnosti obou čtení násobí. Hlavičku (jména, datum) čtečka neumí, doplní se ručně.
 4. **Skládání partie** (`web/tahy/skladani.mjs`): u každého půltahu se porovnají všechny možné tahy podle toho, jak sedí na přečtené políčko, a podle toho, jak často by je v té pozici zahrál člověk. To druhé odhaduje malá síť (4,8 MB) naučená na partiích ze soutěží družstev ŠSČR. Ke kontrole se nabídne tah, který nad ostatními možnými nevede úplně jasně. Čtení od Clauda se takhle neskládá, je přesnější a obvyklejší tah by ho kazil.
@@ -46,7 +46,9 @@ Když chybí partiář soupeře, označí se ke kontrole navíc tah s křížkem
 
 Druhá kontrola (`secondLook`): když už v partii není nic nejistého, projde se ještě jednou a podezřelé tahy se vrátí uživateli, i ty potvrzené. Podezřelý je tah, který nesedí na žádný partiář, i když tah na papíře jde zahrát i se zbytkem partie, tah, místo kterého je podobně psaný tah aspoň o pěšce lepší a zbytek partie jde zahrát i s ním, hrubá chyba, kterou soupeř přehlédl, a tah bez šachu, u kterého aspoň jeden hráč šach napsal. Na 87 správných partiích to je asi jedno zbytečné upozornění na partii, z 522 podstrčených záměn najde víc než polovinu. V turnaji motor na pozadí projde i partie, které nikdo neotevřel, a podezřelé tahy ze všech partií jsou v přehledu, ze kterého jdou rozhodnout jeden po druhém (šachovnice, výřezy z partiářů, „Platí…“ nebo „Nevím“).
 
-Vynechaný tah a řádek navíc: když se zápisy obou hráčů rozejdou, `alignSheets` vloží do jednoho prázdné místo, nebo z druhého vynechá řádek, podle toho, s čím jde partie líp dohrát. Chybí-li jeden tah na obou listech nebo na jediném listu, `fillGaps` najde místo, kde chybí, a nechá tam prázdné políčko k doplnění. Celý vynechaný řádek na jediném listu nepozná.
+U jediného partiáře z vlastní čtečky posunutý řádek pozná skládání (`SHIFT` ve `web/tahy/skladani.mjs`): na 18 posunutých listech ubylo oprav z 371 na 140, na ostatních se skoro nic nezměnilo.
+
+Vynechaný tah a řádek navíc u dvou partiářů: když se zápisy obou hráčů rozejdou, `alignSheets` vloží do jednoho prázdné místo, nebo z druhého vynechá řádek, podle toho, s čím jde partie líp dohrát. Chybí-li jeden tah na obou listech nebo na jediném listu, `fillGaps` najde místo, kde chybí, a nechá tam prázdné políčko k doplnění. Celý vynechaný řádek na jediném listu nepozná.
 
 ### Statistika chyb čtečky
 
