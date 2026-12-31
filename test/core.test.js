@@ -510,6 +510,8 @@ test('turnaj: pokračování na dalším listu se pozná a připojí, u každéh
   const moves = longGame(140), first = moves.slice(0, 120), late = moves.filter((_, i) => i !== 50 && i !== 51); // druhý hráč vynechal řádek
   assert.ok(!Tour.isNext(paper(first), Chess) && !Tour.isNext(paper(OPERA.slice(0, 4)), Chess) && !Tour.isNext([], Chess));
   assert.ok(Tour.isNext(paper(moves.slice(120)), Chess) && Tour.isNext(paper(late.slice(120)), Chess));
+  // skutečný list 2.07 z vlastní čtečky: tahy se podobají na c4 g5 Dc2 c5, přesně ale sedí jen dva
+  assert.ok(Tour.isNext(paper(['Vc4', 'Kg5', 'Vc4', 'Jc5', 'Vfc3', 'Vf6', 'f3', 'Kg8', 'e0', 'f4']), Chess));
   const a = Tour.join(paper(first), 60, paper(moves.slice(120))), b = Tour.join(paper(late.slice(0, 120)), 60, paper(late.slice(120)));
   assert.deepEqual([a.length, a[120].part, a[120].at, a[120].move_number, a[119].part], [140, 1, 0, 61, 0]);
   const [x, y] = S.alignSheets(a, b, { Chess });
@@ -522,6 +524,12 @@ test('turnaj: pokračování na dalším listu se pozná a připojí, u každéh
   // poslední řádek prvního listu nečitelný: pokračování se neposune; nedopsaný list: naváže se hned
   assert.equal(Tour.join(paper(first.slice(0, 118)), 60, paper(moves.slice(120))).findIndex(p => p.part), 120);
   assert.equal(Tour.join(paper(first.slice(0, 99)), 60, paper(moves.slice(100))).findIndex(p => p.part), 100);
+});
+
+test('vymyšlené tahy daleko za koncem zápisu se odříznou, jisté zůstanou', () => {
+  const cell = (n, unsure) => ({ move_number: n, color: 'w', written: 'g5', texts: [], unsure });
+  const sheet = (from, unsure) => [1, 2, 3].map(n => cell(n, true)).concat([0, 1, 2, 3, 4].map(i => cell(from + i, unsure)));
+  assert.deepEqual([S.orderPlies(sheet(52, true), {}).length, S.orderPlies(sheet(6, true), {}).length, S.orderPlies(sheet(52, false), {}).length], [5, 19, 111]);
 });
 
 test('turnaj: pokračování patří k partii z předchozí fotky, jinak vybere člověk', () => {
