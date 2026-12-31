@@ -530,13 +530,14 @@ await page.waitForFunction(() => /vyčerpaný/.test(document.querySelector('#sta
 check(/vyčerpaný/.test(await page.textContent('#status')) && await page.isHidden('#tipCard'), 'odmítnuté pokračování přes limit nic nečte');
 refuse = false;
 answer = '{"error":{"code":"stop"}}'; asked.length = 0;
+await page.evaluate(() => { document.querySelector('#status').textContent = ''; }); // stejná hláška tu visí z minulého kroku
 await page.click('#sharedBtn');
 await page.waitForFunction(() => /vyčerpaný/.test(document.querySelector('#status').textContent));
 check(!asked.length, 'po denním maximu se pokračování nenabízí');
 answer = 'limit';
 await page.click('#sharedBtn');
 await page.waitForSelector('#tipCard:not([hidden])');
-check(shared.length === 5 && shared.filter(s => s.urgent).length === 2 && shared.every(s => s.info.red === 0 && s.keys === 'claude,urgent'), 'přes server autora jde každý partiář zvlášť a bez podpisu');
+check(shared.length === 5 && shared.filter(s => s.urgent).length === 2 && shared.every(s => s.info.red === 0 && s.keys === 'claude,urgent'), 'přes server autora jde každý partiář zvlášť a bez podpisu: ' + shared.length);
 check((await page.inputValue('#pgnOut')).includes('Rd8# 1-0') && await page.locator('.shot').count() === 2, 'partie přečtená klíčem autora, obě fotky k porovnání');
 check(await page.evaluate(() => { const i = document.querySelector('#tipCard img'); return i.decode().then(() => i.naturalWidth > 0); }), 'QR kód se zobrazí');
 await page.locator('#tipCard').screenshot({ path: join(outDir, 'prispevek.png') });
