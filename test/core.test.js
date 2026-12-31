@@ -357,6 +357,9 @@ test('dva partiáře: vynechaný tah posune zbytek listu, jisté čtení má př
   const good = own(written.map((m, i) => (i === 1 ? 'Vh1' : m)), i => i === 1), bad = own(written.map((m, i) => (i >= 8 && i < 14 ? written[i - 2] : 'a6')), () => true), opt = { Chess, lang: 'czech' };
   for (const pair of [[good, bad], [bad, good]]) assert.equal(S.mergeSheets(...pair, opt), good);
   assert.ok(S.mergeSheets(good, own(written.map((m, i) => (i % 3 ? 'a6' : m)), () => true), opt).some(p => p.sheets));
+  // jistý list vynechal tah a posun mu pomůže: platí oba, vynechaný tah se vezme z druhého
+  const short = own(without(9, 1), () => false), part = own(written.map((m, i) => (i >= 6 && i < 15 ? m : '')), () => true);
+  for (const pair of [[short, part], [part, short]]) assert.equal(S.mergeSheets(...pair, opt).length, written.length);
 });
 
 test('tabulka na fotce: políčko tahu se najde i nakřivo, s vynechanými čarami a zakrytým rohem', () => {
