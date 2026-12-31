@@ -539,10 +539,12 @@ footer { color: var(--muted); font-size: 12px; }
           const img = new Image(), url = URL.createObjectURL(await sheetBlob(p, k));
           img.src = url;
           try { await img.decode(); } finally { URL.revokeObjectURL(url); }
-          const [found] = await reader.findSheets(SheetGrid, img, true);
+          // fotka už stojí správně (od aplikace nebo ručně), nové hledání by ji mohlo položit na bok
+          const grid = p.unsure ? null : SheetGrid.detect(img), [found] = grid ? [{ canvas: img, grid }] : await reader.findSheets(SheetGrid, img, true);
           if (!found) throw new Error('nevidím celou tabulku tahů');
           const plies = await reader.readSheet(SheetGrid, found.canvas, found.grid, share => { stop(); progress(share); });
-          if (!plies.length) throw new Error('na fotce nejsou žádné tahy');
+          // prázdný první řádek: tabulka je ustřižená nebo zakrytá a čtou se jiná políčka (207 čtení: jen 3 taková, všechna špatně)
+          if (!plies.some(p => p.at < 2)) throw new Error('v prvním řádku tabulky nevidím žádný tah, na fotce musí být celý list');
           s.text = JSON.stringify({ rows: found.grid.rows * found.grid.blocks.length, plies }); s.error = ''; ok++;
         } catch (e) {
           if (signal.aborted) break;

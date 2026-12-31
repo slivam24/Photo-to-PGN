@@ -172,9 +172,13 @@ const found = await page.evaluate(async () => {
   }
   const side = document.createElement('canvas'); side.width = 1300; side.height = 2000;
   const y = side.getContext('2d'); y.translate(1300, 0); y.rotate(Math.PI / 2); y.drawImage(c, 0, 0); // leží na boku
-  return { cut: await SheetGrid.gap(c), up: await SheetGrid.turn(c, true), side: await SheetGrid.turn(side, true), sheets: [0, 1].map(k => { const h = document.createElement('canvas'); h.width = 1000; h.height = 1300; h.getContext('2d').drawImage(c, k ? -900 : 0, 0); const g = SheetGrid.detect(h); return g && g.blocks.length + 'x' + g.rows; }) };
+  const pale = document.createElement('canvas'); pale.width = 2000; pale.height = 1300; // bledé linky
+  const z = pale.getContext('2d'); z.fillStyle = '#fff'; z.fillRect(0, 0, 2000, 1300); z.globalAlpha = 0.07; z.drawImage(c, 0, 0);
+  const left = document.createElement('canvas'); left.width = 900; left.height = 1300; left.getContext('2d').drawImage(pale, 0, 0);
+  return { pale: [await SheetGrid.turn(pale, true), await SheetGrid.turn(pale, true, true), (SheetGrid.detect(left) || {}).seen], cut: await SheetGrid.gap(c), up: await SheetGrid.turn(c, true), side: await SheetGrid.turn(side, true), sheets: [0, 1].map(k => { const h = document.createElement('canvas'); h.width = 1000; h.height = 1300; h.getContext('2d').drawImage(c, k ? -900 : 0, 0); const g = SheetGrid.detect(h); return g && g.blocks.length + 'x' + g.rows; }) };
 });
 check(found.cut > 0.42 && found.cut < 0.48 && found.up === 0 && found.side === 3, 'řez a otočení na nakreslených tabulkách: ' + JSON.stringify(found));
+check(found.pale.join() === ',0,20', 'bledá tabulka se najde až citlivějším hledáním');
 
 // Výsledek: když chybí, stránka přejde na poslední tah a zadá se jedním klepnutím; po matu se doplní sám
 for (const [text, mate] of [['1. e4 | e5\n2. Jf3 | Jc6\n3. Sb5 | a6', false], ['1. f3 | e5\n2. g4 | Dh4', true]]) {

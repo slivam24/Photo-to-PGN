@@ -127,6 +127,10 @@ export async function readSheet(SheetGrid, img, grid, onProgress) {
  * Vrací [{ canvas (list nastojato), grid }], prázdné pole, když se tabulka nenašla. single = na fotce je určitě jen jeden list.
  */
 export async function findSheets(SheetGrid, img, single) {
+  const found = await seek(SheetGrid, img, single);
+  return found.length ? found : seek(SheetGrid, img, single, true); // rozmazaná nebo bledá tabulka
+}
+async function seek(SheetGrid, img, single, faint) {
   const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
   const turned = (r, edge) => {
     const k = Math.min(1, edge / Math.max(W, H)), w = Math.round(W * k), h = Math.round(H * k), c = document.createElement('canvas'), g = c.getContext('2d');
@@ -134,11 +138,11 @@ export async function findSheets(SheetGrid, img, single) {
     g.translate(c.width / 2, c.height / 2); g.rotate(r * Math.PI / 2); g.drawImage(img, -w / 2, -h / 2, w, h);
     return c;
   };
-  const small = turned(0, 2800), one = await SheetGrid.turn(small), sheet = one !== null && turned(one, 4600), grid = sheet && SheetGrid.detect(sheet);
+  const small = turned(0, 2800), one = await SheetGrid.turn(small, false, faint), sheet = one !== null && turned(one, 4600), grid = sheet && SheetGrid.detect(sheet);
   const alone = grid ? [{ canvas: sheet, grid }] : [];
   const mid = l => (l.a + l.b) / 2 * grid.scale, wide = () => mid(grid.blocks.at(-1).cols[3]) - mid(grid.blocks[0].cols[0]) > sheet.width * .55;
   if (single || (grid && sheet.height > sheet.width && grid.seen >= 20 && wide())) return alone; // vedle úzké tabulky může ležet druhý list
-  const r = await SheetGrid.turn(small, true), both = r !== null && turned(r, 4600), at = both && await SheetGrid.gap(turned(r, 2800));
+  const r = await SheetGrid.turn(small, true, faint), both = r !== null && turned(r, 4600), at = both && await SheetGrid.gap(turned(r, 2800), faint);
   if (!at) return alone;
   const x = Math.round(both.width * at), halves = [[0, x], [x, both.width - x]].map(([from, w]) => {
     const half = Object.assign(document.createElement('canvas'), { width: w, height: both.height });

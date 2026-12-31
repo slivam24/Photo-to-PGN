@@ -17,14 +17,17 @@
   const MAX_BLOCKS = 3; // nejvíc 3 bloky vedle sebe (3 × 20 tahů)
   const SIZE = 1400; // delší strana zmenšené fotky, na které se linky hledají
 
+  // Rozmazané a bledé linky: kolikrát a o kolik musí být tmavší než okolí. Zkouší se, až když běžné hledání nic nenajde.
+  const FAINT = [[0.97, 0], [0.975, 1], [0.99, 1]];
+
   // Inkoust a linky: tmavší než okolí; o bod rozšířené, ať mírně prohnutá linka drží
-  function inkMask(gray, w, h) {
+  function inkMask(gray, w, h, [part, less] = [0.93, 2]) {
     const sum = new Float64Array((w + 1) * (h + 1)), ink = new Uint8Array(w * h), out = new Uint8Array(w * h), R = 12;
     for (let y = 0; y < h; y++) for (let x = 0, line = 0; x < w; x++) sum[(y + 1) * (w + 1) + x + 1] = sum[y * (w + 1) + x + 1] + (line += gray[y * w + x]);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
       const mean = (sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
-      ink[y * w + x] = gray[y * w + x] < mean * 0.93 - 2 ? 1 : 0;
+      ink[y * w + x] = gray[y * w + x] < mean * part - less ? 1 : 0;
     }
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x; out[i] = ink[i] | ink[i - 1] | ink[i + 1] | ink[i - w] | ink[i + w]; }
     return out;
@@ -117,8 +120,8 @@
    * Sloupec je přímka x v závislosti na y, řádek y v závislosti na x mezi okraji bloku.
    * from: kde začíná pruh, ve kterém se hledají svislé čáry (podíl výšky); musí celý ležet v tabulce.
    */
-  function find(gray, w, h, from = 0.4) {
-    const ink = inkMask(gray, w, h), y0 = Math.round(h * from), y1 = Math.round(h * (from + 0.28));
+  function find(gray, w, h, from = 0.4, sense) {
+    const ink = inkMask(gray, w, h, sense), y0 = Math.round(h * from), y1 = Math.round(h * (from + 0.28));
     const light = Array.from({ length: w }, (_, x) => { let t = 0; for (let y = y0; y < y1; y++) t += gray[y * w + x]; return t / (y1 - y0); });
     const cols = columns(lines((s, t) => ink[s * w + t], y0, y1, w, 0.8, 12), w, light);
     if (!cols.length) return null;
@@ -180,6 +183,21 @@
     return { rows: n - head, seen: seen - head, y0, y1, blocks: blocks.filter(b => b === ref || b.hits >= 2).map(b => ({ cols: b.cols, x0: b.x0, x1: b.x1, lines: b.lines.slice(head) })) };
   }
 
+  /**
+   * Smí se věřit tabulce z citlivějšího hledání? Jen když jsou bledá i vytištěná čísla řádků a žádné nechybí.
+   * Na ostré fotce se citlivější hledání plete ve třetině případů; na 50 uměle vybledlých listech s touhle pojistkou 47 správně, 1 o půl řádku vedle, 2 odmítnuté.
+   */
+  function pale(gray, w, h, grid) {
+    if (grid.rows !== 20 || grid.seen < 20 || grid.blocks.length < 2) return false;
+    const rows = Array.from({ length: grid.rows }, (_, i) => Math.max(...grid.blocks.map((b, k) => {
+      const c = cell(grid, k * grid.rows + i + 1, 'w'), left = c.x - c.width / 2, y = c.y - Math.tan(c.angle) * c.width / 2, dots = [];
+      for (let yy = Math.round(y - c.height * 0.3); yy < y + c.height * 0.3; yy++) for (let x = Math.round(left + c.from * 0.2); x < left + c.from * 0.8; x++) if (x >= 0 && x < w && yy >= 0 && yy < h) dots.push(gray[yy * w + x]);
+      dots.sort((p, q) => p - q);
+      return dots.length ? 1 - dots[Math.floor(dots.length * 0.06)] / (dots[dots.length >> 1] || 1) : 0; // o kolik je číslo tmavší než papír
+    }))), usual = rows.slice().sort((p, q) => p - q)[rows.length >> 1];
+    return usual < 0.25 && Math.min(...rows) > usual * 0.6;
+  }
+
   /** Políčko tahu (color w/b) a okolí celého řádku: střed, natočení a rozměry v bodech zmenšené fotky; null mimo tabulku. */
   function cell(grid, number, color) {
     const b = grid.blocks[Math.floor((number - 1) / grid.rows)], i = (number - 1) % grid.rows;
@@ -206,8 +224,15 @@
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
-  /** Tabulka na načteném obrázku (<img> nebo <canvas>), nebo null. Když ji na celé fotce nenajde, fotku si přiblíží na papír. */
+  /** Tabulka na načteném obrázku (<img> nebo <canvas>), nebo null. */
   function detect(img) {
+    for (const sense of [undefined, ...FAINT]) { const grid = search(img, sense); if (grid) return grid; }
+    return null;
+  }
+
+  /** Když tabulku na celé fotce nenajde, fotku si přiblíží na papír. sense: citlivější hledání z FAINT, viz pale. */
+  function search(img, sense) {
+    const good = (g, r) => g && (!sense || pale(r.gray, r.w, r.h, g));
     const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
     // výřez fotky v bodech originálu -> šedý obrázek s delší stranou size
     const read = (box, size) => {
@@ -223,14 +248,14 @@
       for (let i = 0; i < gray.length; i++) gray[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10;
       return { gray, w: c.width, h: c.height, k };
     };
-    const full = { x: 0, y: 0, w: W, h: H }, whole = read(full, SIZE), first = find(whole.gray, whole.w, whole.h);
-    if (first && first.seen >= 20) return Object.assign(first, { scale: 1 / whole.k });
+    const full = { x: 0, y: 0, w: W, h: H }, whole = read(full, SIZE), first = find(whole.gray, whole.w, whole.h, 0.4, sense);
+    if (first && first.seen >= 20 && good(first, whole)) return Object.assign(first, { scale: 1 / whole.k });
     const small = read(full, 200), p = paper(small.gray, small.w, small.h), box = { x: p.x / small.k, y: p.y / small.k, w: p.w / small.k, h: p.h / small.k };
     const near = read(box, SIZE);
     let best = null, most = 0;
     for (const [r, b, from] of [[near, box, 0.4], [near, box, 0.5], [near, box, 0.6], [whole, full, 0.5], [whole, full, 0.4]]) {
-      const grid = find(r.gray, r.w, r.h, from), score = grid && grid.blocks.length * 100 + grid.seen; // nejdřív co nejvíc sloupců, pak řádků
-      if (!grid || grid.blocks.length < 2 || score <= most) continue; // jediný sloupec řádků bývá jen kus tabulky
+      const grid = find(r.gray, r.w, r.h, from, sense), score = grid && grid.blocks.length * 100 + grid.seen; // nejdřív co nejvíc sloupců, pak řádků
+      if (!good(grid, r) || grid.blocks.length < 2 || score <= most) continue; // jediný sloupec řádků bývá jen kus tabulky
       // zpátky do souřadnic celé fotky (ve stejném měřítku)
       const dx = b.x * r.k, dy = b.y * r.k, shift = d => l => move(l, d);
       grid.y0 += dy; grid.y1 += dy;
@@ -243,9 +268,10 @@
   /**
    * O kolik čtvrtotáček po směru hodin otočit fotku (canvas), aby partiář stál nastojato; null, když to nejde poznat.
    * Na boku se tabulka nenajde; vzhůru nohama ano, ale má pod sebou víc papíru (hlavičku) než nad sebou.
+   * faint: hledat citlivěji, pro fotku, na které běžné hledání nic nenašlo.
    */
   const breathe = () => new Promise(ok => setTimeout(ok)); // stránka mezi pokusy nezamrzne
-  async function turn(photo, two) {
+  async function turn(photo, two, faint) {
     let best = null, most = 0;
     for (const r of [0, 1, 3, 2]) {
       const w = r % 2 ? photo.height : photo.width, h = r % 2 ? photo.width : photo.height, n = two ? 2 : 1;
@@ -254,7 +280,7 @@
         c.width = Math.round(w / n); c.height = h;
         await breathe();
         x.translate(w / 2 - i * c.width, h / 2); x.rotate(r * Math.PI / 2); x.drawImage(photo, -photo.width / 2, -photo.height / 2);
-        const grid = detect(c);
+        const grid = search(c, faint ? FAINT[0] : undefined);
         // na boku se občas najde náhodná mřížka: celá tabulka platí hned, jinak ta nejúplnější ze všech poloh
         if (!grid || grid.seen * grid.blocks.length <= most) continue;
         most = grid.seen * grid.blocks.length;
@@ -269,15 +295,15 @@
     return best;
   }
 
-  /** Kde (0–1) rozdělit fotku dvou partiářů vedle sebe: uprostřed mezi tabulkami; null, když se nenajde žádná. */
-  async function gap(photo) {
+  /** Kde (0–1) rozdělit fotku dvou partiářů vedle sebe: uprostřed mezi tabulkami; null, když se nenajde žádná. faint jako u turn. */
+  async function gap(photo, faint) {
     let best = null, most = 0;
     for (const cut of [0.5, 0.47, 0.53, 0.56, 0.44, 0.59, 0.41]) {
       const x = Math.round(photo.width * cut), half = async (from, w) => {
         await breathe();
         const c = document.createElement('canvas');
         c.width = w; c.height = photo.height; c.getContext('2d').drawImage(photo, -from, 0);
-        return detect(c);
+        return search(c, faint ? FAINT[0] : undefined);
       }, l = await half(0, x), r = await half(x, photo.width - x);
       const n = [l, r].reduce((t, g) => t + (g ? Math.min(g.seen, 12) * g.blocks.length : 0), 0); // papírek přes spodek nesmí převážit celý sloupec
       if (n <= most) continue;

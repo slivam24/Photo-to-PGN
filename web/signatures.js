@@ -54,9 +54,9 @@ dialog [hidden] { display: none !important; }
     } finally { URL.revokeObjectURL(url); }
   }
   // O kolik čtvrtotáček fotku otočit, aby partiář stál nastojato; null, když to nejde poznat
-  const turn = async (blob, two) => SheetGrid.turn(await draw(blob, 0, [], 2800), two);
+  const turn = async (blob, two) => { const c = await draw(blob, 0, [], 2800); return await SheetGrid.turn(c, two) ?? SheetGrid.turn(c, two, true); };
   // Kde (0–1) vede předěl mezi dvěma partiáři na fotce otočené o rot; null, když se nenajde ani jedna tabulka
-  const gap = async (blob, rot) => SheetGrid.gap(await draw(blob, rot, [], 2800));
+  const gap = async (blob, rot) => { const c = await draw(blob, rot, [], 2800); return await SheetGrid.gap(c) ?? SheetGrid.gap(c, true); };
   const toBlob = c => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('fotku nejde uložit'))), 'image/jpeg', 0.92));
   // Levý (k = 0) nebo pravý partiář z fotky rozdělené v místě cut (0–1)
   async function half(blob, cut, k) {
