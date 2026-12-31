@@ -289,16 +289,25 @@
     return best;
   }
 
-  /** Narovnaný výřez řádku s tahem a kusem sousedních řádků, políčko tahu orámované; null, když tah v tabulce není. */
-  function crop(img, grid, number, color) {
+  /**
+   * Narovnaný výřez řádku s tahem a kusem sousedních řádků, políčko tahu orámované; null, když tah v tabulce není.
+   * last: poslední tah partie, výřez sahá o čtyři řádky níž (případně do dalšího sloupce), kde bývá napsaný výsledek.
+   */
+  function crop(img, grid, number, color, last) {
     const p = cell(grid, number, color);
     if (!p) return null;
     const around = 0.8, k = 900 / (p.width * 1.04), c = document.createElement('canvas'), g = c.getContext('2d'); // 900 bodů stačí i na jemném displeji
-    c.width = 900; c.height = Math.round(p.height * (1 + 2 * around) * k);
-    g.save();
-    g.translate(c.width / 2, c.height / 2); g.scale(k, k); g.rotate(-p.angle); g.translate(-p.x, -p.y); g.scale(1 / grid.scale, 1 / grid.scale);
-    g.drawImage(img, 0, 0);
-    g.restore();
+    const left = grid.rows - 1 - (number - 1) % grid.rows, below = last ? Math.min(4, left) : 0, next = below < 4 && last ? cell(grid, number + left + 1, 'w') : null;
+    const main = p.height * (1 + 2 * around + below) * k, draw = (q, y, from, to) => { // řádek q středem na y, vidět je jen pruh od–do
+      g.save();
+      g.beginPath(); g.rect(0, from, c.width, to - from); g.clip();
+      g.translate(c.width / 2, y); g.scale(k, k); g.rotate(-q.angle); g.translate(-q.x, -q.y); g.scale(1 / grid.scale, 1 / grid.scale);
+      g.drawImage(img, 0, 0);
+      g.restore();
+    };
+    c.width = 900; c.height = Math.round(main + (next ? next.height * (4 - below) * k : 0));
+    draw(p, p.height * (0.5 + around) * k, 0, main);
+    if (next) draw(next, main + next.height / 2 * k, main, c.height);
     g.strokeStyle = '#e8a400'; g.lineWidth = 5;
     const pad = p.height * 0.12;
     g.strokeRect((p.from + p.width * 0.02) * k, (p.height * around - pad) * k, (p.to - p.from) * k, (p.height + 2 * pad) * k);

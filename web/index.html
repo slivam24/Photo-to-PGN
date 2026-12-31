@@ -104,6 +104,7 @@ select { font: inherit; color: var(--fg); background: var(--bg); border: 1px sol
 details summary { cursor: pointer; }
 .crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+canvas.tall.tall { aspect-ratio: auto; } /* poslední tah i s výsledkem pod ním */
 /* Široký displej: šachovnice a tahy (scoresheet-review.js) | fotky; šířka přes celé okno, ne jen přes sloupec stránky */
 @media (min-width: 1280px) {
   main { grid-template-columns: minmax(0, 1fr); }
@@ -358,7 +359,11 @@ footer { color: var(--muted); font-size: 12px; }
     const from = row ? 0 : c.from, to = row ? c.width : c.to, y = c.y + Math.tan(c.angle) * ((from + to - c.width) / 2), half = c.height * 0.6 + Math.abs(Math.tan(c.angle)) * (to - from) / 2;
     return { x0: (c.x - c.width / 2 + from) * s, x1: (c.x - c.width / 2 + to) * s, y0: (y - half) * s, y1: (y + half) * s };
   }
-  const cropOf = ({ img, grid, plies }, i) => { const q = grid && plies[i]; return q && q.at != null ? SheetGrid.crop(img, grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w') : null; };
+  const cropOf = ({ img, grid, plies }, { from, last }) => {
+    const q = grid && plies[from], c = q && q.at != null ? SheetGrid.crop(img, grid, (q.at >> 1) + 1, q.at % 2 ? 'b' : 'w', last) : null;
+    if (c && last) c.classList.add('tall');
+    return c;
+  };
   let nextSheet = -1; // který list je pokračování partie; -1 = žádný, druhý list je od soupeře
   const sheetName = k => (k === nextSheet ? 'Pokračování' : !k || nextSheet >= 0 ? 'Partiář' : 'Partiář soupeře');
   let shownCell = null, unsaved = false; // unsaved: přečtená partie, kterou si uživatel ještě neodnesl
@@ -367,7 +372,7 @@ footer { color: var(--muted); font-size: 12px; }
     shownCell = p;
     const card = $('photosCard'), photos = $('photos');
     const crops = grids.flatMap((entry, k) => {
-      const c = p && cropOf(entry, p.from), d = document.createElement('div');
+      const c = p && cropOf(entry, p), d = document.createElement('div');
       d.append(sheetName(k), c || '');
       return c ? [d] : [];
     });
@@ -393,9 +398,9 @@ footer { color: var(--muted); font-size: 12px; }
       }
     });
     // Na úzkém displeji je fotka až pod kontrolou tahů: výřez řádku (s řádkem nad a pod) přímo nad šachovnicí.
-    const slot = document.querySelector('#review .ss-crop'), entry = p && grids.find(g => boxOf(g, p.from)), c = slot && entry && cropOf(entry, p.from);
+    const slot = document.querySelector('#review .ss-crop'), entry = p && grids.find(g => boxOf(g, p.from)), c = slot && entry && cropOf(entry, p);
     if (!slot) return;
-    if (c) { c.className = 'row-crop'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Řádek tahu na fotce'); }
+    if (c) { c.classList.add('row-crop'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'Řádek tahu na fotce'); }
     slot.replaceChildren(...(c ? [c] : []));
   }
   // Zvětšení fotky 1×–5× (fotka se posouvá uvnitř panelu, vybrané políčko zůstane v záběru)
