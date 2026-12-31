@@ -316,9 +316,10 @@
       if (++gap >= 4 && out.slice(i + 1, cut).filter(filled).length <= (out[0].texts ? 3 : 2)) { cut = i - gap + 1; break; }
     }
     // Čtečka si v prázdných políčkách občas vymyslí tah: za prázdným řádkem nejvýš 3 popsaná políčka a všechna nejistá (160 listů: ubylo 33 tahů navíc, jeden skutečný)
+    // Za pěti prázdnými řádky jich může být kolik chce, na krátkém pokračování jich čtečka ve vzdáleném sloupci našla 8 (203 listů: ubyly jen vymyšlené)
     for (let i = 1; i < cut - 1; i++) {
       const rest = out.slice(i + 2, cut).filter(filled);
-      if (!filled(out[i]) && !filled(out[i + 1]) && rest.length <= 3 && rest.every(p => p.texts && p.unsure)) cut = i;
+      if (!filled(out[i]) && !filled(out[i + 1]) && (rest.length <= 3 || !out.slice(i, i + 10).some(filled)) && rest.every(p => p.texts && p.unsure)) cut = i;
     }
     out.length = cut;
     // Výsledek rozdělený do dvou políček (0 a 1) nebo nečitelný na konci

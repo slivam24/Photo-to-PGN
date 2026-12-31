@@ -81,12 +81,16 @@
 
   /**
    * Je list pokračováním partie? Čísla tahů má zase od 1, ale jeho tahy ze základního postavení zahrát nejdou.
-   * Změřeno na srpnovém turnaji: 238 prvních listů aspoň 0,85, 12 pokračování nejvýš 0,59.
+   * Z 8 půltahů musí přesně sedět aspoň 3; podobnost nestačí, hůř čtené pokračování „Vc4 Kg5“ se podobá na „c4 g5“.
+   * U kratšího zápisu rozhoduje podobnost. Vlastní čtečka na srpnovém turnaji: omylem 3 ze 178 prvních listů, poznáno všech 8 pokračování.
    */
   function isNext(plies, Chess) {
     const start = plies.slice(0, 8);
     if (start.filter(p => p.written).length < 2) return false;
-    return Scoresheet.reconcile(start, { Chess, quick: true }).plies.reduce((sum, p) => sum + (p.san && p.written ? p.score : 0), 0) / start.length < 0.7;
+    const tidy = s => s.replace(/[^\w]|x/g, '').toLowerCase(), czech = san => san.replace(/[NBRQO]/g, c => ({ N: 'J', B: 'S', R: 'V', Q: 'D', O: '0' })[c]);
+    const read = Scoresheet.reconcile(start, { Chess, quick: true }).plies.filter(p => p.san && p.written);
+    if (start.length === 8) return read.filter(p => tidy(czech(p.san)) === tidy(p.written)).length < 3;
+    return read.reduce((sum, p) => sum + p.score, 0) / start.length < 0.7;
   }
 
   /** Volné místo v partii pro další list: první listy jsou nejvýš dva, pokračování jen ke každému z nich. Bez prvních listů jsou „pokračování“ špatně poznané partiáře hráčů. */
