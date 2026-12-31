@@ -113,6 +113,7 @@ details summary { cursor: pointer; }
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
 .crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+canvas.tall.tall { aspect-ratio: auto; } /* poslední tah i s výsledkem pod ním */
 .ss-crop { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
 .ss-crop canvas { width: 100%; display: block; aspect-ratio: 10 / 3; object-fit: contain; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 @media (max-width: 899px) { :root:has(.ss-sheet.open) .ss-crop { display: none; } } /* celá fotka je vysunutá nahoře */
@@ -999,12 +1000,13 @@ footer { color: var(--muted); font-size: 12px; }
   }
   $('bothBtn').onclick = () => { bothSheets = !bothSheets; showSheets(); };
   function renderCrops() {
-    const key = selected ? open + '.' + selected.index : '';
+    const key = selected ? open + '.' + selected.index + '.' + selected.last : '';
     if (key === cropKey) return; // motor překresluje kontrolu i beze změny tahu
     cropKey = key;
     const make = () => !selected ? [] : shots.flatMap((list, k) => {
       const p = cellOf(k), { img, grid } = list[(p && p.part) || 0];
-      const c = grid && p && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
+      const c = grid && p && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w', selected.last);
+      if (c && selected.last) c.classList.add('tall');
       return c ? [el('div', {}, (k + 1) + '. partiář' + (p.part ? ', pokračování' : ''), c)] : [];
     });
     const kids = make(), slot = document.querySelector('#review .ss-crop');

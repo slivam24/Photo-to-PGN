@@ -176,6 +176,22 @@ const found = await page.evaluate(async () => {
 });
 check(found.cut > 0.42 && found.cut < 0.48 && found.up === 0 && found.side === 3, 'řez a otočení na nakreslených tabulkách: ' + JSON.stringify(found));
 
+// Výsledek: když chybí, stránka přejde na poslední tah a zadá se jedním klepnutím; po matu se doplní sám
+for (const [text, mate] of [['1. e4 | e5\n2. Jf3 | Jc6\n3. Sb5 | a6', false], ['1. f3 | e5\n2. g4 | Dh4', true]]) {
+  await page.goto(`http://localhost:${port}/index.html`);
+  await page.evaluate(() => { localStorage.setItem('ss-check-all', '0'); document.getElementById('ownBox').open = true; });
+  await page.reload();
+  await page.evaluate(() => { document.getElementById('ownBox').open = true; });
+  await page.fill('#own1', text); await page.click('#ownBtn');
+  await page.waitForFunction(() => document.querySelector('.ss-mv') && !document.querySelector('#pgnCard').inert, null, { timeout: 60000 });
+  await page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+  if (mate) { check((await page.inputValue('#pgnOut')).includes('[Result "0-1"]'), 'po matu se výsledek doplní sám'); continue; }
+  check(/a6/.test(await page.textContent('.ss-mv.cur')) && /Doplň výsledek/.test(await page.textContent('.ss-result')), 'když chybí jen výsledek, vybere se poslední tah');
+  await page.waitForTimeout(500); await page.click('.ss-result button:has-text("0-1")');
+  check((await page.inputValue('#pgnOut')).includes('[Result "0-1"]') && !/Doplň/.test(await page.textContent('.ss-result')), 'výsledek se zadá jedním klepnutím');
+}
+await page.evaluate(() => localStorage.removeItem('ss-check-all'));
+
 // Nakreslený partiář přes vlastní čtečku: stáhne se, přečte tahy a ukáže je na fotce
 const drawn = await page.evaluate(moves => {
   const c = document.createElement('canvas'), x = c.getContext('2d'), h = 46; c.width = 1000; c.height = 1400;
@@ -274,6 +290,10 @@ await page.click('#games button'); await page.waitForSelector('#photos img'); aw
 await page.click('.ss-mv[aria-label^="3. bílý"]');
 await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2, null, { timeout: 60000 }).catch(() => {});
 check(await page.locator('#crops canvas').count() === 2, 'u kontrolovaného tahu jsou výřezy z obou partiářů');
+const height = () => page.evaluate(() => document.querySelector('#crops canvas').height), short = await height();
+await page.waitForFunction(() => !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 }); await page.waitForTimeout(350); // klik těsně po překreslení neplatí
+await page.locator('.ss-mv').last().click(); await page.waitForTimeout(500);
+check(await height() > short * 1.5, 'u posledního tahu je ve výřezu i místo pod ním, kde bývá výsledek');
 const rows = page.locator('#review .ss-crop canvas');
 check(await rows.count() === 2 && !await rows.first().isVisible(), 'na širokém displeji výřezy u tahu nejsou, fotka je vedle');
 await page.setViewportSize({ width: 390, height: 844 });

@@ -278,6 +278,7 @@
     async function finish(finished) {
       if (!await recompute()) return; // otevírá se jiná partie, nebo mezitím uživatel něco změnil
       if (finished && firstProblem(-1) >= 0) cur = firstProblem(-1); // rovnou na podezřelý tah
+      if (cur < 0) cur = nextStep(-1);
       if (res.stoppedAt >= 0 && res.stoppedAt < cur) cur = res.stoppedAt; // vybraný tah už není dosažitelný: na tah, kde se přepis zastavil
       render(); changed();
     }
@@ -350,6 +351,18 @@
       return -1;
     }
 
+    // Výsledek: zadaný, jinak podle matu na konci
+    function result() {
+      if (headers.result && headers.result !== '*') return headers.result;
+      const p = res && res.plies[res.plies.length - 1];
+      return p && /#$/.test(p.san || '') ? (p.color === 'w' ? '1-0' : '0-1') : '*';
+    }
+    // Další tah k ověření; když už žádný není a chybí výsledek, poslední tah partie, kde se zadává
+    function nextStep(from) {
+      const nx = firstProblem(from), n = res ? res.plies.length : 0;
+      return nx < 0 && !onlyDoubts && n && res.plies[n - 1].san && result() === '*' ? n - 1 : nx;
+    }
+
     // saved (nepovinné): dřívější ruční práce z getState(); mode { onlyDoubts: projít jen nejisté a podezřelé tahy, at: na kterém tahu začít }
     function load(readData, saved, mode) {
       clear();
@@ -375,7 +388,7 @@
         if (end != null && end < plies.length) { tail = plies.slice(end); plies = plies.slice(0, end); }
         return recompute(true);
       }, () => {
-        cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : firstProblem(-1);
+        cur = res.stoppedAt >= 0 ? res.stoppedAt : mode && mode.at != null ? mode.at : nextStep(-1);
         render();
       });
     }
@@ -561,12 +574,15 @@
       if (other(doubts[cur])) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => pick(other(doubts[cur])) }, ['Platí ' + show(other(doubts[cur]))]));
       if (plies[cur].gap) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: noGaps }, ['Žádný tah tu nechybí']));
       if (forced[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => setForced(cur, null) }, ['Vrátit původní čtení']));
-      const nx = firstProblem(cur);
+      const nx = nextStep(cur);
       if (onlyDoubts && doubts[cur]) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => { skipped[cur] = true; goNext(); } }, ['Nevím']));
       else acts.append(el('button', { class: 'ss-btn', type: 'button', disabled: nx < 0 || nx === cur || waits(nx), onclick: goNext }, [checkAll && !onlyDoubts ? 'Přeskočit' : 'Další k ověření']));
       if (p.san && cur < res.plies.length - 1) acts.append(el('button', { class: 'ss-btn ss-end', type: 'button', onclick: () => endAfter(cur) }, ['Partie skončila tímto tahem']));
       if (tail && cur === res.plies.length - 1) acts.append(el('button', { class: 'ss-btn', type: 'button', onclick: () => endAfter(null) }, ['Vrátit tahy za koncem']));
       box.append(acts);
+      // U posledního tahu výsledek jedním klepnutím. Vlastní čtečka ho nečte: z 200 srpnových listů by jich spolehlivě přečetla jen pětinu.
+      if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, [result() === '*' ? 'Doplň výsledek, bývá napsaný pod posledním tahem:' : 'Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
+        el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(result() === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
 
       // Návrhy pro opravu jedním ťuknutím (nebo klávesou 1–9): vybraný tah, pak tahy podle textu a obvyklosti
       const opts = el('div', { class: 'ss-opts' }), list = el('div', { class: 'ss-picks' });
@@ -591,9 +607,6 @@
         el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(san === p.san), onclick: () => pick(san) }, [show(san)])))));
       box.append(el('div', { class: 'ss-row' }, [renderBoard(g.fen(), chosen, legal, pick), opts]));
 
-      // U posledního tahu výsledek jedním klepnutím (OCR velký ručně psaný výsledek často nepřečte)
-      if (p.san && cur === res.plies.length - 1) box.append(el('div', { class: 'ss-eng ss-result' }, ['Výsledek partie:'].concat(RESULTS.filter(([v]) => v !== '*').map(([v, t]) =>
-        el('button', { class: 'ss-opt', type: 'button', 'aria-pressed': String(headers.result === v), onclick: () => { headers.result = headers.result === v ? '*' : v; render(); changed(); } }, [t])))));
       box.append(el('p', { class: 'ss-hint', text: 'Tah zadáš i na šachovnici (přetáhni figuru, nebo klikni na ni a pak na pole). Klávesy 1–9 vyberou návrh, Enter potvrdí přečtený tah, šipky přejdou na sousední tah. Tah vybereš i klepnutím do fotky partiáře. Po volbě se přejde na další tah k ověření.' }));
       return box;
     }
@@ -624,7 +637,7 @@
     function selectMove(n, color) { return select(res ? res.plies.findIndex(p => p.move_number === n && p.color === color) : -1); }
 
     function goNext() {
-      const nx = firstProblem(cur);
+      const nx = nextStep(cur);
       if (nx >= 0) { cur = nx; render(); scrollToCur(); }
       else if (onlyDoubts && options.onDone) options.onDone();
     }
@@ -680,7 +693,7 @@
         head.append(el('label', null, [label, el('input', { value: headers[k] || '', autocomplete: 'off', oninput: e => { headers[k] = e.target.value; changed(); } })]));
       });
       head.append(el('label', null, ['Výsledek', el('select', { onchange: e => { headers.result = e.target.value; changed(); } },
-        RESULTS.map(([v, t]) => { const o = el('option', { value: v, text: t }); if (headers.result === v) o.selected = true; return o; }))]));
+        RESULTS.map(([v, t]) => { const o = el('option', { value: v, text: t }); if (result() === v) o.selected = true; return o; }))]));
 
       const detail = renderDetail();
       const moves = el('div', { class: 'ss-moves', role: 'list', 'aria-label': 'Přečtené tahy' });
@@ -711,8 +724,8 @@
       const old = container.querySelector('.ss');
       if (old) morph(old, wrap); else container.prepend(wrap);
       // stránka dá výřez fotky do .ss-crop, proto až teď
-      const p = cur >= 0 && res.plies[cur], cell = p ? cur + '.' + plies[cur].from : '';
-      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from }, p) : null); }
+      const p = cur >= 0 && res.plies[cur], last = !!(p && p.san) && cur === res.plies.length - 1, cell = p ? cur + '.' + plies[cur].from + last : '';
+      if (options.onSelect && cell !== shown) { shown = cell; options.onSelect(p ? Object.assign({ from: plies[cur].from, last }, p) : null); }
       // seznam tahů s vlastním posuvníkem (široký displej): vybraný tah musí být vidět
       const list = container.querySelector('.ss-moves'), at = list.querySelector('.cur');
       if (list.scrollHeight > list.clientHeight) {
@@ -741,7 +754,7 @@
     const engineDown = () => !!options.engine && !engine; // motor se nenačetl nebo neodpovídá
     // Podezřelé tahy pro přehled: { i, move: '16… Dd8', text: důvod }
     function getDoubts() { return Object.keys(doubts).map(i => { const p = res.plies[i]; return { i: +i, move: p.move_number + (p.color === 'w' ? '. ' : '… ') + show(p.san), text: doubtText(doubts[i]) }; }); }
-    function getHeaders() { return Object.assign({}, headers); }
+    function getHeaders() { return Object.assign({}, headers, { result: result() }); }
     // Zbytek zápisu, který se nepodařilo převést na tahy, jako text k ručnímu doplnění
     function getRest() {
       if (!res || res.stoppedAt < 0) return '';
@@ -749,7 +762,7 @@
       return 'Nepřečteno, doplnit ručně: ' + rest.join(' ');
     }
     function getPgn(opts) {
-      return Core.buildPgn(headers, getSans(), { comments: opts && opts.markUncertain ? getComments() : null, tail: getRest() });
+      return Core.buildPgn(getHeaders(), getSans(), { comments: opts && opts.markUncertain ? getComments() : null, tail: getRest() });
     }
     // Pro odeslání oprav (se souhlasem): [přečteno OCR, tah v SAN, 0 jistý | 1 ověřený uživatelem | 2 neověřený nejistý]
     function getFeedback() {
