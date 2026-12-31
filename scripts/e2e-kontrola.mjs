@@ -274,6 +274,12 @@ await page.click('#games button'); await page.waitForSelector('#photos img'); aw
 await page.click('.ss-mv[aria-label^="3. bílý"]');
 await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2, null, { timeout: 60000 }).catch(() => {});
 check(await page.locator('#crops canvas').count() === 2, 'u kontrolovaného tahu jsou výřezy z obou partiářů');
+const rows = page.locator('#review .ss-crop canvas');
+check(await rows.count() === 2 && !await rows.first().isVisible(), 'na širokém displeji výřezy u tahu nejsou, fotka je vedle');
+await page.setViewportSize({ width: 390, height: 844 });
+check(await rows.first().isVisible() && await rows.last().isVisible(), 'na mobilu jsou řádky z obou partiářů přímo u tahu');
+await page.click('.ss-peek'); check(!await rows.first().isVisible(), 'pod vysunutou fotkou se výřezy neopakují'); await page.click('.ss-peek');
+await page.setViewportSize({ width: 1200, height: 900 });
 await page.reload();
 await page.waitForFunction(() => /ověření|půltahů/.test((document.querySelector('#games tr') || document.body).textContent), null, { timeout: 60000 });
 check(await page.isDisabled('#readBtn'), 'po znovunačtení je partiář dál přečtený');

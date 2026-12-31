@@ -113,6 +113,10 @@ details summary { cursor: pointer; }
 .photos img { width: 100%; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: zoom-in; } .photos img.big { width: 220%; max-width: none; cursor: zoom-out; }
 .crops { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
 .crops canvas { width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+.ss-crop { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.ss-crop canvas { width: 100%; display: block; aspect-ratio: 10 / 3; object-fit: contain; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+@media (max-width: 899px) { :root:has(.ss-sheet.open) .ss-crop { display: none; } } /* celá fotka je vysunutá nahoře */
+@media (min-width: 900px) { .ss-crop { display: none; } } /* výřezy jsou vedle u fotky */
 .done.primary { position: sticky; bottom: 12px; z-index: 4; }
 .done { justify-self: start; }
 @media (min-width: 900px) {
@@ -998,11 +1002,13 @@ footer { color: var(--muted); font-size: 12px; }
     const key = selected ? open + '.' + selected.index : '';
     if (key === cropKey) return; // motor překresluje kontrolu i beze změny tahu
     cropKey = key;
-    const kids = !selected ? [] : shots.flatMap((list, k) => {
+    const make = () => !selected ? [] : shots.flatMap((list, k) => {
       const p = cellOf(k), { img, grid } = list[(p && p.part) || 0];
       const c = grid && p && SheetGrid.crop(img, grid, (p.at >> 1) + 1, p.at % 2 ? 'b' : 'w');
       return c ? [el('div', {}, (k + 1) + '. partiář' + (p.part ? ', pokračování' : ''), c)] : [];
     });
+    const kids = make(), slot = document.querySelector('#review .ss-crop');
+    if (slot) slot.replaceChildren(...make()); // na úzkém displeji je fotka až pod kontrolou: řádky z partiářů přímo u tahu
     if (kids.length) $('crops').replaceChildren(...kids);
     $('crops').hidden = !kids.length;
     showSheets();
