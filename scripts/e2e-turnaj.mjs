@@ -477,6 +477,27 @@ check(await page.locator('#photos .sheet:visible').count() === 2 && !await page.
 await page.locator('.photos-card').screenshot({ path: join(outDir, 'turnaj-pokracovani-mobil.png') });
 await page.setViewportSize({ width: 1200, height: 900 });
 
+// Hromadné přiřazení: pokračování druhého hráče je na fotce před jeho prvním listem
+await home(); await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
+await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
+await page.uncheck('#twoAll');
+for (const [i, moves] of [czech.slice(0, 120), czech.slice(120), czech.slice(120), czech.slice(0, 120)].entries()) {
+  answer = JSON.stringify({ text: reply('', '', moves, '') });
+  await page.setInputFiles('#photoInput', await file('list' + i + '.png', ['#ffffff'], false));
+  await covered();
+  await page.click('#readBtn:not([disabled])');
+  await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
+}
+await page.waitForFunction(() => document.querySelectorAll('.loose').length === 4);
+for (const s of await page.locator('.loose select').all()) await s.selectOption('0');
+await page.click('#looseBtn');
+check(!await page.locator('.loose').count() && !await page.textContent('#looseStatus'), 'pokračování před prvním listem se přiřadí taky: ' + await page.textContent('#looseStatus'));
+await page.check('#twoAll');
+await home(); await page.click('#clearBtn');
+await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
+
 // fotka na boku se otočí sama
 const side = await file('x.png', ['#ffffff']);
 side.buffer = Buffer.from(await page.evaluate(async src => {

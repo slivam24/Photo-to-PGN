@@ -1,4 +1,5 @@
-// Skládání partie z vlastní čtečky: jak na políčko sedí každý možný tah + jak je ten tah mezi lidmi obvyklý (tahy.onnx).
+// Skládání partie z vlastní čtečky: jak na políčko sedí každý možný tah + jak je ten tah mezi lidmi obvyklý
+// (tahy.onnx podle pozice a posledních 4 půltahů, zpřesněný Stockfishem: tah, který hodně kazí pozici, je méně obvyklý).
 // Licence: GNU GPL 3 nebo novější.
 
 const T = 48, CHARS = 'KDVSJNBRQabcdefgh12345678x0-', C = CHARS.length + 1; // stejné jako v ctecka.mjs
@@ -9,8 +10,9 @@ const AHEAD = 5, FIRST = 10, WIDTH = 6, GAP = 14, FLOOR = -15;
 const SURE = .999;
 // Posunutý řádek (hráč vynechal tah nebo přeskočil řádek): o kolik políček vedle hledat, z kolika půltahů dopředu, nejhorší hodnocení políčka,
 // cena prázdného políčka (jinak se posun utíká za konec zápisu), cena každého přeskočeného zápisu nebo chybějícího tahu (jinak se posunem obchází
-// dřívější špatný tah), o kolik musí posun sedět líp a jak špatně musí čtení na jeden půltah sedět, aby se vůbec hledal
-const SHIFT = { by: [1, 2, 3, 4, -1, -2], look: 12, floor: -8, blank: -3, each: -8, gain: 14, poor: -1.5 };
+// dřívější špatný tah), o kolik musí posun sedět líp a jak špatně musí čtení na jeden půltah sedět, aby se vůbec hledal.
+// reach: hledá se jen do tolika půltahů za posledním tahem od uživatele. V neprošlé partii si čtečka posun vymyslela na 18 ze 149 listů a skládání trvalo skoro dvakrát déle
+const SHIFT = { by: [1, 2, 3, 4, -1, -2], look: 12, floor: -8, blank: -3, each: -8, gain: 14, poor: -1.5, reach: 3 };
 
 /* ---------- Čtečka: pravděpodobnost, že je v políčku napsaný daný tah ---------- */
 const CZ = { N: 'J', B: 'S', R: 'V', Q: 'D' }, EN = { J: 'N', S: 'B', V: 'R', D: 'Q' };
@@ -76,28 +78,77 @@ function planes(fen, x, o) {
   [...(side === 'w' ? 'KQkq' : 'kqKQ')].forEach((h, j) => { if (castling.includes(h)) x.fill(1, o + (12 + j) * 64, o + (13 + j) * 64); });
   if (ep !== '-') x[o + 16 * 64 + (sq(ep) ^ flip)] = 1;
 }
+/** Poslední 4 půltahy (e7e5 e2e4, nejnovější první) -> 8 vrstev: odkud a kam, z pohledu hráče na tahu. */
+function previous(fen, x, o) {
+  const [position, moves = ''] = fen.split(' | '), flip = position.split(' ')[1] === 'b' ? 56 : 0;
+  moves.split(' ').filter(Boolean).forEach((m, k) => {
+    x[o + 2 * k * 64 + (sq(m) ^ flip)] = 1;
+    x[o + (2 * k + 1) * 64 + (sq(m.slice(2)) ^ flip)] = 1;
+  });
+}
 let loading;
-/** Stáhne model (jen poprvé, 4,8 MB). Dá se zavolat dopředu. onnxruntime-web i jeho nastavení je společné se čtečkou. */
+/** Stáhne model (jen poprvé, 4,8 MB) a spustí Stockfishe. Dá se zavolat dopředu. onnxruntime-web i jeho nastavení je společné se čtečkou. */
 export const load = () => loading ||= (async () => {
+  engines ||= Array.from({ length: ENGINES }, start);
   await import('../ctecka/ctecka.mjs');
   const ort = await import('../ctecka/ort.wasm.min.mjs');
   const session = await ort.InferenceSession.create(new URL('./tahy.onnx', import.meta.url).href, { executionProviders: ['wasm'] });
-  return async (x, ratings) => (await session.run({ planes: new ort.Tensor('float32', x, [ratings.length, 17, 8, 8]), rating: new ort.Tensor('float32', ratings, [ratings.length]) })).logits.data;
+  return async (x, ratings, moves) => (await session.run({ planes: new ort.Tensor('float32', x, [ratings.length, 17, 8, 8]), rating: new ort.Tensor('float32', ratings, [ratings.length]), predchozi: new ort.Tensor('float32', moves, [ratings.length, 8, 8, 8]) })).logits.data;
 })().catch(e => { loading = null; throw e; });
+
+/* ---------- Stockfish: o kolik tah kazí pozici ---------- */
+// Změřené nastavení: hloubka jako při učení (6 vyšla hůř), obvyklost^POWER · e^(−LOSS · ztráta šance na výhru)
+const DEPTH = 4, POWER = .7, LOSS = 17;
+// Vlastní motory, ne ChessEngine z engine.js: ten má jinou hloubku a rozbor celé partie by skládání zdržoval
+const ENGINES = Math.max(1, Math.min(3, (globalThis.navigator?.hardwareConcurrency || 2) - 1));
+let engines, broken = false;
+function start() {
+  const w = new Worker(new URL('../stockfish-19-lite-single.js', import.meta.url));
+  let last = Promise.resolve(), dead;
+  const failed = new Promise((_, reject) => { dead = reject; }); // chyba může přijít dřív než první dotaz
+  failed.catch(() => {});
+  w.onerror = () => dead(new Error('motor se nenačetl'));
+  w.postMessage('uci'); w.postMessage('setoption name MultiPV value 256');
+  const ask = fen => new Promise((resolve, reject) => {
+    let moves = {};
+    const timer = setTimeout(() => reject(new Error('motor neodpovídá')), 30000), end = f => v => { clearTimeout(timer); f(v); };
+    failed.catch(end(reject));
+    w.onmessage = e => {
+      const line = String(e.data), m = line.match(/ multipv (\d+) score (cp|mate) (-?\d+) (\w+).* pv (\S+)/);
+      if (m && !/bound/.test(m[4])) {
+        if (m[1] === '1') moves = {}; // začíná další hloubka
+        moves[m[5]] = m[2] === 'cp' ? +m[3] : (m[3] > 0 ? 10000 : -10000);
+      }
+      if (/^bestmove/.test(line)) end(resolve)(moves);
+    };
+    // ucinewgame: jinak ohodnocení závisí na pozicích rozebraných předtím a stejná partie by vyšla pokaždé jinak
+    w.postMessage('ucinewgame'); w.postMessage('position fen ' + fen); w.postMessage('go depth ' + DEPTH);
+  });
+  return { ask: fen => (last = last.then(() => ask(fen))), stop: () => w.terminate() };
+}
+/** [fen] -> [{ tah UCI: centipěšce }], nebo null, když motor nejede: skládá se dál jen s modelem. */
+async function stockfish(fens) {
+  if (broken) return null;
+  try { return await Promise.all(fens.map((f, i) => engines[i % engines.length].ask(f))); }
+  catch (e) { broken = true; engines.forEach(w => w.stop()); return null; }
+}
 
 /* ---------- Skládání ---------- */
 /**
  * Připraví skládání jedné partie. cells = pro každý půltah políčka z jednoho nebo obou partiářů:
  *   [{ texts (možná čtení [[text, logaritmus pravděpodobnosti]]) }], prázdné pole = nic přečteného.
  *   Místo texts může být raw = celý výstup čtečky pro políčko, 48×29 čísel.
- * options: { Chess, white, black (rating, nemusí být), shifts (hledat posunuté řádky, jen pro jediný partiář), predict (jen pro zkoušku mimo prohlížeč) }
+ * options: { Chess, white, black (rating, nemusí být), shifts (kolem tahů od uživatele hledat posunuté řádky, jen pro jediný partiář),
+ *   predict a evaluate (jen pro zkoušku mimo prohlížeč; bez evaluate se tam Stockfish nepoužije) }
  * Vrací compose(forced, budget) -> { sans: [SAN], unsure: [true = dát ke kontrole], done, state }; forced = { půltah: SAN } od uživatele.
  * state = ke každému půltahu [o kolik políček dál na papíře leží, od kterého půltahu to platí]; políčka podle něj srovná placed.
  * budget (ms, nemusí být): po téhle době vrátí jen hotový začátek a done = false, další volání naváže.
  * Volá se znovu po každé opravě, hotové výpočty si pamatuje. sans končí dřív, když partie skončila matem nebo patem.
  */
+// Klíč je FEN a za ' | ' poslední 4 půltahy, nejnovější první
 const positions = new Map(); // společné všem partiím: tatáž se v turnaji počítá na pozadí i po otevření; naposledy použité jsou na konci
-export function composer(cells, { Chess, white = 0, black = 0, shifts = false, predict } = {}) {
+const evals = new Map(); // ohodnocení od Stockfishe podle FEN: na předchozích tazích nezávisí
+export function composer(cells, { Chess, white = 0, black = 0, shifts = false, predict, evaluate = predict ? null : stockfish } = {}) {
   const chance = c => { if (!c.raw) return listed(c.texts); const lp = logSoftmax(c.raw); return f => ctc(lp, f); };
   const read = cells.map(l => l.filter(c => c.raw || c.texts?.length).map(c => ({ chance: chance(c), seen: new Map() })));
   const decided = new Map();
@@ -107,21 +158,43 @@ export function composer(cells, { Chess, white = 0, black = 0, shifts = false, p
     return c.seen.get(san);
   }
   const position = fen => {
-    const p = positions.get(fen) || { moves: new Chess(fen).moves({ verbose: true }).map(m => ({ m, san: m.san })) };
+    const p = positions.get(fen) || { moves: new Chess(fen.split(' |')[0]).moves({ verbose: true }).map(m => ({ m, san: m.san })) };
     positions.delete(fen); positions.set(fen, p);
     if (positions.size > 5000) positions.delete(positions.keys().next().value); // nejdéle nepoužitou; právě počítané musí zůstat
     return p;
   };
-  const after = (fen, x) => x.fen ||= (() => { const g = new Chess(fen); g.move(x.m); return g.fen(); })();
+  const after = (fen, x) => x.fen ||= (() => {
+    const [f, moves = ''] = fen.split(' | '), g = new Chess(f);
+    g.move(x.m);
+    return g.fen() + ' | ' + [x.m.from + x.m.to, ...moves.split(' ').filter(Boolean)].slice(0, 4).join(' ');
+  })();
+  // pro každou pozici šance hráče na tahu po každém tahu { e2e4: 0 až 1 }, nebo undefined
+  async function chances(list) {
+    if (!evaluate) return [];
+    const fens = list.map(f => f.split(' |')[0]), need = [...new Set(fens)].filter(f => !evals.has(f)), known = new Map(fens.map(f => [f, evals.get(f)]));
+    const found = need.length ? await evaluate(need) : [];
+    if (!found) return [];
+    need.forEach((f, i) => {
+      const c = {};
+      for (const [m, cp] of Object.entries(found[i])) if (!m[4] || m[4] === 'q') c[m.slice(0, 4)] = 1 / (1 + Math.exp(-.00368 * cp));
+      known.set(f, c); evals.set(f, c);
+      if (evals.size > 5000) evals.delete(evals.keys().next().value);
+    });
+    return fens.map(f => known.get(f));
+  }
   // doplní k tahům v pozicích logaritmus pravděpodobnosti, že by je člověk zahrál
   async function usual(fens) {
     const need = [...new Set(fens)].filter(f => !position(f).done && position(f).moves.length);
     if (!need.length) return;
-    const x = new Float32Array(need.length * 17 * 64), ratings = new Float32Array(need.length);
-    need.forEach((f, n) => { planes(f, x, n * 17 * 64); ratings[n] = +(f.split(' ')[1] === 'w' ? white : black) || 0; });
-    const out = await (predict || await load())(x, ratings);
+    const x = new Float32Array(need.length * 17 * 64), ratings = new Float32Array(need.length), moves = new Float32Array(need.length * 8 * 64);
+    need.forEach((f, n) => { planes(f, x, n * 17 * 64); previous(f, moves, n * 8 * 64); ratings[n] = +(f.split(' ')[1] === 'w' ? white : black) || 0; });
+    const net = predict || await load(), [won, out] = await Promise.all([chances(need), net(x, ratings, moves)]); // motor počítá souběžně se sítí
     need.forEach((f, n) => {
-      const flip = f.split(' ')[1] === 'b' ? 56 : 0, p = position(f), v = p.moves.map(({ m }) => out[n * 4096 + (sq(m.from) ^ flip) * 64 + (sq(m.to) ^ flip)]);
+      const flip = f.split(' ')[1] === 'b' ? 56 : 0, p = position(f), v = p.moves.map(({ m }) => out[n * 4096 + (sq(m.from) ^ flip) * 64 + (sq(m.to) ^ flip)]), c = won[n];
+      if (c && p.moves.every(({ m }) => m.from + m.to in c)) {
+        const best = Math.max(...Object.values(c));
+        p.moves.forEach(({ m }, i) => { v[i] = POWER * v[i] - LOSS * (best - c[m.from + m.to]); });
+      }
       const top = Math.max(...v), sum = v.reduce((s, y) => s + Math.exp(y - top), 0);
       p.moves.forEach((q, i) => { q.lp = Math.log(Math.exp(v[i] - top) / sum + 1e-9); });
       p.done = true;
@@ -197,6 +270,7 @@ export function composer(cells, { Chess, white = 0, black = 0, shifts = false, p
     // Posun ale mohl začít i kousek před opravou, proto se hledá znovu odtud
     const kept = Math.min(last.sans.length, edited - (shifts ? SHIFT.look : 0));
     const hold = edited === Infinity ? last.hold : { ...Object.fromEntries(last.sans.slice(0, edited).map((san, i) => [i, san])), ...forced };
+    const reach = Math.max(...Object.keys(forced).map(Number)) + SHIFT.reach; // bez oprav -Infinity
     let fen = new Chess().fen(), off = 0, from = 0;
     for (let i = 0; i < cells.length - off; i++) {
       if (i < kept) {
@@ -205,7 +279,7 @@ export function composer(cells, { Chess, white = 0, black = 0, shifts = false, p
         continue;
       }
       let moved = false;
-      if (shifts) {
+      if (shifts && i <= reach) {
         const g = await gain(fen, i, off, from, hold);
         if (g[0] >= SHIFT.gain) { // posun mohl začít až o tah dál: počkat, dokud zisk roste
           const q = position(fen).moves.find(q => q.san === g[3]), later = await gain(after(fen, q), i + 1, off, from, hold);

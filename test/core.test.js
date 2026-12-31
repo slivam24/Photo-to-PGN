@@ -352,6 +352,11 @@ test('dva partiáře: vynechaný tah posune zbytek listu, jisté čtení má př
   const sure = read(caro + 'Db6'), unsure = read(caro + 'Db6?/Sd6');
   for (const pair of [[sure, unsure], [unsure, sure]]) assert.equal(S.reconcile(S.mergeSheets(...pair), { Chess, lang: 'czech' }).plies[11].san, 'Qb6');
   assert.deepEqual(T.parse('1. e4 | cxd\n2. vzdal? | ???').plies.map(p => p.written), ['e4', 'cxd']);
+  // vlastní čtečka: neshodné listy platí oba; jen když by srovnání podle nečitelného listu posunulo ten jistý, platí sám jistý
+  const own = (list, doubt) => S.orderPlies(list.map((w, i) => ({ move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', written: w, texts: [[w, 0]], unsure: doubt(i) })));
+  const good = own(written.map((m, i) => (i === 1 ? 'Vh1' : m)), i => i === 1), bad = own(written.map((m, i) => (i >= 8 && i < 14 ? written[i - 2] : 'a6')), () => true), opt = { Chess, lang: 'czech' };
+  for (const pair of [[good, bad], [bad, good]]) assert.equal(S.mergeSheets(...pair, opt), good);
+  assert.ok(S.mergeSheets(good, own(written.map((m, i) => (i % 3 ? 'a6' : m)), () => true), opt).some(p => p.sheets));
 });
 
 test('tabulka na fotce: políčko tahu se najde i nakřivo, s vynechanými čarami a zakrytým rohem', () => {
@@ -707,6 +712,17 @@ test('skládání zápisu z vlastní čtečky: rozhodne čtení i obvyklost, opr
   const doubt = async (texts, san) => { const x = await make([{ written: texts[0][0], texts, san: '' }])({ 0: undefined }); assert.equal(x.sans[0], san); return x.unsure[0]; };
   assert.equal(await doubt([['Jg3', -0.5], ['Jf3', -1], ['x', -14]], 'Nf3'), false);
   assert.equal(await doubt([['Jf3', -0.5], ['Jh3', -4], ['x', -14]], 'Nf3'), true);
+  // model dostane poslední půltahy z pohledu hráče na tahu; tah, který hodně kazí pozici, je méně obvyklý
+  const fresh = async (l, options) => (await import('../web/tahy/skladani.mjs?' + Math.random())).composer(cells(l), { Chess, predict, ...options })(); // paměť pozic je společná, tady je potřeba prázdná
+  let moves;
+  const watch = async (x, ratings, previous) => { if (x.length) moves = previous.slice(-512); return new Float32Array(ratings.length * 4096); };
+  const evaluate = async fens => fens.map(f => Object.fromEntries(new Chess(f).moves({ verbose: true }).map(m => [m.from + m.to + (m.promotion || ''), m.san === 'Nf3' ? 0 : -900])));
+  const unclear = [{ written: 'Jh3', texts: [['Jh3', -1], ['Jf3', -1.1]], san: '' }];
+  assert.equal((await fresh(unclear)).sans[0], 'Nh3');
+  assert.equal((await fresh(unclear, { evaluate })).sans[0], 'Nf3');
+  assert.equal((await fresh(unclear, { evaluate: async () => null })).sans[0], 'Nh3'); // motor nejede
+  await fresh([{ written: 'c4', texts: [['c4', 0], ['x', -30]], san: '' }, { written: '', san: '' }], { predict: watch });
+  assert.deepEqual([...moves.keys()].filter(i => moves[i]), [50, 64 + 34]); // c2 a c4, pro černého převrácené
   // jeden list od Clauda: skládá se jako dřív
   assert.equal(usable(sheet), true);
   assert.equal(usable([{ texts: sheet[0].texts, sheets: [sheet[0], { written: 'e4' }] }]), false);
@@ -720,25 +736,27 @@ test('posunutý řádek: přeskočený zápis vypadne, vynechaný tah dostane pr
   const predict = async (x, ratings) => new Float32Array(ratings.length * 4096), make = (l, shifts = true) => composer(cells(l), { Chess, predict, shifts });
   // řádek navíc: tah zapsaný špatně a hned pod tím znovu
   const extra = sheet([...sans.slice(0, 6), 'Bxa6', 'Qe7', ...sans.slice(6)]);
-  let r = await make(extra)();
+  const given = n => Object.fromEntries(sans.slice(0, n).map((s, i) => [i, s])), shifted = make(extra);
+  assert.ok((await shifted()).state.every(([off]) => !off)); // dokud uživatel nic nepotvrdil, posun se nehledá
+  let r = await shifted(given(6));
   assert.deepEqual(r.sans, sans);
   assert.deepEqual(placed(extra, r.state).map(p => p.paper), sans.map((_, i) => (i < 6 ? i : i + 2)));
-  assert.notDeepEqual((await make(extra, false)()).sans.slice(0, 20), sans);
+  assert.notDeepEqual((await make(extra, false)(given(6))).sans.slice(0, 20), sans);
   // vynechaný tah černého: půltah k doplnění, zbytek na svém místě
   const less = sheet([...sans.slice(0, 5), ...sans.slice(6)]);
-  const whole = make(less), first = await whole();
+  const whole = make(less), first = await whole(given(5));
   assert.deepEqual(first.sans.slice(6, 17), sans.slice(6, 17));
   assert.deepEqual(placed(less, first.state).map((p, i) => (p.gap ? i : -1)).filter(i => i >= 0), [5]);
   assert.ok(first.unsure[5]);
   // po kouscích totéž a oprava nezmění dřívější tahy
   const steps = make(less);
   let n = 0;
-  do { r = await steps({}, -1); n++; } while (!r.done && n < 99);
+  do { r = await steps(given(5), -1); n++; } while (!r.done && n < 99);
   assert.deepEqual([r.sans, r.state], [first.sans, first.state]);
   n = 0;
-  do { r = await steps({ 12: 'd4' }, -1); n++; } while (!r.done && n < 99);
+  do { r = await steps({ ...given(5), 12: 'd4' }, -1); n++; } while (!r.done && n < 99);
   assert.ok(n < 99);
   assert.deepEqual(r.sans.slice(0, 12), first.sans.slice(0, 12));
   // zápis bez posunu zůstane, jak je
-  assert.deepEqual((await make(sheet(sans))()).state.every(([off]) => !off), true);
+  assert.deepEqual((await make(sheet(sans))(given(12))).state.every(([off]) => !off), true);
 });
