@@ -268,10 +268,12 @@ check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWid
 await page.setViewportSize({ width: 1200, height: 900 });
 check((await heads()).join('|') === 'Open;2027.01.06;1;Maslo D.|Open;2027.01.06;1;Řeháček|Rapid \\"A\\";2027.01.05;3;Dvořák, Petr', 'partie s kolem zůstala: ' + (await heads()).join('|'));
 await fill('X', '', ''); check(/už kolo mají/.test(await page.textContent('#fillStatus')), 'bez partií k vyplnění to řekne');
-await page.uncheck('#fillNew'); await fill('Vánoční', '', '');
+// první vyplnění přišlo uprostřed druhé kontroly motorem: motor po dokončení nesmí vrátit staré hlavičky
+const engineIdle = () => page.waitForFunction(() => !/Motor ještě hledá/.test(document.querySelector('#gamesInfo').textContent));
+await engineIdle(); await page.uncheck('#fillNew'); await fill('Vánoční', '', '');
 await page.waitForTimeout(500); await page.reload();
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3); await settled();
-check((await heads()).join('|') === 'Vánoční;2027.01.06;1;Maslo D.|Vánoční;2027.01.06;1;Řeháček|Vánoční;2027.01.05;3;Dvořák, Petr', 'přepsání všech přežije znovunačtení');
+check((await heads()).join('|') === 'Vánoční;2027.01.06;1;Maslo D.|Vánoční;2027.01.06;1;Řeháček|Vánoční;2027.01.05;3;Dvořák, Petr', 'přepsání všech přežije znovunačtení i druhou kontrolu: ' + (await heads()).join('|'));
 await home(); await page.click('#games tr:nth-child(1) button');
 await page.waitForFunction(() => document.querySelectorAll('#photos img').length === 2);
 await page.locator('#photos select').nth(1).selectOption({ label: 'Samostatná partie' });

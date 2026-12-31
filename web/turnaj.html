@@ -783,10 +783,10 @@ footer { color: var(--muted); font-size: 12px; }
     if (looking) return;
     looking = true;
     for (let g; (g = done.findIndex((d, i) => d && !d.looked && i !== open)) >= 0;) {
-      const was = done[g], state = saved[g], d = await gameData(g, back);
+      const was = done[g], from = source(g), state = saved[g], d = await gameData(g, back);
       await second.load(d, state);
       await second.settled();
-      if (done[g] !== was || saved[g] !== state || g === open) continue; // mezitím se změnila nebo ji někdo otevřel
+      if (done[g] !== was || saved[g] !== state || source(g) !== from || g === open) continue; // mezitím se změnila nebo ji někdo otevřel
       down = second.engineDown();
       remember(g, second, d, state);
       if (rows[g] && rows[g].isConnected) { const tr = row(g); rows[g].replaceWith(tr); rows[g] = tr; }
