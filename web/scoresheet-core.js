@@ -527,10 +527,17 @@
    * Dva partiáře téže partie (zápis bílého a černého): ke každému půltahu z prvního přidá čtení
    * z druhého (also). Prázdné políčko se vezme z druhého partiáře. Vstup i výstup jako orderPlies.
    * Partiář, který se s druhým z větší části neshoduje a sám jde dohrát výrazně hůř, je nečitelný a vynechá se.
+   * U vlastní čtečky se nevynechává: dohrání zkazí i dobrému listu jediný špatný tah a z obou listů je méně potvrzování.
+   * Jen když srovnání podle nečitelného listu posunulo ten jistější, platí samotný jistější, jak je na papíře.
    */
   function mergeSheets(a, b, options) {
+    const paper = [a, b];
     [a, b] = alignSheets(a, b, options);
     if (options && options.Chess && sameTargets(a, b) < Math.max(a.length, b.length) / 2) {
+      if (paper.every(s => s.some(p => p.texts))) {
+        const sure = unsureShare(paper[0]) <= unsureShare(paper[1]) ? 0 : 1;
+        return [a, b][sure] === paper[sure] ? mergeAligned(a, b) : paper[sure];
+      }
       const lead = fit(a, options) - fit(b, options);
       if (Math.abs(lead) > 0.15) return lead > 0 ? a : b;
     }

@@ -896,7 +896,8 @@ footer { color: var(--muted); font-size: 12px; }
   function assignTo(list) {
     const touched = new Set(), moved = new Set();
     let full = 0;
-    list.forEach(([x, g]) => {
+    // první listy napřed: pokračování se vejde jen k nim
+    list.sort(([x], [y]) => isNext(x) - isNext(y)).forEach(([x, g]) => {
       if (g >= 0 && !rooms().room(x, g)) { full++; return; }
       const old = x.s.game;
       x.s.game = g; moved.add(x.p);
