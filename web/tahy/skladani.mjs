@@ -7,6 +7,10 @@ const AHEAD = 5, FIRST = 10, WIDTH = 6, GAP = 14, FLOOR = -15;
 // Bez otazníku je tah, který má mezi možnými tahy (čtení a obvyklost dohromady) aspoň takový podíl. Na 120 zápisech (9 340 půltahů) zbytečných
 // otazníků 2341 a tichých chyb 15; s .998 to je 1992 a 21, s .9995 jen o tichou chybu míň, ale otazníků o 16 % víc
 const SURE = .999;
+// Posunutý řádek (hráč vynechal tah nebo přeskočil řádek): o kolik políček vedle hledat, z kolika půltahů dopředu, nejhorší hodnocení políčka,
+// cena prázdného políčka (jinak se posun utíká za konec zápisu), cena každého přeskočeného zápisu nebo chybějícího tahu (jinak se posunem obchází
+// dřívější špatný tah), o kolik musí posun sedět líp a jak špatně musí čtení na jeden půltah sedět, aby se vůbec hledal
+const SHIFT = { by: [1, 2, 3, 4, -1, -2], look: 12, floor: -8, blank: -3, each: -8, gain: 14, poor: -1.5 };
 
 /* ---------- Čtečka: pravděpodobnost, že je v políčku napsaný daný tah ---------- */
 const CZ = { N: 'J', B: 'S', R: 'V', Q: 'D' }, EN = { J: 'N', S: 'B', V: 'R', D: 'Q' };
@@ -86,13 +90,14 @@ export const load = () => loading ||= (async () => {
  * Připraví skládání jedné partie. cells = pro každý půltah políčka z jednoho nebo obou partiářů:
  *   [{ texts (možná čtení [[text, logaritmus pravděpodobnosti]]) }], prázdné pole = nic přečteného.
  *   Místo texts může být raw = celý výstup čtečky pro políčko, 48×29 čísel.
- * options: { Chess, white, black (rating, nemusí být), predict (jen pro zkoušku mimo prohlížeč) }
- * Vrací compose(forced, budget) -> { sans: [SAN], unsure: [true = dát ke kontrole], done }; forced = { půltah: SAN } od uživatele.
+ * options: { Chess, white, black (rating, nemusí být), shifts (hledat posunuté řádky, jen pro jediný partiář), predict (jen pro zkoušku mimo prohlížeč) }
+ * Vrací compose(forced, budget) -> { sans: [SAN], unsure: [true = dát ke kontrole], done, state }; forced = { půltah: SAN } od uživatele.
+ * state = ke každému půltahu [o kolik políček dál na papíře leží, od kterého půltahu to platí]; políčka podle něj srovná placed.
  * budget (ms, nemusí být): po téhle době vrátí jen hotový začátek a done = false, další volání naváže.
  * Volá se znovu po každé opravě, hotové výpočty si pamatuje. sans končí dřív, když partie skončila matem nebo patem.
  */
 const positions = new Map(); // společné všem partiím: tatáž se v turnaji počítá na pozadí i po otevření; naposledy použité jsou na konci
-export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
+export function composer(cells, { Chess, white = 0, black = 0, shifts = false, predict } = {}) {
   const chance = c => { if (!c.raw) return listed(c.texts); const lp = logSoftmax(c.raw); return f => ctc(lp, f); };
   const read = cells.map(l => l.filter(c => c.raw || c.texts?.length).map(c => ({ chance: chance(c), seen: new Map() })));
   const decided = new Map();
@@ -122,10 +127,43 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
       p.done = true;
     });
   }
+  // políčko půltahu j při posunu off, který platí od půltahu from (při záporném posunu tahy těsně před from na papíře chybí)
+  const cell = (j, off, from) => (j < from ? [] : read[j + off]) || [];
+  // Jak na políčka od půltahu i do end sedí nejlepší možné pokračování: [součet, první tah]. Jen podle čtení, odhad obvyklých tahů by trval dlouho
+  const ahead = new Map();
+  async function follow(fen, i, end, off, from, forced) {
+    const key = [fen, i, end, off, from, Array.from({ length: SHIFT.look }, (_, k) => forced[i + k] || '')].join();
+    if (ahead.has(key)) return ahead.get(key);
+    let paths = [{ fen, s: 0, first: null }];
+    for (let j = i; j < end; j++) {
+      const here = cell(j, off, from), moves = paths.flatMap(b => position(b.fen).moves.map(q => ({ b, q }))), given = moves.filter(x => x.q.san === forced[j]);
+      const next = (given.length ? given : moves).map(({ b, q }) => ({ from: b.fen, q, s: b.s + (here.length ? here.reduce((s, c) => s + Math.max(SHIFT.floor, fit(c, q.san)), 0) : SHIFT.blank), first: b.first || q.san }));
+      if (!next.length) break;
+      paths = next.sort((a, b) => b.s - a.s).slice(0, 5);
+      if (j + 1 < end) paths.forEach(d => { d.fen = after(d.from, d.q); });
+    }
+    const out = [paths[0].s, paths[0].first];
+    ahead.set(key, out);
+    return out;
+  }
+  // O kolik líp než dosavadní pořadí sedí nejlepší posun: [zisk, posun, od kterého půltahu, první tah bez posunu]
+  async function gain(fen, i, off, from, forced) {
+    const end = Math.min(cells.length - off, i + SHIFT.look);
+    if (cells.length - off - i < 6) return [0];
+    const [now, first] = await follow(fen, i, end, off, from, forced);
+    if (now / (end - i) > SHIFT.poor) return [0];
+    let best = [0];
+    for (const d of SHIFT.by) {
+      const f = d < 0 ? i - d : i, [s] = await follow(fen, i, end, off + d, f, forced);
+      const g = s - now + SHIFT.each * (d < 0 ? -d : read.slice(i + off, i + off + d).filter(c => c.length).length);
+      if (g > best[0]) best = [g, off + d, f, first];
+    }
+    return best;
+  }
   // nejlepší tah v pozici podle čtení, obvyklosti a pokračování o AHEAD půltahů dál
-  async function decide(fen, i, forced) {
-    const end = Math.min(cells.length, i + 1 + AHEAD);
-    const score = (q, j) => q.lp + read[j].reduce((s, c) => s + fit(c, q.san), 0);
+  async function decide(fen, i, forced, off, from) {
+    const end = Math.min(cells.length - off, i + 1 + AHEAD);
+    const score = (q, j) => q.lp + cell(j, off, from).reduce((s, c) => s + fit(c, q.san), 0);
     let paths = [{ fen, s: 0, first: null }];
     for (let j = i; j < end; j++) {
       await usual(paths.map(b => b.fen));
@@ -149,36 +187,55 @@ export function composer(cells, { Chess, white = 0, black = 0, predict } = {}) {
     return { san, unsure: 1 / moves.reduce((s, q) => s + Math.exp(score(q, i) - own), 0) < SURE };
   }
 
-  let last = { forced: {}, sans: [], unsure: [] };
+  let last = { forced: {}, hold: {}, sans: [], unsure: [], state: [] };
   return async function compose(given = {}, budget = Infinity) {
     const deadline = Date.now() + budget;
     let done = true;
-    const forced = { ...given }, sans = [], unsure = [];
+    const forced = { ...given }, sans = [], unsure = [], state = [];
     // Tahy před první změněnou opravou zůstanou: uživatel opravoval v pozici, která po nich vznikla
-    const kept = Math.min(last.sans.length, ...cells.map((_, i) => (forced[i] !== last.forced[i] ? i : Infinity)));
-    let fen = new Chess().fen();
-    for (let i = 0; i < cells.length; i++) {
+    const edited = Math.min(...[...new Set([...Object.keys(forced), ...Object.keys(last.forced)])].filter(i => forced[i] !== last.forced[i]).map(Number));
+    // Posun ale mohl začít i kousek před opravou, proto se hledá znovu odtud
+    const kept = Math.min(last.sans.length, edited - (shifts ? SHIFT.look : 0));
+    const hold = edited === Infinity ? last.hold : { ...Object.fromEntries(last.sans.slice(0, edited).map((san, i) => [i, san])), ...forced };
+    let fen = new Chess().fen(), off = 0, from = 0;
+    for (let i = 0; i < cells.length - off; i++) {
       if (i < kept) {
-        sans.push(last.sans[i]); unsure.push(last.unsure[i]);
+        sans.push(last.sans[i]); unsure.push(last.unsure[i]); state.push([off, from] = last.state[i]);
         fen = after(fen, position(fen).moves.find(q => q.san === last.sans[i]));
         continue;
       }
-      const ahead = Array.from({ length: AHEAD + 1 }, (_, k) => forced[i + k] || '').join(), key = i + ' ' + fen + ' ' + ahead;
-      if (!decided.has(key)) decided.set(key, await decide(fen, i, forced));
+      let moved = false;
+      if (shifts) {
+        const g = await gain(fen, i, off, from, hold);
+        if (g[0] >= SHIFT.gain) { // posun mohl začít až o tah dál: počkat, dokud zisk roste
+          const q = position(fen).moves.find(q => q.san === g[3]), later = await gain(after(fen, q), i + 1, off, from, hold);
+          if (later[0] <= g[0]) { [, off, from] = g; moved = true; }
+        }
+      }
+      const key = [i, fen, off, from, Array.from({ length: AHEAD + 1 }, (_, k) => hold[i + k] || '')].join();
+      if (!decided.has(key)) decided.set(key, await decide(fen, i, hold, off, from));
       const d = decided.get(key);
       if (!d) break;
-      sans.push(d.san); unsure.push(d.unsure && forced[i] !== d.san);
+      sans.push(d.san); unsure.push((d.unsure || moved) && forced[i] !== d.san); state.push([off, from]);
       fen = after(fen, position(fen).moves.find(q => q.san === d.san));
-      if (Date.now() > deadline && i + 1 < cells.length) { done = false; break; }
+      if (Date.now() > deadline && i + 1 < cells.length - off) { done = false; break; }
     }
-    last = { forced, sans, unsure };
-    return { sans, unsure, done };
+    last = { forced, hold, sans, unsure, state };
+    return { sans, unsure, done, state };
   };
 }
 
 /* ---------- Napojení na kontrolu tahů (scoresheet-review.js) ---------- */
 /** Jen pro zápis celý z vlastní čtečky: Claudovo čtení je přesnější a obvyklejší tah by ho kazil. */
 export const usable = plies => plies.some(p => p.texts) && plies.every(p => (p.sheets || [p]).every(s => s.texts || !s.written));
+/** Půltahy v pořadí, jak se hrálo: vynechaný tah dostane prázdné políčko (gap), přeskočený zápis vypadne. paper = pořadí políčka v plies. */
+export const placed = (plies, state) => {
+  const end = state.length ? state[state.length - 1] : [0, 0];
+  return Array.from({ length: plies.length - end[0] }, (_, i) => {
+    const [off, from] = state[i] || end, p = i >= from && plies[i + off];
+    return { ...(p || { written: '', san: '', alternatives: [], confidence: 'low', gap: true }), move_number: (i >> 1) + 1, color: i % 2 ? 'b' : 'w', paper: p ? i + off : -1 };
+  });
+};
 /** plies = půltahy s možnými čteními (texts), u dvou partiářů i se sheets; tah dočtený Claudem z výřezu je další čtení. */
 export const cells = plies => plies.map(p => {
   const claude = p.claudeConfidence && p.san ? czech(p.san).replace(/[+#=]/g, '') : '';

@@ -611,7 +611,8 @@ footer { color: var(--muted); font-size: 12px; }
     $('result').hidden = false; $('pgnCard').hidden = false; $('tipCard').hidden = true; unsaved = true;
     updatePgn();
     const st = review.getStats();
-    $('claudeBox').hidden = !own || st.stopped < 0; $('claudeStatus').textContent = '';
+    $('claudeBox').hidden = !own || st.stopped < 0 || st.shifted; // výřez pro Clauda se bere podle čísla tahu, při posunu by byl vedle
+    $('claudeStatus').textContent = '';
     $('feedbackBox').hidden = !own || !FEEDBACK_URL; $('feedbackStatus').textContent = ''; feedbackSent = false; updateFeedbackBtn();
     $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }

@@ -46,7 +46,9 @@ Když chybí partiář soupeře, označí se ke kontrole navíc tah s křížkem
 
 Druhá kontrola (`secondLook`): když už v partii není nic nejistého, projde se ještě jednou a podezřelé tahy se vrátí uživateli, i ty potvrzené. Podezřelý je tah, který nesedí na žádný partiář, i když tah na papíře jde zahrát i se zbytkem partie, tah, místo kterého je podobně psaný tah aspoň o pěšce lepší a zbytek partie jde zahrát i s ním, hrubá chyba, kterou soupeř přehlédl, a tah bez šachu, u kterého aspoň jeden hráč šach napsal. Na 87 správných partiích to je asi jedno zbytečné upozornění na partii, z 522 podstrčených záměn najde víc než polovinu. V turnaji motor na pozadí projde i partie, které nikdo neotevřel, a podezřelé tahy ze všech partií jsou v přehledu, ze kterého jdou rozhodnout jeden po druhém (šachovnice, výřezy z partiářů, „Platí…“ nebo „Nevím“).
 
-Vynechaný tah a řádek navíc: když se zápisy obou hráčů rozejdou, `alignSheets` vloží do jednoho prázdné místo, nebo z druhého vynechá řádek, podle toho, s čím jde partie líp dohrát. Chybí-li jeden tah na obou listech nebo na jediném listu, `fillGaps` najde místo, kde chybí, a nechá tam prázdné políčko k doplnění. Celý vynechaný řádek na jediném listu nepozná.
+U jediného partiáře z vlastní čtečky posunutý řádek pozná skládání (`SHIFT` ve `web/tahy/skladani.mjs`): na 18 posunutých listech ubylo oprav z 371 na 140, na ostatních se skoro nic nezměnilo.
+
+Vynechaný tah a řádek navíc u dvou partiářů: když se zápisy obou hráčů rozejdou, `alignSheets` vloží do jednoho prázdné místo, nebo z druhého vynechá řádek, podle toho, s čím jde partie líp dohrát. Chybí-li jeden tah na obou listech nebo na jediném listu, `fillGaps` najde místo, kde chybí, a nechá tam prázdné políčko k doplnění. Celý vynechaný řádek na jediném listu nepozná.
 
 ### Statistika chyb čtečky
 
