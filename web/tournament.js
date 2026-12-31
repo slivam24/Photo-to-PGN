@@ -89,6 +89,9 @@
     return Scoresheet.reconcile(start, { Chess, quick: true }).plies.reduce((sum, p) => sum + (p.san && p.written ? p.score : 0), 0) / start.length < 0.7;
   }
 
+  /** Volné místo v partii pro další list: první listy jsou nejvýš dva, pokračování jen ke každému z nich. Bez prvních listů jsou „pokračování“ špatně poznané partiáře hráčů. */
+  const room = (next, firsts, nexts) => (next ? nexts < (firsts || SHEETS_PER_GAME) : firsts < SHEETS_PER_GAME);
+
   /** Půltahy obou listů jednoho hráče za sebou; part = na kterém listu tah je. rows: kolik řádků má první list. */
   function join(first, rows, next) {
     const out = first.map(p => Object.assign({}, p, { part: 0 }));
@@ -138,13 +141,14 @@
    */
   function assign(games, reads) {
     const out = reads.map(r => (r.game == null ? null : r.game));
-    const free = g => out.filter((x, i) => x === g && !reads[i].next).length < SHEETS_PER_GAME;
+    const count = (g, next) => out.filter((x, i) => x === g && !!reads[i].next === next).length;
+    const free = (g, next) => room(next, count(g, false), count(g, true));
     const scores = reads.map((r, i) => (out[i] != null ? null : games.map(g => [nameScore(r.headers.white, g.white), nameScore(r.headers.black, g.black)])));
     const pick = list => { // jasně nejlepší partie, jinak null
       const s = list.map(([w, b], g) => [(w + b) / 2, g]).sort((x, y) => y[0] - x[0]);
       return s.length && s[0][0] >= 0.7 && (s.length < 2 || s[0][0] - s[1][0] >= 0.1) ? s[0][1] : null;
     };
-    const put = (i, g) => { if (g == null || out[i] != null || !free(g)) return false; out[i] = g; return true; };
+    const put = (i, g) => { if (g == null || out[i] != null || !free(g, !!reads[i].next)) return false; out[i] = g; return true; };
     reads.forEach((r, i) => { if (out[i] == null && !r.next) put(i, pick(scores[i])); });
     // Jména nestačila: stejné tahy jako jiný partiář
     for (let again = true; again;) {
@@ -158,22 +162,49 @@
     }
     // Čtečka jména nečte: stačí vybrat partii u jednoho partiáře, druhý ze stejné fotky jde s ním
     reads.forEach((r, i) => {
-      if (out[i] != null || r.next || r.headers.white || r.headers.black) return;
-      const j = reads.findIndex((q, k) => k !== i && q.photo === r.photo && !q.next && out[k] != null && out[k] >= 0);
+      if (out[i] != null || r.headers.white || r.headers.black) return;
+      const j = reads.findIndex((q, k) => k !== i && q.photo === r.photo && !q.next === !r.next && out[k] != null && out[k] >= 0);
       if (j >= 0 && !different(r.plies, reads[j].plies)) put(i, out[j]);
     });
     return placeNexts(reads, out, r => pick(scores[reads.indexOf(r)]));
   }
 
-  const different = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s !== null && s < limits(a, b).different; };
+  /**
+   * Návrh partií pro listy, které podle jmen ani tahů přiřadit nejdou: fotky bývají ve stejném pořadí jako rozlosování,
+   * další fotka tedy dostane další volnou partii. Přiřazené listy pořadí určují, takže po ruční opravě se posunou i návrhy za ní.
+   * reads jako u assign, v pořadí fotek; list s prázdnými plies (nepřečtený) si místo v pořadí drží. Vrací game, null = volná partie nezbyla.
+   */
+  function propose(games, reads) {
+    let out = group(reads, games.length);
+    // celá fotka „pokračování“, ke kterým není první list: špatně poznané partiáře obou hráčů
+    const lost = reads.map((r, i) => out[i] == null && reads.some((q, j) => j !== i && q.photo === r.photo && out[j] == null));
+    if (lost.includes(true)) out = group(reads.map((r, i) => (lost[i] ? Object.assign({}, r, { next: false }) : r)), games.length);
+    const taken = new Set(reads.map(r => r.game)), found = new Map();
+    let at = -1;
+    return out.map(g => {
+      if (g == null || g < 0) return g;
+      if (g < games.length) { at = g; return g; }
+      if (!found.has(g)) {
+        let k = at + 1;
+        while (taken.has(k)) k++;
+        found.set(g, k < games.length ? k : null);
+        if (k < games.length) { taken.add(k); at = k; }
+      }
+      return found.get(g);
+    });
+  }
+
+  /** Dva partiáře téže partie (oba hráči)? null, když je na srovnání málo tahů. */
+  const mates = (a, b) => { const s = agreement(...Scoresheet.alignSheets(a, b)); return s === null ? null : s >= limits(a, b).different; };
+  const different = (a, b) => mates(a, b) === false;
 
   /**
    * Dva listy, které uživatel vyfotil zvlášť: null = partiáře obou hráčů, jinak pořadí [první list, pokračování].
    * Krátké pokračování nemá dost tahů na porovnání, to pozná až isNext. Na 56 srpnových dvojicích se soupeř s pokračováním nespletl.
    */
   function nextOf(a, b, Chess) {
-    const s = agreement(...Scoresheet.alignSheets(a, b)), [na, nb] = [a, b].map(p => isNext(p, Chess));
-    if (s === null ? !na && !nb : s >= limits(a, b).different) return null;
+    const same = mates(a, b), [na, nb] = [a, b].map(p => isNext(p, Chess));
+    if (same === null ? !na && !nb : same) return null;
     return na && !nb ? [1, 0] : [0, 1];
   }
 
@@ -211,5 +242,5 @@
     return games.map((g, i) => (done[i] && done[i].sans.length ? fill(g, done[i]) : g.raw)).join('\n\n') + '\n';
   }
 
-  return { decode, parse, different, isNext, nextOf, join, pairNext, assign, group, build, SHEETS_PER_GAME };
+  return { decode, parse, different, mates, room, isNext, nextOf, join, pairNext, assign, group, propose, build };
 });

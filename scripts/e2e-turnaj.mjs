@@ -60,10 +60,13 @@ await context.route('https://api.anthropic.com/**', async route => {
     ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1000 } }) + ev('message_stop', {}) });
 });
 
+// Otevřená partie zabere celou stránku, ostatní je vidět až po návratu na seznam
+const home = async () => { if (await page.isVisible('#backBtn')) { await page.click('#backBtn'); await page.waitForSelector('#gamesCard', { state: 'visible' }); } };
 const url = `http://localhost:${server.address().port}/turnaj.html`;
 await page.goto(url);
 check(await page.isChecked('input[value=own]') && await page.isHidden('#claudeBox') && await page.isHidden('#batchBox'), 'turnaj začíná na vlastní čtečce');
-await page.check('input[value=claude]'); // zbytek zkouší čtení Claudem, volba zůstane i po znovunačtení
+check(await page.isHidden('#readBtn') && (await page.textContent('#steps [aria-current]')).startsWith('Fotky'), 'průvodce začíná u fotek');
+await page.click('#setNow'); await page.check('input[value=claude]'); // zbytek zkouší čtení Claudem, volba zůstane i po znovunačtení
 await page.setInputFiles('#pgnInput', { name: 'rapid.pgn', mimeType: 'text/plain', buffer: Buffer.from(PGN) });
 await page.waitForFunction(() => /3 partií/.test(document.querySelector('#pgnInfo').textContent));
 const file = async (name, colors, signs) => ({ name, mimeType: 'image/png', buffer: Buffer.from(await photo(colors, signs), 'base64') });
@@ -132,18 +135,19 @@ check((await rows())[0].startsWith('bez nejistot, 33') && !(await rows())[1].sta
 await page.waitForSelector('.loose img');
 check(await page.locator('.loose').count() === 1, 'nejistý partiář čeká na výběr');
 await page.screenshot({ path: join(outDir, 'turnaj.png'), fullPage: true });
-await page.selectOption('.loose select', '2');
+check(await page.inputValue('.loose select') === '2' && /Přiřazení/.test(await page.textContent('#steps [aria-current]')), 'aplikace navrhne volnou partii podle pořadí fotek');
+await page.click('#looseBtn');
 await page.waitForFunction(() => document.querySelector('#looseCard').hidden);
 await settled();
 check((await rows())[2] !== 'chybí partiář', 'ručně vybraná partie');
 
 // Klik do 300 ms po překreslení se zahazuje: počkat, až motor i přepočet na pozadí skončí a stránku už nic samo nepřekreslí
 const calm = async () => {
-  await page.waitForFunction(() => document.querySelector('#review .ss-detail') && !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
+  await page.waitForFunction(() => document.querySelector('#review .ss-mv') && !document.querySelector('.ss-wait') && !/motor prochází|ještě kontroluje/.test(document.querySelector('#review').textContent), null, { timeout: 60000 });
   await page.waitForTimeout(350);
 };
 // Kontrola tahů: opravit výsledek a potvrdit tah; po znovunačtení stránky práce zůstane
-await page.click('#games tr:nth-child(3) button');
+await home(); await page.click('#games tr:nth-child(3) button');
 await page.waitForSelector('#photos img');
 await calm();
 await page.locator('#review .ss-head select').selectOption('0-1');
@@ -182,7 +186,7 @@ await page.screenshot({ path: join(outDir, 'turnaj-mobil.png'), fullPage: true }
 await page.click('.ph >> nth=0'); await page.waitForSelector('#okBtn:not([disabled])');
 await page.screenshot({ path: join(outDir, 'turnaj-mobil-podpisy.png') });
 await page.click('#editor button[type=submit]');
-await page.click('#clearBtn');
+await home(); await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('#pgnInfo').textContent);
 check(await stored() === 0, 'smazání turnaje smaže i fotky');
 
@@ -223,7 +227,7 @@ check(sent.length === direct && /Přečtené partiáře: 2\. Autora to stálo as
 await page.screenshot({ path: join(outDir, 'turnaj-kod.png'), fullPage: true });
 
 // Bez rozlosování: hlavička z partiáře, ruční úprava, znovunačtení, oddělení partiáře
-await page.click('#clearBtn');
+await home(); await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
 await page.setInputFiles('#photoInput', [await file('a.png', ['#ffffff'], false), await file('b.png', ['#80ffff'], false), await file('c.png', ['#ff80ff'], false), await file('d.png', ['#ffff80'], false)]);
 await covered();
@@ -234,7 +238,7 @@ await settled();
 const names = () => page.$$eval('#games tr', t => t.map(r => r.children[1].textContent));
 check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,? – ? (d.png)' && await page.isHidden('#looseCard'), 'bez PGN vzniknou partie z partiářů, dva se stejnými tahy k sobě: ' + (await names()).join(' | '));
 check((await rows())[2] === 'doplň jména hráčů' || /ověření/.test((await rows())[2]), 'nepřečtená jména čekají na člověka');
-await page.click('#games tr:nth-child(3) button');
+await home(); await page.click('#games tr:nth-child(3) button');
 await page.waitForSelector('#photos img');
 for (const [k, v] of [['Bílý', 'Dvořák, Petr'], ['Černý', 'Malý, Jan'], ['Turnaj', 'Rapid "A"'], ['Datum', '5. 1. 2027'], ['Kolo', '3']]) await page.locator('#review .ss-head label', { hasText: k }).locator('input').fill(v);
 check(/3 Dvořák, Petr – Malý, Jan/.test(await page.textContent('#hReview')) && (await names())[2] === 'Dvořák, Petr – Malý, Jan' && /Dvořák/.test(await page.textContent('#photos select')), 'ruční hlavička se hned propíše');
@@ -250,30 +254,34 @@ const own = readFileSync(await (await Promise.all([page.waitForEvent('download')
 check((own.match(/\[Event /g) || []).length === 3 && /\[Event "Rapid \\"A\\""\]\n\[Site "\?"\]\n\[Date "2027\.01\.05"\]\n\[Round "3"\]\n\[White "Dvořák, Petr"\]\n\[Black "Malý, Jan"\][^]*3\. Bb5 a6/.test(own) && own.includes('Rd8# 1-0'), 'PGN s ruční hlavičkou i po znovunačtení');
 // hromadné vyplnění: jen partie bez kola, ruční úpravy zůstanou
 const fill = async (event, date, round) => { for (const [k, v] of [['Event', event], ['Date', date], ['Round', round]]) await page.fill('#fill' + k, v); await page.click('#fillForm button'); };
-const heads = async () => { const t = readFileSync(await (await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]))[0].path(), 'utf8'); return t.split(/\n(?=\[Event )/).map(g => ['Event', 'Date', 'Round', 'White'].map(k => g.match(new RegExp('\\[' + k + ' "(.*)"\\]'))[1]).join(';')); };
+const heads = async () => { await home(); const t = readFileSync(await (await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]))[0].path(), 'utf8'); return t.split(/\n(?=\[Event )/).map(g => ['Event', 'Date', 'Round', 'White'].map(k => g.match(new RegExp('\\[' + k + ' "(.*)"\\]'))[1]).join(';')); };
 await page.click('#fillBox summary');
 await fill('', '45. 1.', ''); check(/nerozumím/.test(await page.textContent('#fillStatus')), 'nesmyslné datum se odmítne');
-await page.click('#games tr:nth-child(2) button');
 await fill('Open', '6.1.2027', '1');
-check(/partií: 2/.test(await page.textContent('#fillStatus')) && await page.locator('#review .ss-head label', { hasText: 'Turnaj' }).locator('input').inputValue() === 'Open', 'hromadně se vyplní i otevřená partie');
+check(/partií: 2/.test(await page.textContent('#fillStatus')), 'hromadné vyplnění řekne, kolika partií se týká');
 await page.locator('#fillBox').screenshot({ path: join(outDir, 'turnaj-hromadne.png') });
+await page.click('#games tr:nth-child(2) button'); await page.waitForSelector('#review .ss-head');
+check(await page.locator('#review .ss-head label', { hasText: 'Turnaj' }).locator('input').inputValue() === 'Open', 'hromadně vyplněný turnaj je v hlavičce partie');
+await home();
 await page.setViewportSize({ width: 390, height: 844 });
 check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), 'hromadné vyplnění na telefonu nepřetéká');
 await page.setViewportSize({ width: 1200, height: 900 });
 check((await heads()).join('|') === 'Open;2027.01.06;1;Maslo D.|Open;2027.01.06;1;Řeháček|Rapid \\"A\\";2027.01.05;3;Dvořák, Petr', 'partie s kolem zůstala: ' + (await heads()).join('|'));
 await fill('X', '', ''); check(/už kolo mají/.test(await page.textContent('#fillStatus')), 'bez partií k vyplnění to řekne');
-await page.uncheck('#fillNew'); await fill('Vánoční', '', '');
+// první vyplnění přišlo uprostřed druhé kontroly motorem: motor po dokončení nesmí vrátit staré hlavičky
+const engineIdle = () => page.waitForFunction(() => !/Motor ještě hledá/.test(document.querySelector('#gamesInfo').textContent));
+await engineIdle(); await page.uncheck('#fillNew'); await fill('Vánoční', '', '');
 await page.waitForTimeout(500); await page.reload();
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3); await settled();
-check((await heads()).join('|') === 'Vánoční;2027.01.06;1;Maslo D.|Vánoční;2027.01.06;1;Řeháček|Vánoční;2027.01.05;3;Dvořák, Petr', 'přepsání všech přežije znovunačtení');
-await page.click('#games tr:nth-child(1) button');
+check((await heads()).join('|') === 'Vánoční;2027.01.06;1;Maslo D.|Vánoční;2027.01.06;1;Řeháček|Vánoční;2027.01.05;3;Dvořák, Petr', 'přepsání všech přežije znovunačtení i druhou kontrolu: ' + (await heads()).join('|'));
+await home(); await page.click('#games tr:nth-child(1) button');
 await page.waitForFunction(() => document.querySelectorAll('#photos img').length === 2);
 await page.locator('#photos select').nth(1).selectOption({ label: 'Samostatná partie' });
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 4);
 await settled();
 check((await names()).join() === 'Maslo D. – JANSA,Řeháček – Novák,xx – Jansa,Dvořák, Petr – Malý, Jan', 'partiář jde oddělit do samostatné partie: ' + (await names()).join(' | '));
 // odebraná fotka: nová partie po znovunačtení nesmí zdědit její opravy
-await page.click('.ph >> nth=3'); await page.waitForSelector('#okBtn:not([disabled])'); await page.click('#dropBtn');
+await home(); await page.click('.ph >> nth=3'); await page.waitForSelector('#okBtn:not([disabled])'); await page.click('#dropBtn');
 await page.waitForFunction(() => document.querySelectorAll('#games tr').length === 3);
 await page.waitForTimeout(500);
 await page.reload();
@@ -295,7 +303,8 @@ const table = async (name, colors) => ({ name, mimeType: 'image/png', buffer: Bu
   const c = document.createElement('canvas'); c.width = 1000 * colors.length; c.height = 1400;
   const x = c.getContext('2d');
   colors.forEach((f, i) => {
-    x.fillStyle = f; x.fillRect(1000 * i, 0, 1000, 1400); x.fillStyle = '#f00'; x.fillRect(1000 * i + 500, 1320, 200, 50); x.fillStyle = '#000';
+    x.fillStyle = f || '#fff'; x.fillRect(1000 * i, 0, 1000, 1400); x.fillStyle = '#f00'; x.fillRect(1000 * i + 500, 1320, 200, 50); x.fillStyle = '#000';
+    if (!f) return; // jen papír bez tabulky
     const left = 1000 * i + 50, top = 300, h = 46;
     for (let k = 0; k <= 21; k++) x.fillRect(left, top + k * h, 900, 3);
     for (let b = 0; b < 3; b++) [0, 60, 180].forEach(d => x.fillRect(left + b * 300 + d, top, 3, 21 * h)); x.fillRect(left + 900, top, 3, 21 * h + 3);
@@ -303,7 +312,7 @@ const table = async (name, colors) => ({ name, mimeType: 'image/png', buffer: Bu
   return c.toDataURL('image/png').split(',')[1];
 }, colors), 'base64') });
 const joint = async (text, colors = ['#ffffff', '#ff80ff']) => {
-  await page.click('#clearBtn');
+  await home(); await page.click('#clearBtn');
   await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
   shared.length = pairs.length = 0; pairAnswer = text; answer = '';
   await page.check('#twoAll');
@@ -319,7 +328,7 @@ check(pairs.length === 1 && pairs[0].length === 4 && !shared.length && pairs[0].
 check((await names()).join() === 'Máslo Daniel – Jansa V.' && /^bez nejistot, 33 půltahů$/.test((await rows())[0]), 'společné čtení dá jednu partii bez nejistot: ' + (await rows()).join(' | '));
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => (i % 6 === 5 ? m + '~' + 'Kh8' : m)), '1-0'));
 check(pairs.length === 1 && shared.length === 2 && /rozcházejí/.test((await rows())[0]), 'nejisté společné čtení se doplní čtením každého zvlášť a označí celou partii: ' + (await rows()).join(' | '));
-await page.click('#games tr:nth-child(1) button');
+await home(); await page.click('#games tr:nth-child(1) button');
 await page.waitForSelector('#photos img');
 check(/Projdi celou partii/.test(await page.textContent('#review')), 'kontrola vyzve k projití celé partie');
 await page.waitForTimeout(500);
@@ -330,7 +339,7 @@ check(/rozcházejí/.test((await rows())[0]) && await page.isDisabled('#readBtn'
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 check((await rows()).length === 2 && (await rows())[0].startsWith('bez nejistot, 33') && (await rows())[1].startsWith('bez nejistot, 20'), 'dvě různé partie na jedné fotce se rozdělí: ' + (await rows()).join(' | '));
 // Levnější čtení v dávce: odeslat, zavřít stránku, vyzvednout
-await page.click('#clearBtn');
+await home(); await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
 await page.check('#twoAll');
 await page.setInputFiles('#photoInput', await table('tabulka.png', ['#ffffff', '#ff80ff']));
@@ -365,24 +374,24 @@ await settled();
 check((await rows()).length === 1 && !shared.length && !pairs.length && await page.isEnabled('#readBtn') && await page.isHidden('#batchGet'), 'výsledek dávky složí partii, nepovedený partiář jde přečíst znovu: ' + (await rows()).join(' | '));
 await joint(reply('Máslo', 'Jansa', OPERA.map((m, i) => m + '~' + (SPANISH[i] || '???')), ''), ['#ffffff', '#80ffff']);
 // Pomalý přepočet: nápis, stránka žije, a oprava se neztratí, ani když uživatel mezitím otevře jinou partii
-await page.click('#games tr:nth-child(1) button');
+await home(); await page.click('#games tr:nth-child(1) button');
 await calm();
 await page.evaluate(() => {
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (m) { if (m.job === 'reconcile') setTimeout(() => post.call(this, m), 1500); else post.call(this, m); };
   window.fast = () => { Worker.prototype.postMessage = post; };
 });
-await calm(); await page.locator('#review .ss-picks .ss-opt[aria-pressed="false"]').first().click();
+await calm(); await page.click('.ss-mv[aria-label^="1. bílý"]'); await calm(); await page.locator('#review .ss-picks .ss-opt[aria-pressed="false"]').first().click();
 await page.waitForSelector('.ss-wait', { state: 'visible' });
 check(/Dopočítávám/.test(await page.textContent('.ss-wait')) && await page.evaluate(() => document.querySelector('#review .ss').inert) && await page.isDisabled('#downloadBtn'), 'při přepočtu je vidět nápis a nejde zadávat');
 await page.screenshot({ path: join(outDir, 'turnaj-prepocet.png') });
-await page.click('#games tr:nth-child(2) button');
-await page.waitForFunction(() => /Řeháček/.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-detail'));
+await home(); await page.click('#games tr:nth-child(2) button');
+await page.waitForFunction(() => /Řeháček/.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-mv'));
 check(!await page.locator('.ss-mv.ok').count(), 'oprava nepřeskočí do jiné partie');
 await page.evaluate(() => fast());
 await settled();
-await page.click('#games tr:nth-child(1) button');
-await page.waitForFunction(() => /Jansa/i.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-detail'));
+await home(); await page.click('#games tr:nth-child(1) button');
+await page.waitForFunction(() => /Jansa/i.test(document.querySelector('#hReview').textContent) && document.querySelector('#review .ss-mv'));
 check(await page.locator('.ss-mv.ok').count() === 1 && await page.isEnabled('#downloadBtn'), 'oprava zůstala u své partie');
 await joint('');
 check(await page.isHidden('#tableNote'), 'u fotky s tabulkou se nic neradí');
@@ -411,8 +420,8 @@ check(!await page.evaluate(() => document.documentElement.scrollWidth > innerWid
 
 // Vynechaný tah: 10. tah bílého na papíře chybí, zbytek partie zůstane na svém místě a výřezy ukazují správná políčka
 await joint(reply('Máslo', 'Jansa', OPERA.filter((_, i) => i !== 20), '1-0'));
-await page.click('#games tr:nth-child(1) button');
-await page.waitForSelector('#crops canvas', { state: 'attached' });
+await home(); await page.click('#games tr:nth-child(1) button');
+await page.waitForSelector('#photos img');
 await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
 check(await page.textContent('.ss-mv.cur') !== null && /„Sxb5\+“|nic \(prázdné/.test(await page.textContent('#review .ss-detail')), 'mezera v zápisu má prázdné políčko: ' + (await page.textContent('#review .ss-detail p')));
 await calm(); await page.click('.ss-mv[aria-label^="11. bílý"]');
@@ -420,11 +429,12 @@ check(/nejspíš chybí tah/.test(await page.textContent('#review .ss-detail')) 
 await calm();
 await page.locator('#review .ss-opts select').selectOption('Bxb5+').catch(() => page.locator('#review .ss-opt', { hasText: 'Sxb5+' }).first().click());
 await page.waitForFunction(() => /Rd8#|33/.test(document.querySelector('#games').textContent));
+await home();
 const [gap] = await Promise.all([page.waitForEvent('download'), page.click('#downloadBtn')]);
 check(/Vd8#|Rd8#/.test(readFileSync(await gap.path(), 'utf8')), 'po doplnění vynechaného tahu sedí partie až do matu');
 
 // Druhý hráč píše azbukou, listy se čtou každý zvlášť: notace se pozná sama
-await page.click('#clearBtn');
+await home(); await page.click('#clearBtn');
 await page.waitForFunction(() => document.querySelector('#gamesCard').hidden && !document.querySelector('.ph'));
 await page.uncheck('#twoAll');
 const cyrillic = OPERA.map(m => m.replace(/[DVSJ]/g, c => ({ D: 'Ф', V: 'Л', S: 'С', J: 'К' })[c]));
@@ -437,7 +447,7 @@ for (const [moves, name] of [[OPERA, 'cesky.png'], [cyrillic, 'azbukou.png']]) {
   await settled();
 }
 check((await rows()).length === 1 && /^bez nejistot, 33 půltahů$/.test((await rows())[0]), 'partiář psaný azbukou se spojí s českým a sedí: ' + (await rows()).join(' | '));
-await page.click('#games tr:nth-child(1) button');
+await home(); await page.click('#games tr:nth-child(1) button');
 await page.waitForSelector('#review .ss-notes');
 check(/2\. partiář je psaný azbukou/.test(await page.textContent('#review .ss-notes')), 'kontrola řekne, že písmena figur převedla');
 
@@ -453,8 +463,8 @@ await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /Hotovo/.test(document.querySelector('#readStatus').textContent));
 await settled();
 check((await rows()).length === 1 && (await names())[0] === 'Máslo – Jansa' && !await page.locator('.loose').count(), 'pokračování se připojí ke své partii: ' + (await rows()).join(' | '));
-await page.click('#games tr:nth-child(1) button');
-await page.waitForFunction(() => document.querySelectorAll('#photos .sheet').length === 4 && document.querySelector('#crops canvas'));
+await home(); await page.click('#games tr:nth-child(1) button');
+await page.waitForFunction(() => document.querySelectorAll('#photos .sheet').length === 4);
 const sheetsAt = async move => { await calm(); await page.click('.ss-mv[aria-label^="' + move + '"]'); return (await page.$$eval('#photos .sheet', l => l.map(x => (x.hidden ? 0 : 1)).join(''))) + ' ' + (await page.locator('#crops div').allTextContents()).join(', '); };
 const seen = [await sheetsAt('60. černý'), await sheetsAt('61. bílý')];
 check(seen.join('; ') === '1010 1. partiář, 2. partiář; 0101 1. partiář, pokračování, 2. partiář, pokračování', 'u každého hráče je vidět jen list s tahem: ' + seen.join('; '));
@@ -476,6 +486,7 @@ side.buffer = Buffer.from(await page.evaluate(async src => {
   return c.toDataURL('image/png').split(',')[1];
 }, 'data:image/png;base64,' + (await table('x.png', ['#ffffff'])).buffer.toString('base64')), 'base64');
 await page.setInputFiles('#photoInput', side);
+await home();
 await page.uncheck('#twoAll');
 await page.click('#hideBtn');
 await page.waitForSelector('#okBtn:not([disabled])');
@@ -485,6 +496,10 @@ check(await page.locator('#stage canvas').evaluate(c => c.height < c.width) && !
 await page.click('#editor button[type=submit]');
 await covered();
 check(/Otočené fotky: 1/.test(await page.textContent('#photoStatus')) && await page.locator('.ph img').last().evaluate(i => i.decode().then(() => i.naturalHeight > i.naturalWidth)), 'hromadně připravená fotka na boku se otočí taky');
+await page.check('#twoAll');
+await page.setInputFiles('#photoInput', await table('ctyri.png', ['#ffffff', '', '#ffffff', '']));
+await covered();
+check(/víc než dva/.test(await page.locator('.ph').last().textContent()) && /nejvýš dva/.test(await page.textContent('#tableNote')) && await page.locator('.ph', { hasText: 'víc než dva' }).count() === 1, 'na fotku s víc než dvěma listy aplikace upozorní');
 shared.length = pairs.length = 0; answer = 'limit'; refuse = true;
 // hlavní stránka, společná fotka dvou partiářů
 await page.goto(url.replace('turnaj.html', 'index.html'));

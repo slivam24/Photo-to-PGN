@@ -354,12 +354,21 @@
   }
 
   const ADVICE = 'Vyfoť listy znovu zblízka, celé i s okraji, rovně a nastojato. Papírek na podpisu ať nezakrývá řádky s tahy; podpis můžeš schovat i tady v aplikaci.';
-  /** Pořadí obrázků (URL), na kterých se tabulka tahů nenašla: na nich nepůjde společné čtení. */
-  async function missing(urls) {
+  /** Jakou část šířky obrázku (URL) zabírá tabulka tahů, 0 = nenašla se a společné čtení nepůjde. */
+  async function widths(urls) {
     const out = [];
-    for (const [i, src] of urls.entries()) { const img = new Image(); img.src = src; await img.decode(); if (!detect(img)) out.push(i); }
+    for (const src of urls) {
+      const img = new Image(); img.src = src; await img.decode();
+      const g = detect(img);
+      out.push(g ? (mid(g.blocks[g.blocks.length - 1].cols[3]) - mid(g.blocks[0].cols[0])) * g.scale / img.naturalWidth : 0);
+    }
     return out;
   }
+  /**
+   * Půlka fotky, na které má být jeden partiář, a tabulka je v ní takhle úzká: nejspíš jsou tam listy dva.
+   * Změřeno na 75 srpnových fotkách: 71 s dvěma listy aspoň 0,65, na všech čtyřech se čtyřmi listy je jedna půlka nejvýš 0,54.
+   */
+  const NARROW = 0.6;
 
-  return { SIZE, ADVICE, find, paper, cell, detect, turn, gap, missing, crop, strips };
+  return { SIZE, ADVICE, find, paper, cell, detect, turn, gap, widths, NARROW, crop, strips };
 });

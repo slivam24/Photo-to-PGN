@@ -180,9 +180,12 @@
     let forced = {};      // ručně vybrané tahy { index: SAN }
     let res = null;       // výsledek Scoresheet.reconcile
     let cur = -1;         // vybraný půltah
-    // Projít všechny tahy: potvrdit každý podle fotky, ne jen označené (aplikace některé špatné tahy neoznačí)
-    let checkAll = true;
-    try { checkAll = localStorage.getItem('ss-check-all') !== '0'; } catch (e) { /* bez úložiště */ }
+    // Projít všechny tahy: potvrdit každý podle fotky, ne jen označené (aplikace některé špatné tahy neoznačí).
+    // quick (turnaj): jen označené, dokud si uživatel nezvolí jinak; partie se čtením na rozpacích (data.doubt) se projde celá vždycky
+    const ALL = options.quick ? 'ss-check-all-turnaj' : 'ss-check-all';
+    let wantAll = !options.quick;
+    try { wantAll = (localStorage.getItem(ALL) || (wantAll ? '1' : '0')) !== '0'; } catch (e) { /* bez úložiště */ }
+    let checkAll = wantAll;
     // onlyDoubts: projít jen nejisté a podezřelé tahy (turnaj, přehled podezřelých tahů); skipped = tam odložené přes „Nevím“
     let onlyDoubts = false, skipped = {};
     const needsCheck = (p, i) => !p.san || (!!doubts[i] && !skipped[i]) || (!forced[i] && ((checkAll && !onlyDoubts) || p.flagged));
@@ -354,7 +357,7 @@
       headers = Object.assign({ white: '', black: '', event: '', site: '', date: '', round: '', result: '' }, data.headers || {});
       headers.result = Core.normResult(headers.result);
       headers.date = Core.normDate(headers.date) === '????.??.??' ? (headers.date || '') : Core.normDate(headers.date);
-      onlyDoubts = !!(mode && mode.onlyDoubts); skipped = {};
+      onlyDoubts = !!(mode && mode.onlyDoubts); skipped = {}; checkAll = wantAll || !!data.doubt;
       // Práce uložená před hledáním vynechaných tahů počítá pořadí bez mezer
       gaps = saved ? !!saved.gaps : true;
       tail = null; lookKey = ''; engine = options.engine || null; // po výpadku zkusit motor znovu
@@ -665,8 +668,8 @@
       wrap.append(sum);
       const confirmed = res.plies.filter((p, i) => p.san && forced[i]).length;
       if (!onlyDoubts) wrap.append(el('label', { class: 'ss-all' }, [el('input', { type: 'checkbox', checked: checkAll, onchange: e => {
-        checkAll = e.target.checked;
-        try { localStorage.setItem('ss-check-all', checkAll ? '1' : '0'); } catch (err) { /* bez úložiště */ }
+        checkAll = wantAll = e.target.checked;
+        try { localStorage.setItem(ALL, checkAll ? '1' : '0'); } catch (err) { /* bez úložiště */ }
         render();
       } }), ' Projít všechny tahy a každý potvrdit podle fotky' + (checkAll ? ' (potvrzeno ' + confirmed + ' z ' + res.plies.length + ')' : '')]));
       if (data.notes) wrap.append(el('p', { class: 'ss-notes', text: 'Poznámka ke čtení: ' + data.notes }));

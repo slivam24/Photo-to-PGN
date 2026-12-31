@@ -522,7 +522,7 @@ footer { color: var(--muted); font-size: 12px; }
       const next = photos.length === 2 && $('secondKind').value === 'next';
       const paired = () => !next && list.length === 2 && list[0].mate === list[1] && list[1].mate === list[0];
       if (list.length === 2 && !next && !paired() && list.every(c => !c.text)) {
-        const bad = await SheetGrid.missing(list.map(c => c.preview));
+        const bad = (await SheetGrid.widths(list.map(c => c.preview))).flatMap((w, k) => (w ? [] : [k]));
         if (bad.length && !confirm('Na ' + bad.map(k => ['prvním', 'druhém'][k]).join(' i ') + ' partiáři aplikace nevidí celou tabulku tahů. Přečte každý list zvlášť a chyb bude nejspíš víc.\n\n' + SheetGrid.ADVICE + '\n\nOK = přečíst i tak, Zrušit = vyfotit znovu.')) { status(SheetGrid.ADVICE, 'err'); return; }
         status('Claude čte oba partiáře… Může to trvat minutu i déle.', 'busy');
         const pair = await ScoresheetReader.readPair(list.map(c => c.preview), images => ask({ pair: images }));

@@ -542,6 +542,24 @@ test('turnaj: pokračování patří k partii z předchozí fotky, jinak vybere 
   assert.deepEqual(Tour.pairNext([f(1)], [f(2), f(3)], order), [0, -1]);
 });
 
+test('turnaj: partie se navrhnou podle pořadí fotek, ruční volba posune další', () => {
+  const g = Tour.parse(DRAW), m = i => OPERA.map(x => i + x), read = (photo, moves, game = null, next = false) => Object.assign(sheetRead('', '', moves), { photo, game, next });
+  const pair = (photo, ...rest) => [read(photo, m(photo), ...rest), read(photo, m(photo), ...rest)];
+  assert.deepEqual(Tour.propose(g, [...pair(1), ...pair(2), ...pair(3)]), [0, 0, 1, 1, 2, 2]);
+  assert.deepEqual(Tour.propose(g, [...pair(1), ...pair(2, 3), ...pair(3), ...pair(4)]), [0, 0, 3, 3, 4, 4, null, null]); // po partii 3 zbývá jen poslední
+  assert.deepEqual(Tour.propose(g, [...pair(1, 1), ...pair(2, -1), ...pair(3)]), [1, 1, -1, -1, 2, 2]); // nepoužitá fotka místo nezabírá
+  assert.deepEqual(Tour.propose(g, [read(1, []), read(1, []), ...pair(2)]), [0, 0, 1, 1]); // nepřečtená ano
+  assert.deepEqual(Tour.propose(g, [read(1, m(1)), read(2, m(1)), read(3, m(2))]), [0, 0, 1]); // každý list na své fotce
+  // celá fotka mylně poznaná jako pokračování je normální partie, skutečné pokračování pořadí neposune
+  assert.deepEqual(Tour.propose(g, [...pair(1, null, true), ...pair(2)]), [0, 0, 1, 1]);
+  const long = m(1).concat(m(2)), more = () => read(2, ['Kg1', 'Kg8'], null, true);
+  assert.deepEqual(Tour.propose(g, [read(1, long), read(1, long), more(), more(), ...pair(3)]), [0, 0, 0, 0, 1, 1]);
+  // dvě „pokračování“ bez prvních listů se do partie vejdou obě, a stačí vybrat jedno
+  assert.deepEqual([Tour.room(true, 0, 1), Tour.room(true, 0, 2), Tour.room(true, 1, 1), Tour.room(true, 2, 1), Tour.room(false, 2, 0)], [true, false, false, true, false]);
+  const [a, b] = pair(1, null, true); a.game = 2;
+  assert.deepEqual(Tour.assign(g, [a, b]), [2, 2]);
+});
+
 test('jediný partiář: podobný tah, který je podle motoru aspoň o pěšce lepší, je ke kontrole', () => {
   const g = new Chess(); ['e4', 'e5', 'Nf3', 'Nc6'].forEach(m => g.move(m));
   const flag = (last, best, gain) => {

@@ -266,10 +266,12 @@ await page.waitForFunction(() => /zdarma/.test(document.querySelector('#readBtn'
 await page.click('#readBtn:not([disabled])');
 await page.waitForFunction(() => /^Hotovo/.test(document.querySelector('#readStatus').textContent), null, { timeout: 120000 });
 check(/Přečteno 2 z 2/.test(await page.textContent('#readStatus')), 'turnaj přečte fotku vlastní čtečkou: ' + await page.textContent('#readStatus'));
-await page.locator('#loose select').first().selectOption('0');
+check(await page.locator('#loose select').count() === 1 && await page.inputValue('#loose select') === '0', 'obě poloviny fotky dostanou návrh jedné partie');
+await page.click('#looseBtn');
 await page.waitForFunction(() => /ověření|půltahů/.test(document.querySelector('#games tr').textContent), null, { timeout: 60000 });
 check(await page.isHidden('#looseCard') && !/jen 1 partiář/.test(await page.textContent('#games')), 'druhý partiář z fotky jde do stejné partie: ' + await page.textContent('#games tr'));
-await page.click('#games button');
+await page.click('#games button'); await page.waitForSelector('#photos img'); await page.waitForTimeout(1500);
+await page.click('.ss-mv[aria-label^="3. bílý"]');
 await page.waitForFunction(() => document.querySelectorAll('#crops canvas').length === 2, null, { timeout: 60000 }).catch(() => {});
 check(await page.locator('#crops canvas').count() === 2, 'u kontrolovaného tahu jsou výřezy z obou partiářů');
 await page.reload();
