@@ -446,20 +446,20 @@ footer { color: var(--muted); font-size: 12px; }
         if (!list.length) throw new Error('Na fotce není vidět celá tabulka tahů (' + name + '). ' + SheetGrid.ADVICE + ' Nebo ho nech přečíst Claudem.');
         const got = [];
         for (const [i, s] of list.entries()) {
-          const end = {}, plies = Scoresheet.orderPlies(await reader.readSheet(SheetGrid, s.canvas, s.grid, share => {
+          const end = {}, cells = await reader.readSheet(SheetGrid, s.canvas, s.grid, share => {
             stop();
             status('Čtu ' + (list.length > 1 ? (i + 1) + '. list' : photos.length > 1 ? (k ? 'druhou fotku' : 'první fotku') : name) + '… ' + Math.round(share * 100) + ' %', 'busy');
-          }), end);
+          }), plies = Scoresheet.orderPlies(cells.some(p => p.at < 2) ? cells : [], end); // prázdný první řádek: tabulka je ustřižená nebo zakrytá a čtou se jiná políčka
           plies.forEach((p, j) => { if (p.at == null) p.at = j ? plies[j - 1].at + 1 : 0; p.photo = found.length + i; }); // i prázdné políčko má na fotce místo
           got.push({ plies, h: { result: end.result || '' }, rows: s.grid.rows * s.grid.blocks.length });
         }
+        if (!got.some(r => r.plies.length)) throw new Error('Čtečka v prvním řádku tabulky nevidí žádný tah (' + name + '). Na fotce musí být celý list, zblízka a ostře. Nebo ho nech přečíst Claudem.');
         const parts = got.length > 1 ? Scoresheet.photoSheets(got[0].plies, got[1].plies, list[0].grid.rows * list[0].grid.blocks.length * 2) : [got[0].plies];
         if (parts.length < got.length && parts[0] !== got[0].plies) got[0].h = got[1].h; // výsledek je na pokračovacím listu
         else if (parts.length < got.length) { left++; list.pop(); }
         parts.forEach((plies, i) => reads.push({ plies, h: got[i].h, rows: got[i].rows }));
         found.push(...list.map(s => ({ grid: s.grid, preview: s.canvas.toDataURL('image/jpeg', 0.9), photo: photo.preview })));
       }
-      if (!reads.some(r => r.plies.length)) throw new Error('Čtečka na partiáři nenašla žádné tahy. Vyfoť ho zblízka a ostře, nebo ho nech přečíst Claudem.');
       sheets = found;
       await showReading(reads, true);
       const st = review.getStats();
